@@ -87,9 +87,11 @@ def create_app() -> Flask:
         recent(key)
         attempts.setdefault(key, []).append(time.monotonic())
 
-    def too_many() -> tuple[Response, int]:
+    def too_many(key: str) -> tuple[Response, int]:
         resp, status = error("too_many_attempts", 429)
-        resp.headers["Retry-After"] = str(ATTEMPT_WINDOW)
+        # The oldest counted failure leaves the window first, which frees the next attempt.
+        wait = ATTEMPT_WINDOW - (time.monotonic() - recent(key)[0])
+        resp.headers["Retry-After"] = str(max(1, int(wait) + 1))
         return resp, status
 
     def error(message: str, status: int) -> tuple[Response, int]:
@@ -256,7 +258,7 @@ def create_app() -> Flask:
             return error("invalid_credentials", 401)
         key = f"login:{username.strip().lower()[:64]}"
         if blocked(key, LOGIN_FAILURES):
-            return too_many()
+            return too_many(key)
         row = conn.execute(
             "SELECT id, auth_hash, wrapped_key FROM accounts WHERE username = ?",
             (username.strip().lower()[:64],),

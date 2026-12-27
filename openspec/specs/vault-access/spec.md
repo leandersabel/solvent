@@ -195,9 +195,9 @@ Solvent MUST refuse a record whose version is not newer than the stored one, so 
 - **THEN** the server refuses it with the status 409 and the stored record is unchanged
 
 ### Requirement: Retry hint
-Solvent SHALL tell a refused sign-in how many seconds to wait before it tries again.
+Solvent SHALL tell a refused sign-in how many seconds remain until the username can be tried again, which is never more than 15 minutes.
 
 #### Scenario: Refused after too many wrong passwords
 - **GIVEN** an account with the username "anna" and 10 wrong passwords within 15 minutes
 - **WHEN** someone signs in as "anna" again
-- **THEN** the refusal has the status 429 and a `Retry-After` header of 900 seconds
+- **THEN** the refusal has the status 429 and a `Retry-After` header of at most 900 and more than 800 seconds
