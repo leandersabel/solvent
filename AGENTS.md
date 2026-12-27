@@ -118,7 +118,7 @@ Workflows in `.github/workflows/` start you on GitHub. Never change `.github/`. 
   3. Fix a failing `main` on the branch `change/fix-main`.
   4. Take the first approved issue that can start, and continue from its branch if it has one. Leave an enhancement that `product.md` does not cover, because its edit is not approved yet.
 
-  A session ends after 50 minutes and a new one continues from what is pushed, so push the branch after every commit. When the change is verified and archived, open a pull request with `gh pr create` whose body closes the issue, turn on auto-merge with `gh pr merge --auto --merge <branch>` and stop.
+  A session ends after 50 minutes or as soon as you end your turn, and a new one continues from what is pushed. So wait for tests and subagents to finish before you end your turn, and push the branch after every commit, including those of subagents. When the change is verified and archived, open a pull request with `gh pr create` whose body closes the issue, turn on auto-merge with `gh pr merge --auto --merge <branch>` and stop.
 - **QA.** Start the product as described under Project and use it as a person would, on a computer and at phone width. Compare what it does with the living spec and `product.md`, with most time on what changed recently and on what the scenario tests do not reach. Open a bug for each break that no open issue covers, and put screenshots into `qa/`. Change no code. End with a short summary of what you tested and found.
 - **Candidate.** For the version you are given, write the release notes and the report into `release/notes.md` and the evidence files into `release/`, without subfolders.
 
