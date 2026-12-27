@@ -12,7 +12,12 @@ const JSON_HEADERS = {
   "X-Solvent-Request": "1",
 };
 
-type Account = { id: string; cookie: string; username: string };
+type Account = {
+  id: string;
+  cookie: string;
+  setCookie: string;
+  username: string;
+};
 
 /** Registers an account through the API and returns its session cookie. */
 async function newAccount(base = BASE, link = invite()): Promise<Account> {
@@ -33,8 +38,8 @@ async function newAccount(base = BASE, link = invite()): Promise<Account> {
     }),
   });
   expect(res.status).toBe(200);
-  const cookie = res.headers.getSetCookie()[0].split(";")[0];
-  return { id, cookie, username };
+  const setCookie = res.headers.getSetCookie()[0];
+  return { id, cookie: setCookie.split(";")[0], setCookie, username };
 }
 
 /** Runs a Python snippet against the scenario database. `argv` is passed as JSON. */
@@ -124,13 +129,25 @@ test.describe("vault-access", () => {
 
   async function listAfterSignedIn(hoursAgo: number) {
     const a = await newAccount();
+    // A real sign-in lasts 12 hours, in the cookie and in the stored session.
+    expect(a.setCookie).toMatch(/Max-Age=43200/i);
+    const expires = Number(
+      sql(
+        `print(c.execute("select expires_at from sessions where account_id=?",(args[0],)).fetchone()[0])`,
+        a.id,
+      ),
+    );
+    expect(Math.abs(expires - (Date.now() / 1000 + 12 * 3600))).toBeLessThan(
+      60,
+    );
     expect((await put(a, "kept-record-1", 1, "x")).status).toBe(200);
-    // Signing in began `hoursAgo` hours ago: the session then ends 12 hours after that.
+    // Move the sign-in `hoursAgo` hours into the past; 12 or more hours ago is clearly expired.
+    const shift = hoursAgo >= 12 ? 13 : hoursAgo;
     sql(
       `import time
 c.execute("update sessions set expires_at=? where account_id=?",(int(time.time())+12*3600-args[1]*3600,args[0]))`,
       a.id,
-      hoursAgo,
+      shift,
     );
     return fetch(`${BASE}/api/records`, { headers: { Cookie: a.cookie } });
   }
@@ -228,6 +245,27 @@ c.execute("update sessions set expires_at=? where account_id=?",(int(time.time()
         "solvent.app:create_app()",
       ],
       8772,
+    );
+    expect(clientTraces(out)).toEqual([]);
+  });
+
+  test("vault-access / No client address in logs / Container server with an access log", async () => {
+    test.setTimeout(120_000);
+    const out = await outputOf(
+      [
+        "gunicorn",
+        "--no-control-socket",
+        "--workers",
+        "1",
+        "--threads",
+        "4",
+        "--access-logfile",
+        "-",
+        "--bind",
+        "0.0.0.0:8773",
+        "solvent.app:create_app()",
+      ],
+      8773,
     );
     expect(clientTraces(out)).toEqual([]);
   });
