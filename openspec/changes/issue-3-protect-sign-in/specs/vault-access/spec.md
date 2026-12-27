@@ -23,6 +23,21 @@ Solvent SHALL refuse sign-in for a username after 10 wrong passwords within 15 m
 - **WHEN** someone keeps signing in as "anna" during the refusal
 - **THEN** the refusal ends at the same moment as it would have without those attempts
 
+### Requirement: Retry hint
+Solvent SHALL tell a refused sign-in how many seconds remain until it can be tried again, which is never more than 15 minutes.
+
+#### Scenario: Refused after too many wrong passwords
+- **GIVEN** an account with the username "anna" and 10 wrong passwords within 15 minutes
+- **WHEN** someone signs in as "anna" again
+- **THEN** the refusal has the status 429 and a `Retry-After` header of at most 900 and more than 800 seconds
+
+#### Scenario: Refused connection
+- **GIVEN** a connection that has just entered 30 wrong passwords
+- **WHEN** it signs in again
+- **THEN** the refusal has the status 429 and a `Retry-After` header of at most 900 and more than 800 seconds
+
+## ADDED Requirements
+
 ### Requirement: Limited sign-in attempts per connection
 Solvent SHALL refuse every sign-in from a connection for 15 minutes after 30 wrong passwords from it within 15 minutes, whichever usernames they named.
 
@@ -55,19 +70,6 @@ Solvent SHALL count only a wrong password toward a limit. A refused or malformed
 #### Scenario: Malformed sign-ins
 - **WHEN** someone sends 30 sign-ins without a password or with a malformed one, and then signs in with the right username and password
 - **THEN** the sign-in succeeds
-
-### Requirement: Retry hint
-Solvent SHALL tell a refused sign-in how many seconds remain until it can be tried again, which is never more than 15 minutes.
-
-#### Scenario: Refused after too many wrong passwords
-- **GIVEN** an account with the username "anna" and 10 wrong passwords within 15 minutes
-- **WHEN** someone signs in as "anna" again
-- **THEN** the refusal has the status 429 and a `Retry-After` header of at most 900 and more than 800 seconds
-
-#### Scenario: Refused connection
-- **GIVEN** a connection that has just entered 30 wrong passwords
-- **WHEN** it signs in again
-- **THEN** the refusal has the status 429 and a `Retry-After` header of at most 900 and more than 800 seconds
 
 ### Requirement: Connections are told apart without a readable address
 Solvent MUST NOT store a readable client address. It SHALL use the address of the connection itself, or, when the operator declares N trusted proxies, the Nth entry from the right of `X-Forwarded-For`, and no other forwarded header. Addresses of one IPv6 /64 network SHALL count as one connection, and an IPv4 address written as IPv6 as the IPv4 address.
