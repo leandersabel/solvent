@@ -26,8 +26,6 @@ MAX_RECORDS = 50_000
 MAX_ACCOUNT_BYTES = 32 * 1024 * 1024
 ATTEMPT_WINDOW = 15 * 60
 LOGIN_FAILURES = 10
-REGISTER_FAILURES = 20
-SALT_REQUESTS = 300
 RECORD_TYPES = {"settings", "holding", "value"}
 ID_PATTERN = re.compile(r"^[A-Za-z0-9-]{8,64}$")
 CSP = (
@@ -177,10 +175,6 @@ def create_app() -> Flask:
 
     @app.get("/api/salt")
     def salt() -> tuple[Response, int] | Response:
-        ip = f"salt:{request.remote_addr}"
-        if blocked(ip, SALT_REQUESTS):
-            return too_many()
-        note(ip)
         username = request.args.get("username", "").strip().lower()[:64]
         row = conn.execute("SELECT salt FROM accounts WHERE username = ?", (username,)).fetchone()
         return jsonify({"salt": row["salt"] if row else fake_salt(username)})
@@ -193,9 +187,6 @@ def create_app() -> Flask:
 
     @app.post("/api/register")
     def register() -> tuple[Response, int] | Response:
-        ip = f"register:{request.remote_addr}"
-        if blocked(ip, REGISTER_FAILURES):
-            return too_many()
         data = body()
         if data is None:
             return error("invalid", 400)
@@ -232,7 +223,6 @@ def create_app() -> Flask:
                 return error("username_taken", 409)
             if not invites.use(conn, token):
                 conn.execute("ROLLBACK")
-                note(ip)
                 return error("invalid_invite", 403)
             conn.execute(
                 "INSERT INTO accounts (id, username, salt, auth_hash, wrapped_key, created_at) "

@@ -168,11 +168,3 @@ def test_wrong_passwords_are_limited(env: Path, client: FlaskClient) -> None:
     good = client.post("/api/login", json={"username": "anna", "auth_key": b64(32)}, headers=H)
     assert good.status_code == 429
     assert "Set-Cookie" not in good.headers
-
-
-def test_invalid_invites_are_limited(client: FlaskClient) -> None:
-    for i in range(20):
-        assert (
-            register(client, "nope", username=f"u{i}", account=f"acct-{i:04d}").status_code == 403
-        )
-    assert register(client, "nope").status_code == 429
