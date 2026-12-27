@@ -69,15 +69,15 @@ jobs:
 
             Report a finding for each of these:
             - A requirement of the change that the code does not meet, or a scenario of the change that no test proves.
-            - A scenario test that would still pass if the behavior it names were broken.
-            - A commit that edits an existing scenario test together with other code, or edits one to accept behavior the spec does not describe.
+            - A scenario test that would still pass if the behavior it names were broken, or that accepts behavior the spec does not describe.
+            - A scenario test without a scenario in the spec, or a lower-level test that only repeats what a scenario test proves.
             - Product behavior that no requirement asks for.
             - A requirement in the detailed spec that contradicts `product.md`, or behavior of this change that breaks one of its quality requirements.
             - A statement outside the archive that this change makes untrue, a note about what something replaced, or spec, tests or code for behavior that `product.md` no longer wants.
-            - A test, linter rule or scanner that is removed, skipped or weakened without a requirement that calls for it, including in the Makefile.
+            - A test, linter rule or scanner that is removed, skipped or weakened without a requirement that calls for it, including in the Makefile. Deleting a leftover or repeated test does not count.
             - A change to AGENTS.md outside its Project section, or to CLAUDE.md, .claude/ or .agents/.
 
-            A part of `product.md` that the change does not claim to deliver is not a finding, because it is built separately. Style, naming and alternative designs are not findings either. Each finding names the file, the requirement or rule, and what is wrong. Set `passed` to true only when there are no findings.
+            A part of `product.md` that the change does not claim to deliver is not a finding, because it is built separately. Style, naming, alternative designs and how the commits are arranged are not findings either. Judge the tests as they are at the end of the change. Each finding names the file, the requirement or rule, and what is wrong. Set `passed` to true only when there are no findings.
       - if: steps.scope.outputs.code == 'true'
         run: |
           echo "$RESULT" | jq -r '.findings[]? | "- " + .'
