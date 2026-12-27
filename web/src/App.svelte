@@ -5,12 +5,21 @@
   import { passwordProblem } from "./lib/password";
   import {
     addHolding,
+    archiveHolding,
+    correctValue,
     createVault,
+    deleteHolding,
+    lastValue,
     lock,
     lockOnLeave,
     openVault,
+    recordValues,
+    removeValue,
+    renameHolding,
     stashDraft,
     takeDraft,
+    type Holding,
+    type Value,
     type Vault,
   } from "./lib/vault";
 
@@ -35,6 +44,31 @@
   let name = $state("");
   let value = $state("");
   let date = $state(today());
+
+  let updating = $state(false);
+  let upDate = $state(today());
+  let upValues = $state<Record<string, string>>({});
+  let openId = $state<string | null>(null);
+  let correcting = $state<string | null>(null);
+  let correction = $state("");
+  let renaming = $state(false);
+  let newName = $state("");
+  let confirmDelete = $state(false);
+
+  const active = $derived((vault?.holdings ?? []).filter((h) => !h.archived));
+  const archived = $derived((vault?.holdings ?? []).filter((h) => h.archived));
+  const selected = $derived(vault?.holdings.find((h) => h.id === openId));
+
+  function resetScreens() {
+    updating = false;
+    upValues = {};
+    upDate = today();
+    openId = null;
+    correcting = null;
+    renaming = false;
+    confirmDelete = false;
+    problems = [];
+  }
 
   function today(): string {
     const d = new Date();
@@ -65,6 +99,7 @@
       lockOnLeave();
       vault = null;
       name = value = "";
+      resetScreens();
     };
     for (const e of USE_EVENTS) addEventListener(e, restartIdle, { capture: true, passive: true });
     addEventListener("pagehide", leave);
@@ -133,7 +168,7 @@
     password = "";
     name = value = "";
     date = today();
-    problems = [];
+    resetScreens();
     view = "signin";
     await lock();
   }
@@ -163,18 +198,119 @@
     if (problems.length) problems = ["It was not saved. Check the connection and try again."];
   }
 
+  async function saveValues(event: SubmitEvent) {
+    event.preventDefault();
+    const current = vault;
+    if (!current) return;
+    const found: string[] = [];
+    const entries: { holding: Holding; value: string }[] = [];
+    for (const h of active) {
+      const typed = (upValues[h.id] ?? "").trim();
+      if (!typed) continue;
+      const clean = parseValue(typed);
+      if (clean === null) {
+        if (!found.includes("Enter a number.")) found.push("Enter a number.");
+      } else entries.push({ holding: h, value: clean });
+    }
+    if (!upDate) found.push("Enter a date.");
+    else if (upDate > today()) found.push("The date cannot be in the future.");
+    problems = found;
+    if (found.length) return;
+    await mutate(async () => {
+      await recordValues(current, entries, upDate);
+      updating = false;
+      upValues = {};
+      upDate = today();
+    });
+  }
+
+  /** Runs a change that talks to the server and tells the user when it was not saved. */
+  async function mutate(work: () => Promise<void>) {
+    busy = true;
+    problems = [];
+    try {
+      await work();
+    } catch {
+      problems = ["It was not saved. Check the connection and try again."];
+    } finally {
+      busy = false;
+    }
+  }
+
+  function openHistory(h: Holding) {
+    resetScreens();
+    openId = h.id;
+  }
+
+  async function saveCorrection(h: Holding, v: Value) {
+    const clean = parseValue(correction);
+    if (clean === null) {
+      problems = ["Enter a number."];
+      return;
+    }
+    const current = vault;
+    if (!current) return;
+    await mutate(async () => {
+      await correctValue(current, h, v, clean);
+      correcting = null;
+    });
+  }
+
+  async function removeOne(h: Holding, v: Value) {
+    await mutate(() => removeValue(h, v));
+  }
+
+  async function saveName(h: Holding) {
+    if (!newName.trim()) {
+      problems = ["Enter a name."];
+      return;
+    }
+    const current = vault;
+    if (!current) return;
+    await mutate(async () => {
+      await renameHolding(current, h, newName.trim());
+      renaming = false;
+    });
+  }
+
+  async function archive(h: Holding) {
+    const current = vault;
+    if (!current) return;
+    await mutate(async () => {
+      await archiveHolding(current, h, today());
+    });
+  }
+
+  async function remove(h: Holding) {
+    const current = vault;
+    if (!current) return;
+    await mutate(async () => {
+      await deleteHolding(h);
+      current.holdings = current.holdings.filter((x) => x.id !== h.id);
+      openId = null;
+      confirmDelete = false;
+    });
+  }
+
+  function escape(event: KeyboardEvent) {
+    if (event.key === "Escape") confirmDelete = false;
+  }
+
   const totals = $derived.by(() => {
-    const list = vault?.holdings ?? [];
     let assets = 0n;
     let debts = 0n;
-    for (const h of list) {
-      const u = toUnits(h.value);
+    for (const h of active) {
+      const last = lastValue(h);
+      if (!last) continue;
+      const u = toUnits(last.value);
       if (u >= 0n) assets += u;
       else debts -= u;
     }
     return { assets, debts, net: assets - debts };
   });
 </script>
+
+<svelte:window onkeydown={escape} />
 
 <main>
   {#if view === "loading"}
@@ -243,27 +379,108 @@
         </div>
       </dl>
     </header>
-    <section class="holdings">
-      <h2>Holdings</h2>
-      <ul>
-        {#each vault.holdings as h (h.id)}
-          <li data-testid="holding">
-            <span class="name">{h.name}</span>
-            <span class="date">{h.date}</span>
-            <span class="fig">{format(h.value)}</span>
-          </li>
-        {/each}
-      </ul>
-      <form onsubmit={add} novalidate>
-        <label>Name <input name="name" autocomplete="off" bind:value={name} /></label>
-        <label>Value <input name="value" inputmode="decimal" autocomplete="off" bind:value /></label>
-        <label>Date <input type="date" name="date" bind:value={date} /></label>
+    {#if selected}
+      <section class="holdings" data-testid="history">
+        <h2>{selected.name}</h2>
+        {#if selected.archived}<p class="note">Archived</p>{/if}
+        <ul>
+          {#each selected.values as v (v.id)}
+            <li data-testid="value" class="value">
+              <span class="date">{v.date}</span>
+              {#if correcting === v.id}
+                <label>Value <input inputmode="decimal" autocomplete="off" bind:value={correction} /></label>
+                <button class="quiet dark" onclick={() => saveCorrection(selected, v)} disabled={busy}>Save correction</button>
+              {:else}
+                <span class="fig">{v.value}</span>
+                <span class="acts">
+                  <button class="quiet dark" onclick={() => { correcting = v.id; correction = v.value; problems = []; }}>Correct</button>
+                  <button class="quiet dark" onclick={() => removeOne(selected, v)} disabled={busy}>Remove</button>
+                </span>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+        {#if renaming}
+          <label>Name <input autocomplete="off" bind:value={newName} /></label>
+          <button class="quiet dark" onclick={() => saveName(selected)} disabled={busy}>Save name</button>
+        {/if}
+        {#if confirmDelete}
+          <p>Delete {selected.name} with all its history?</p>
+          <button class="quiet dark" onclick={() => remove(selected)} disabled={busy}>Confirm delete</button>
+          <button class="quiet dark" onclick={() => (confirmDelete = false)}>Cancel</button>
+        {/if}
         {#if problems.length}
           <p role="alert">{problems.join(" ")}</p>
         {/if}
-        <button class="main" disabled={busy}>Add holding</button>
-      </form>
-    </section>
+        <p class="acts">
+          <button class="quiet dark" onclick={() => { renaming = true; newName = selected.name; problems = []; }}>Rename</button>
+          {#if !selected.archived}
+            <button class="quiet dark" onclick={() => archive(selected)} disabled={busy}>Archive</button>
+          {/if}
+          <button class="quiet dark" onclick={() => { confirmDelete = true; }}>Delete</button>
+          <button class="quiet dark" onclick={resetScreens}>Close</button>
+        </p>
+      </section>
+    {:else}
+      <section class="holdings">
+        <h2>Holdings</h2>
+        <ul>
+          {#each active as h (h.id)}
+            <li data-testid="holding">
+              <button class="link name" onclick={() => openHistory(h)}>{h.name}</button>
+              {#if lastValue(h)}
+                <span class="date">{lastValue(h)?.date}</span>
+                <span class="fig">{format(lastValue(h)?.value ?? "0")}</span>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+        {#if updating}
+          <form onsubmit={saveValues} aria-label="Update all holdings" novalidate>
+            <label>Date <input type="date" bind:value={upDate} /></label>
+            {#each active as h (h.id)}
+              <div class="row" data-testid="update-row">
+                <span class="name">{h.name}</span>
+                {#if lastValue(h)}<span class="date">{lastValue(h)?.date}</span><span class="fig">{format(lastValue(h)?.value ?? "0")}</span>{/if}
+                <input
+                  aria-label={h.name}
+                  inputmode="decimal"
+                  autocomplete="off"
+                  bind:value={upValues[h.id]}
+                />
+              </div>
+            {/each}
+            {#if problems.length}
+              <p role="alert">{problems.join(" ")}</p>
+            {/if}
+            <button class="main" disabled={busy}>Save values</button>
+          </form>
+        {:else}
+          {#if active.length}
+            <button class="main" onclick={() => { problems = []; updating = true; }}>Update all holdings</button>
+          {/if}
+          <form onsubmit={add} novalidate>
+            <label>Name <input name="name" autocomplete="off" bind:value={name} /></label>
+            <label>Value <input name="value" inputmode="decimal" autocomplete="off" bind:value /></label>
+            <label>Date <input type="date" name="date" bind:value={date} /></label>
+            {#if problems.length}
+              <p role="alert">{problems.join(" ")}</p>
+            {/if}
+            <button class="main" disabled={busy}>Add holding</button>
+          </form>
+        {/if}
+        {#if archived.length}
+          <h2>Archived</h2>
+          <ul>
+            {#each archived as h (h.id)}
+              <li data-testid="archived-holding">
+                <button class="link name" onclick={() => openHistory(h)}>{h.name}</button>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </section>
+    {/if}
   {/if}
 </main>
 
@@ -413,6 +630,35 @@
     text-align: right;
     min-width: 6ch;
     font-variant-numeric: tabular-nums;
+  }
+  button.link {
+    background: none;
+    border: 0;
+    padding: 0;
+    text-align: left;
+    color: var(--ink);
+    text-decoration: underline;
+  }
+  button.quiet.dark {
+    color: var(--ink);
+    border-color: var(--line);
+  }
+  .acts {
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+  .row {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    gap: 0.25rem 1rem;
+    align-items: baseline;
+  }
+  .row input {
+    grid-column: 1 / -1;
+  }
+  li.value {
+    grid-template-columns: auto 1fr;
   }
   @media (max-width: 420px) {
     li {

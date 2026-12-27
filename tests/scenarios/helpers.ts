@@ -176,7 +176,7 @@ export async function signIn(
 }
 
 export async function lock(page: Page): Promise<void> {
-  await page.getByRole("button", { name: "Lock" }).click();
+  await page.getByRole("button", { name: "Lock", exact: true }).click();
   await expect(page.getByRole("button", { name: "Open vault" })).toBeVisible();
 }
 

@@ -12,11 +12,26 @@ import {
   unwrapDataKey,
 } from "./crypto";
 
+export interface Value {
+  id: string;
+  date: string;
+  value: string;
+  version: number;
+}
+
 export interface Holding {
   id: string;
   name: string;
-  value: string;
-  date: string;
+  /** The date from which the holding counts as zero. */
+  archived?: string;
+  version: number;
+  /** Newest date first. */
+  values: Value[];
+}
+
+/** The last value of a holding, if it has one. */
+export function lastValue(h: Holding): Value | undefined {
+  return h.values[0];
 }
 
 /** An open vault. It lives in memory only and is dropped when the vault locks. */
@@ -29,6 +44,7 @@ export interface Vault {
 
 interface HoldingData {
   name: string;
+  archived?: string;
 }
 interface ValueData {
   holding_id: string;
@@ -81,8 +97,8 @@ export async function openVault(
   const key = await unwrapDataKey(keys.master, accountId, wrapped_key);
   const stored = await api.records();
   let currency = "";
-  const names = new Map<string, string>();
-  const values: ValueData[] = [];
+  const found = new Map<string, { data: HoldingData; version: number }>();
+  const values: (ValueData & { id: string; version: number })[] = [];
   for (const rec of stored) {
     const meta = {
       accountId,
@@ -93,26 +109,68 @@ export async function openVault(
     if (rec.type === "settings")
       currency = (await openRecord<SettingsData>(key, meta, rec.data)).currency;
     else if (rec.type === "holding")
-      names.set(
-        rec.id,
-        (await openRecord<HoldingData>(key, meta, rec.data)).name,
-      );
+      found.set(rec.id, {
+        data: await openRecord<HoldingData>(key, meta, rec.data),
+        version: rec.version,
+      });
     else if (rec.type === "value")
-      values.push(await openRecord<ValueData>(key, meta, rec.data));
+      values.push({
+        ...(await openRecord<ValueData>(key, meta, rec.data)),
+        id: rec.id,
+        version: rec.version,
+      });
   }
-  return { accountId, key, currency, holdings: collect(names, values) };
+  const holdings: Holding[] = [...found].map(([id, h]) => ({
+    id,
+    name: h.data.name,
+    archived: h.data.archived,
+    version: h.version,
+    values: [],
+  }));
+  const byId = new Map(holdings.map((h) => [h.id, h]));
+  for (const v of values) {
+    byId.get(v.holding_id)?.values.push({
+      id: v.id,
+      date: v.date,
+      value: v.value,
+      version: v.version,
+    });
+  }
+  for (const h of holdings) h.values.sort(byDateDesc);
+  return { accountId, key, currency, holdings };
 }
 
-function collect(names: Map<string, string>, values: ValueData[]): Holding[] {
-  const latest = new Map<string, ValueData>();
-  for (const v of values) {
-    const seen = latest.get(v.holding_id);
-    if (!seen || v.date >= seen.date) latest.set(v.holding_id, v);
-  }
-  return [...names].flatMap(([id, name]) => {
-    const v = latest.get(id);
-    return v ? [{ id, name, value: v.value, date: v.date }] : [];
-  });
+function byDateDesc(a: Value, b: Value): number {
+  return a.date < b.date ? 1 : a.date > b.date ? -1 : 0;
+}
+
+function meta(vault: Vault, type: string, id: string, version: number) {
+  return { accountId: vault.accountId, type, id, version };
+}
+
+async function putValue(
+  vault: Vault,
+  holdingId: string,
+  v: Value,
+): Promise<void> {
+  const rec = await sealRecord(
+    vault.key,
+    meta(vault, "value", v.id, v.version),
+    {
+      holding_id: holdingId,
+      date: v.date,
+      value: v.value,
+    } satisfies ValueData,
+  );
+  await api.put(rec);
+}
+
+async function putHolding(vault: Vault, h: Holding): Promise<void> {
+  const data: HoldingData = { name: h.name };
+  if (h.archived) data.archived = h.archived;
+  await api.put(
+    await sealRecord(vault.key, meta(vault, "holding", h.id, h.version), data),
+  );
 }
 
 /** Saves a holding with its first value. Nothing is kept in the vault when saving fails. */
@@ -122,31 +180,87 @@ export async function addHolding(
   value: string,
   date: string,
 ): Promise<Holding> {
-  const holdingId = newId();
-  const valueMeta = {
-    accountId: vault.accountId,
-    type: "value",
+  const holding: Holding = {
     id: newId(),
-    version: 1,
-  };
-  const holdingMeta = {
-    accountId: vault.accountId,
-    type: "holding",
-    id: holdingId,
-    version: 1,
-  };
-  const valueRec = await sealRecord(vault.key, valueMeta, {
-    holding_id: holdingId,
-    date,
-    value,
-  } satisfies ValueData);
-  const holdingRec = await sealRecord(vault.key, holdingMeta, {
     name,
-  } satisfies HoldingData);
+    version: 1,
+    values: [{ id: newId(), date, value, version: 1 }],
+  };
   // The value goes first: a value without its holding is ignored, a holding without a value is not.
-  await api.put(valueRec);
-  await api.put(holdingRec);
-  return { id: holdingId, name, value, date };
+  await putValue(vault, holding.id, holding.values[0]!);
+  await putHolding(vault, holding);
+  return holding;
+}
+
+/** Records values for one date. A holding with a value on that date gets it replaced. */
+export async function recordValues(
+  vault: Vault,
+  entries: { holding: Holding; value: string }[],
+  date: string,
+): Promise<void> {
+  const saved: { holding: Holding; value: Value }[] = [];
+  for (const { holding, value } of entries) {
+    const same = holding.values.find((v) => v.date === date);
+    const next: Value = same
+      ? { ...same, value, version: same.version + 1 }
+      : { id: newId(), date, value, version: 1 };
+    await putValue(vault, holding.id, next);
+    saved.push({ holding, value: next });
+  }
+  for (const { holding, value } of saved) setValue(holding, value);
+}
+
+function setValue(holding: Holding, value: Value): void {
+  holding.values = [
+    ...holding.values.filter((v) => v.id !== value.id),
+    value,
+  ].sort(byDateDesc);
+}
+
+export async function correctValue(
+  vault: Vault,
+  holding: Holding,
+  old: Value,
+  value: string,
+): Promise<void> {
+  const next = { ...old, value, version: old.version + 1 };
+  await putValue(vault, holding.id, next);
+  setValue(holding, next);
+}
+
+export async function removeValue(holding: Holding, old: Value): Promise<void> {
+  await api.remove(old.id);
+  holding.values = holding.values.filter((v) => v.id !== old.id);
+}
+
+export async function renameHolding(
+  vault: Vault,
+  holding: Holding,
+  name: string,
+): Promise<void> {
+  await putHolding(vault, { ...holding, name, version: holding.version + 1 });
+  holding.name = name;
+  holding.version += 1;
+}
+
+export async function archiveHolding(
+  vault: Vault,
+  holding: Holding,
+  date: string,
+): Promise<void> {
+  await putHolding(vault, {
+    ...holding,
+    archived: date,
+    version: holding.version + 1,
+  });
+  holding.archived = date;
+  holding.version += 1;
+}
+
+/** Deletes the values first and the holding last, so a failure leaves a holding that can be deleted again. */
+export async function deleteHolding(holding: Holding): Promise<void> {
+  for (const v of holding.values) await api.remove(v.id);
+  await api.remove(holding.id);
 }
 
 export async function lock(): Promise<void> {
