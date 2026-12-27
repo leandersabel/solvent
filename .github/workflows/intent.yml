@@ -1,0 +1,71 @@
+name: intent
+on:
+  issues:
+    types: [labeled]
+  issue_comment:
+    types: [created]
+permissions: {}
+concurrency:
+  group: issue-${{ github.event.issue.number }}
+jobs:
+  lock:
+    if: github.event_name == 'issues' && (github.event.label.name == 'question' || github.event.label.name == 'shelved') && !github.event.issue.locked
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - run: gh issue lock "$NUMBER" -R "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.issue.number }}
+  answer:
+    if: >-
+      github.event_name == 'issue_comment' && !github.event.issue.pull_request &&
+      (contains(github.event.issue.labels.*.name, 'question') || contains(github.event.issue.labels.*.name, 'shelved')) &&
+      github.event.comment.user.login == github.repository_owner
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run build.yml -R "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+  product:
+    if: >-
+      (github.event_name == 'issues' && github.event.label.name == 'agent') ||
+      (github.event_name == 'issue_comment' && !github.event.issue.pull_request &&
+      contains(github.event.issue.labels.*.name, 'agent') &&
+      !contains(github.event.issue.labels.*.name, 'question') &&
+      github.event.comment.user.login == github.repository_owner)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+      id-token: write
+    env:
+      NUMBER: ${{ github.event.issue.number }}
+      BRANCH: product/issue-${{ github.event.issue.number }}
+    steps:
+      - if: github.event_name == 'issues' && !github.event.issue.locked
+        run: gh issue lock "$NUMBER" -R "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+      - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          include_comments_by_actor: ${{ github.repository_owner }}
+          claude_args: --allowedTools "Bash(gh pr merge --auto:*)"
+          prompt: Run the Intent step under Remote in AGENTS.md for issue ${{ env.NUMBER }}, on the branch ${{ env.BRANCH }}.
+      - name: Fail if the pull request would wait after approval
+        run: |
+          waiting=$(gh pr list --head "$BRANCH" --state open --json autoMergeRequest --jq 'map(select(.autoMergeRequest == null)) | length')
+          if [ "$waiting" -gt 0 ]; then
+            echo "Auto-merge is off for $BRANCH."
+            exit 1
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}

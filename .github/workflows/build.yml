@@ -1,0 +1,55 @@
+name: build
+on: workflow_dispatch
+permissions: {}
+concurrency:
+  group: build
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+      id-token: write
+    env:
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+      - run: .github/scripts/state.sh "$RUNNER_TEMP/state"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      # The app token lasts an hour, so a session ends before it expires.
+      - id: claude
+        timeout-minutes: 50
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          allowed_bots: github-actions
+          claude_args: >-
+            --permission-mode auto
+            --add-dir ${{ runner.temp }}/state
+            --allowedTools "Bash(gh pr merge --auto:*)"
+          prompt: Run the Build step under Remote in AGENTS.md. The state of the repository is in ${{ runner.temp }}/state/state.md.
+      - name: Continue in a new run if this one stopped early but made progress
+        if: ${{ !cancelled() && steps.claude.outcome != 'success' }}
+        run: |
+          gh api "repos/$GH_REPO/git/matching-refs/heads/change/" --jq '.[] | .ref + " " + .object.sha' > "$RUNNER_TEMP/branches"
+          if ! cmp -s "$RUNNER_TEMP/branches" "$RUNNER_TEMP/state/branches"; then
+            gh workflow run build.yml
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Fail if a pull request would wait forever
+        run: |
+          waiting=$(gh pr list --author app/claude --state open --json number,headRefName,isCrossRepository,autoMergeRequest \
+            --jq '.[] | select((.isCrossRepository | not) and (.headRefName | startswith("change/")) and .autoMergeRequest == null) | .number')
+          if [ -n "$waiting" ]; then
+            echo "Auto-merge is off for: $waiting"
+            exit 1
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
