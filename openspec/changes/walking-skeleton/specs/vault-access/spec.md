@@ -1,0 +1,115 @@
+# Spec Delta
+
+## Purpose
+
+Lets an invited person create a vault that only their password opens, and keeps its contents unreadable to everyone else, the server included.
+
+## ADDED Requirements
+
+### Requirement: Accounts need an invite
+Solvent SHALL create an account only through an invite link that has not been used or expired. Whoever runs the server creates an invite link on that machine.
+
+#### Scenario: Valid invite
+- **GIVEN** an unused invite link
+- **WHEN** a person opens it
+- **THEN** Solvent offers to create a vault
+
+#### Scenario: Used invite
+- **GIVEN** an invite link that already created an account
+- **WHEN** a person opens it
+- **THEN** Solvent says the link is not valid and offers no way to create a vault
+
+#### Scenario: Expired invite
+- **GIVEN** an invite link past its expiry
+- **WHEN** a person opens it
+- **THEN** Solvent says the link is not valid and offers no way to create a vault
+
+### Requirement: Creating a vault
+Solvent SHALL create a vault from a username, a password and a main currency.
+
+#### Scenario: Vault created
+- **GIVEN** an unused invite link
+- **WHEN** the person enters a free username and a strong password, chooses CHF as the main currency, confirms that a lost password cannot be recovered and submits
+- **THEN** the empty vault is open and shows a net worth of 0 in CHF
+
+#### Scenario: Username taken
+- **GIVEN** an account with the username "anna" and an unused invite link
+- **WHEN** the person tries to create a vault with the username "Anna"
+- **THEN** Solvent says the username is taken, creates nothing and the invite link stays usable
+
+### Requirement: Lost password warning
+Solvent MUST NOT create a vault until the user confirms that nobody can recover a lost password.
+
+#### Scenario: Not confirmed
+- **GIVEN** a completed form for a new vault without the confirmation
+- **WHEN** the person submits it
+- **THEN** no vault is created and Solvent asks for the confirmation
+
+### Requirement: Password strength
+Solvent MUST refuse a new password that is shorter than 12 characters or easy to guess, and SHALL NOT demand particular kinds of characters.
+
+#### Scenario: Short password
+- **WHEN** a person tries to create a vault with an 11 character password
+- **THEN** no vault is created and Solvent says the password is too short
+
+#### Scenario: Guessable password
+- **WHEN** a person tries to create a vault with the password "passwordpassword"
+- **THEN** no vault is created and Solvent says the password is too easy to guess
+
+#### Scenario: Long phrase in lower case
+- **WHEN** a person creates a vault with the password "copper lantern drifts past seven quiet harbors"
+- **THEN** the vault is created
+
+### Requirement: Opening a vault
+Solvent SHALL open a vault with its username and password.
+
+#### Scenario: Correct password
+- **GIVEN** a locked vault that holds a holding
+- **WHEN** the user signs in with the right username and password
+- **THEN** the vault is open and shows that holding
+
+#### Scenario: Wrong password and unknown username
+- **GIVEN** an account with the username "anna"
+- **WHEN** someone signs in as "anna" with a wrong password, and then with a username that does not exist
+- **THEN** both attempts show the same message, and the server's answers have the same status and the same fields
+
+### Requirement: Locking a vault
+Solvent SHALL let the user lock an open vault at any moment.
+
+#### Scenario: Lock
+- **GIVEN** an open vault with a holding
+- **WHEN** the user locks it
+- **THEN** the sign-in screen appears and the page contains no holding name or value
+
+#### Scenario: Reload
+- **GIVEN** an open vault
+- **WHEN** the user reloads the page
+- **THEN** Solvent asks for the password again
+
+### Requirement: Nothing on the device opens a vault
+Solvent MUST NOT store a password, a key or readable vault contents on the device.
+
+#### Scenario: Browser storage
+- **GIVEN** an open vault with a holding
+- **WHEN** the browser's local storage, session storage, databases and caches are inspected
+- **THEN** they hold no password, no key, no holding name and no value
+
+### Requirement: The server cannot read a vault
+The password and readable vault contents MUST NOT leave the browser.
+
+#### Scenario: Requests
+- **WHEN** a user creates a vault, adds the holding "Zurich savings" worth 98765.43 and signs in again
+- **THEN** no request the browser sends contains the password, "Zurich savings" or "98765.43"
+
+#### Scenario: Database
+- **GIVEN** a vault with the holding "Zurich savings" worth 98765.43
+- **WHEN** the server's database files are searched
+- **THEN** they do not contain the password, "Zurich savings" or "98765.43"
+
+### Requirement: Vaults are separate
+Solvent MUST NOT give one account the stored data of another, not even encrypted.
+
+#### Scenario: Two accounts
+- **GIVEN** two accounts, one of which has a holding
+- **WHEN** the other one signs in
+- **THEN** its vault is empty and the server sends it no records
