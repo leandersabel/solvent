@@ -18,7 +18,7 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
 from flask import Flask, Response, g, jsonify, request, send_from_directory
 
-from . import db, invites
+from . import db, invites, limits
 
 SESSION_LIFETIME = 12 * 3600
 COOKIE = "solvent_session"
@@ -26,7 +26,9 @@ MAX_RECORD = 64 * 1024
 MAX_RECORDS = 50_000
 MAX_ACCOUNT_BYTES = 32 * 1024 * 1024
 ATTEMPT_WINDOW = 15 * 60
-LOGIN_FAILURES = 10
+VERIFY_SLOTS = 4
+VERIFY_WAIT = 10
+SWEEP_EVERY = 10
 RECORD_TYPES = {"settings", "holding", "value"}
 ID_PATTERN = re.compile(r"^[A-Za-z0-9-]{8,64}$")
 CSP = (
@@ -68,30 +70,15 @@ def create_app() -> Flask:
     hasher = PasswordHasher()
     decoy = hasher.hash("decoy")
 
-    # Attempts per key inside a sliding window. One worker serves the app, so memory is enough.
-    attempts: dict[str, list[float]] = {}
+    settings = limits.Settings()
+    limiter = limits.Limiter(conn, secret_key, settings)
+    limiter.sweep()
+    # Every verification, real or decoy, waits for one of a few slots.
+    slots = threading.BoundedSemaphore(VERIFY_SLOTS)
 
-    def recent(key: str) -> list[float]:
-        cutoff = time.monotonic() - ATTEMPT_WINDOW
-        kept = [t for t in attempts.get(key, []) if t > cutoff]
-        if kept:
-            attempts[key] = kept
-        else:
-            attempts.pop(key, None)
-        return kept
-
-    def blocked(key: str, limit: int) -> bool:
-        return len(recent(key)) >= limit
-
-    def note(key: str) -> None:
-        recent(key)
-        attempts.setdefault(key, []).append(time.monotonic())
-
-    def too_many(key: str) -> tuple[Response, int]:
+    def too_many(wait: int) -> tuple[Response, int]:
         resp, status = error("too_many_attempts", 429)
-        # The oldest counted failure leaves the window first, which frees the next attempt.
-        wait = ATTEMPT_WINDOW - (time.monotonic() - recent(key)[0])
-        resp.headers["Retry-After"] = str(max(1, int(wait) + 1))
+        resp.headers["Retry-After"] = str(min(wait, settings.lock_seconds, ATTEMPT_WINDOW))
         return resp, status
 
     def error(message: str, status: int) -> tuple[Response, int]:
@@ -113,6 +100,31 @@ def create_app() -> Flask:
     def give_turn(_exc: BaseException | None) -> None:
         if g.pop("holds_turn", False):
             turn.release()
+
+    def sweeper() -> None:
+        while True:
+            time.sleep(SWEEP_EVERY)
+            with turn:
+                limiter.sweep()
+
+    threading.Thread(target=sweeper, daemon=True).start()
+
+    def verify(stored: str, candidate: str) -> bool | None:
+        """Checks a password behind the slots. None means no slot became free in time."""
+        # Give the turn back while waiting and hashing, so other requests go on.
+        turn.release()
+        try:
+            if not slots.acquire(timeout=VERIFY_WAIT):
+                return None
+            try:
+                hasher.verify(stored, candidate)
+                return True
+            except VerificationError:
+                return False
+            finally:
+                slots.release()
+        finally:
+            turn.acquire()
 
     @app.before_request
     def guard() -> tuple[Response, int] | None:
@@ -256,23 +268,30 @@ def create_app() -> Flask:
         auth_key = _b64_exact(data.get("auth_key"), 32)
         if not isinstance(username, str) or auth_key is None:
             return error("invalid_credentials", 401)
-        key = f"login:{username.strip().lower()[:64]}"
-        if blocked(key, LOGIN_FAILURES):
-            return too_many(key)
+        name = username.strip().lower()[:64]
+        address = limits.client_address(
+            request.remote_addr, request.headers.get("X-Forwarded-For"), settings.proxy_hops
+        )
+        wait = limiter.retry_after(name, address)
+        if wait is not None:
+            return too_many(wait)
         row = conn.execute(
-            "SELECT id, auth_hash, wrapped_key FROM accounts WHERE username = ?",
-            (username.strip().lower()[:64],),
+            "SELECT id, auth_hash, wrapped_key FROM accounts WHERE username = ?", (name,)
         ).fetchone()
         candidate = base64.b64encode(auth_key).decode()
-        try:
-            hasher.verify(row["auth_hash"] if row else decoy, candidate)
-            ok = row is not None
-        except VerificationError:
-            ok = False
-        if not ok or row is None:
-            note(key)
+        checked = verify(row["auth_hash"] if row else decoy, candidate)
+        if checked is None:
+            resp, status = error("busy", 503)
+            resp.headers["Retry-After"] = "10"
+            return resp, status
+        # Parallel guesses passed the first check while others were hashing.
+        # Look again now that this request holds the turn, so none gets an answer past the limit.
+        wait = limiter.retry_after(name, address)
+        if wait is not None:
+            return too_many(wait)
+        if not checked or row is None:
+            limiter.fail(name, address)
             return error("invalid_credentials", 401)
-        attempts.pop(key, None)
         resp = jsonify({"account_id": row["id"], "wrapped_key": row["wrapped_key"]})
         start_session(resp, row["id"])
         return resp

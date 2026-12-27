@@ -26,3 +26,7 @@ The second command prints an invite link. Serve Solvent over HTTPS, because the 
 - `openspec/specs/` says how Solvent behaves.
 - The open issues labeled `ready` are what is approved and not built yet. Suggestions and bug reports are welcome as issues.
 - `AGENTS.md` says how agents build it.
+
+## Sign-in limits
+
+Settings, all optional: `SOLVENT_USER_LIMIT` (10), `SOLVENT_USER_WINDOW` (900 s), `SOLVENT_USER_LONG_LIMIT` (20), `SOLVENT_USER_LONG_WINDOW` (3600 s), `SOLVENT_ADDRESS_LIMIT` (30), `SOLVENT_ADDRESS_WINDOW` (900 s), `SOLVENT_LOCK_SECONDS` (900 s). Set `TRUSTED_PROXY_HOPS` to the number of reverse proxies in front of Solvent so the client is read from `X-Forwarded-For`.
