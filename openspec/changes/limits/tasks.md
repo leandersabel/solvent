@@ -1,6 +1,6 @@
 ## 1. Tests
 
-- [ ] 1.1 Write a failing test per scenario of the delta into `tests/scenarios/`
+- [x] 1.1 Write a failing test per scenario of the delta into `tests/scenarios/`
 
 ## 2. Server
 
