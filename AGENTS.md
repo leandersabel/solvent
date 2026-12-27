@@ -87,7 +87,7 @@ A change passes when all of these hold:
 - Every scenario, including those of measurable quality requirements, has a passing test that would fail if the behavior broke.
 - No test is left over or repeats another, as described under Tests.
 - No file outside the archive states something the change made untrue.
-- A reviewer subagent with no prior context finds no requirement unmet, no code that no requirement asks for, and no quality requirement without a threshold that the change breaks.
+- A reviewer subagent with no prior context finds no requirement unmet, no feature a user would notice that no requirement asks for, and no quality requirement without a threshold that the change breaks.
 
 On failure, the build agent fixes and verifies again. After three failed rounds, give up for now: leave the branch, tell the product owner in plain language what blocks it, in the session or as a comment on the issue with the label `help wanted`, and start the next approved issue. Do the same at once when no further round can help, such as when an action you need is denied. The product owner does not read logs, so never leave a question only there. When the product owner answers, continue from that branch.
 
@@ -121,7 +121,7 @@ Workflows in `.github/workflows/` start you on GitHub. Never change `.github/`. 
 
 - **Intent.** For the enhancement you are given: if `product.md` already covers it, stop. If the intent is unclear, ask as described under Issues and stop. Otherwise write the `product.md` edit on the branch you are given, push it, and open a pull request with `gh pr create` that refers to the issue without closing it. Turn on auto-merge with `gh pr merge --auto --squash <branch>`, so that it merges once the product owner approves it.
 - **Backlog.** Compare `product.md` with the living spec and the open issues, in both directions. Open an issue for a difference that has none, correct an issue that no longer fits, and close one that `product.md` no longer wants as not planned. Build nothing.
-- **Build.** Read the state file you are given. Do the first of these that applies:
+- **Build.** Read the state file you are given. Leave a pull request alone while its checks are still running, except to turn on its auto-merge. Do the first of these that applies:
   1. Give up on a pull request with three failed rounds, or one you cannot fix, as described under Verify, and close it. After three failed runs of `main` in a row, open a bug for it and give up on that.
   2. Fix a pull request whose latest checks failed, or turn on its auto-merge if that is off. The log shows the failed checks and the reviewer's findings. Bring the branch up to date with main and verify the whole change again before you push the fix.
   3. Fix a failing `main` on the branch `change/fix-main`.

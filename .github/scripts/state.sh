@@ -40,11 +40,16 @@ gh pr list --author app/claude --state open --json number,headRefName,isCrossRep
   > "$dir/pulls"
 
 # Only runs since the pull request was opened count, so a new attempt starts fresh.
+# While checks run, the last result is out of date, so there is nothing to fix yet.
 while read -r number branch merge opened; do
   since="map(select(.created_at >= \"$opened\"))"
   failed=$(runs check.yml "$branch" "$since | map(select(.conclusion == \"failure\")) | length")
   latest=$(runs check.yml "$branch" "$since | .[0] | select(. != null and .conclusion == \"failure\") | .id")
-  echo "- Pull request $number, branch $branch: latest checks $([ -n "$latest" ] && echo failed || echo "not failed"), $failed failed rounds, auto-merge $merge."
+  result=$([ -n "$latest" ] && echo failed || echo "not failed")
+  running=$(gh api --method GET "repos/$repo/actions/workflows/check.yml/runs" -f branch="$branch" -F per_page=20 \
+    --jq '[.workflow_runs[] | select(.head_repository.full_name == env.repo and .status != "completed")] | length')
+  if [ "$running" -gt 0 ]; then latest="" result="still running"; fi
+  echo "- Pull request $number, branch $branch: latest checks $result, $failed failed rounds, auto-merge $merge."
   if [ -n "$latest" ]; then
     gh run view "$latest" --log-failed > "$dir/$number.log" < /dev/null
     echo "  Log: $dir/$number.log"
