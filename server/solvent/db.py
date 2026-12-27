@@ -31,6 +31,18 @@ CREATE TABLE IF NOT EXISTS records (
   data TEXT NOT NULL,
   PRIMARY KEY (account_id, id)
 );
+CREATE TABLE IF NOT EXISTS failures (
+  scope TEXT NOT NULL,
+  key TEXT NOT NULL,
+  at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS failures_by_key ON failures (scope, key, at);
+CREATE TABLE IF NOT EXISTS locks (
+  scope TEXT NOT NULL,
+  key TEXT NOT NULL,
+  until INTEGER NOT NULL,
+  PRIMARY KEY (scope, key)
+);
 """
 
 
