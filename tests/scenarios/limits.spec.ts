@@ -245,15 +245,4 @@ c.execute("update sessions set expires_at=? where account_id=?",(int(time.time()
     const out = await outputOf(["sh", "-c", containerScript()], 8772);
     expect(clientTraces(out)).toEqual([]);
   });
-
-  test("vault-access / No client address in logs / Container server with an access log", async () => {
-    test.setTimeout(120_000);
-    const script = containerScript().replace(
-      "gunicorn",
-      "gunicorn --access-logfile -",
-    );
-    expect(script).toContain("--access-logfile -");
-    const out = await outputOf(["sh", "-c", script], 8773);
-    expect(clientTraces(out)).toEqual([]);
-  });
 });

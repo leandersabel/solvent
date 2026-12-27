@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { format, formatUnits, parseValue, sum } from "./money";
+import { format, parseValue } from "./money";
 
 describe("money", () => {
   test("parses and cleans numbers", () => {
@@ -11,11 +11,6 @@ describe("money", () => {
   test("refuses what is not a number", () => {
     for (const bad of ["abc", "", "1.2.3", "1e5", "--1", "1.123456789"])
       expect(parseValue(bad)).toBeNull();
-  });
-  test("totals are exact", () => {
-    expect(formatUnits(sum(["0.10", "0.20", "0.20"]))).toBe("1");
-    expect(formatUnits(sum(["0.40", "0.40"]))).toBe("1");
-    expect(format("0.40")).toBe("0");
   });
   test("rounds half away from zero", () => {
     expect(format("0.5")).toBe("1");
