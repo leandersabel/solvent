@@ -344,6 +344,9 @@ test.describe("vault-access", () => {
     await signIn(page, name, STRONG);
     const right = await refused;
     expect(right.status()).toBe(429);
+    // No session started: the sign-in screen stays and the records stay closed.
     await expect(page.getByRole("button", { name: "Open vault" })).toBeVisible();
+    await expect(page.getByTestId("net-worth")).toHaveCount(0);
+    expect((await page.request.get("/api/records")).status()).toBe(401);
   });
 });
