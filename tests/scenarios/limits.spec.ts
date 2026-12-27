@@ -1,0 +1,234 @@
+import { spawn, execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DB, PORT } from "../../web/playwright.config";
+import { expect, invite, test } from "./fixtures";
+
+const BASE = `http://localhost:${PORT}`;
+const JSON_HEADERS = {
+  "Content-Type": "application/json",
+  "X-Solvent-Request": "1",
+};
+
+type Account = { id: string; cookie: string; username: string };
+
+/** Registers an account through the API and returns its session cookie. */
+async function newAccount(base = BASE, link = invite()): Promise<Account> {
+  const token = link.split("/").pop();
+  const id = `acc-${randomBytes(8).toString("hex")}`;
+  const username = `lim${randomBytes(6).toString("hex")}`;
+  const res = await fetch(`${base}/api/register`, {
+    method: "POST",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({
+      username,
+      token,
+      account_id: id,
+      salt: randomBytes(16).toString("base64"),
+      auth_key: randomBytes(32).toString("base64"),
+      wrapped_key: "wrapped",
+      records: [],
+    }),
+  });
+  expect(res.status).toBe(200);
+  const cookie = res.headers.getSetCookie()[0].split(";")[0];
+  return { id, cookie, username };
+}
+
+/** Runs a Python snippet against the scenario database. `argv` is passed as JSON. */
+function sql(code: string, ...argv: unknown[]): string {
+  return execFileSync(
+    "python3",
+    [
+      "-c",
+      `import sqlite3,sys,json\nargs=json.loads(sys.argv[1])\nc=sqlite3.connect(${JSON.stringify(DB)},timeout=30)\n${code}\nc.commit()`,
+      JSON.stringify(argv),
+    ],
+    { encoding: "utf8" },
+  ).trim();
+}
+
+function put(a: Account, id: string, version: number, data: string) {
+  return fetch(`${BASE}/api/records/${id}`, {
+    method: "PUT",
+    headers: { ...JSON_HEADERS, Cookie: a.cookie },
+    body: JSON.stringify({
+      id,
+      type: "holding",
+      version,
+      schema_version: 1,
+      data,
+    }),
+  });
+}
+
+function recordState(a: Account): string {
+  return sql(
+    `print(c.execute("select count(*), coalesce(sum(length(data)),0), coalesce(sum(version),0) from records where account_id=?",(args[0],)).fetchone())`,
+    a.id,
+  );
+}
+
+/** Fills an account with `count` records of `size` characters each. */
+function fill(a: Account, count: number, size: number): void {
+  sql(
+    `a,n,s=args
+c.executemany("insert into records (account_id,id,type,version,schema_version,data) values (?,?,?,?,?,?)",[(a,"fill%08d"%i,"holding",1,1,"x"*s) for i in range(n)])`,
+    a.id,
+    count,
+    size,
+  );
+}
+
+test.describe("vault-access", () => {
+  test("vault-access / Size limits / Record too large", async () => {
+    const a = await newAccount();
+    const before = recordState(a);
+    const res = await put(a, "big-record-1", 1, "x".repeat(64 * 1024 + 1));
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect(recordState(a)).toBe(before);
+  });
+
+  test("vault-access / Size limits / Account full", async () => {
+    const a = await newAccount();
+    fill(a, 512, 64 * 1024);
+    const before = recordState(a);
+    const res = await put(a, "one-more-1", 1, "x");
+    expect(res.status).toBe(413);
+    expect(recordState(a)).toBe(before);
+  });
+
+  test("vault-access / Size limits / Too many records", async () => {
+    const a = await newAccount();
+    fill(a, 50_000, 1);
+    const before = recordState(a);
+    const res = await put(a, "one-more-1", 1, "x");
+    expect(res.status).toBe(413);
+    expect(recordState(a)).toBe(before);
+  });
+
+  test("vault-access / Size limits / Changing a record in a full account", async () => {
+    const a = await newAccount();
+    fill(a, 50_000, 1);
+    const res = await put(a, "fill00000007", 2, "y");
+    expect(res.status).toBe(200);
+    expect(
+      sql(
+        `print(c.execute("select version, data from records where account_id=? and id='fill00000007'",(args[0],)).fetchone())`,
+        a.id,
+      ),
+    ).toBe("(2, 'y')");
+  });
+
+  async function listAfterSignedIn(hoursAgo: number) {
+    const a = await newAccount();
+    expect((await put(a, "kept-record-1", 1, "x")).status).toBe(200);
+    // Signing in began `hoursAgo` hours ago: the session then ends 12 hours after that.
+    sql(
+      `import time
+c.execute("update sessions set expires_at=? where account_id=?",(int(time.time())+12*3600-args[1]*3600,args[0]))`,
+      a.id,
+      hoursAgo,
+    );
+    return fetch(`${BASE}/api/records`, { headers: { Cookie: a.cookie } });
+  }
+
+  test("vault-access / A sign-in lasts 12 hours / Within 12 hours", async () => {
+    const res = await listAfterSignedIn(11);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { records: { id: string }[] };
+    expect(body.records.map((r) => r.id)).toContain("kept-record-1");
+  });
+
+  test("vault-access / A sign-in lasts 12 hours / After 12 hours", async () => {
+    const res = await listAfterSignedIn(12);
+    expect(res.status).toBe(401);
+    expect(await res.text()).not.toContain("kept-record-1");
+  });
+
+  /** Lines that show the client's loopback address. Startup lines naming the bound address do not count. */
+  function clientTraces(out: string): string[] {
+    return out
+      .split("\n")
+      .filter((l) => !/Running on|Listening at/.test(l))
+      .filter((l) => /127\.0\.0\.1|::1|localhost/.test(l));
+  }
+
+  /** Starts a server, sends requests incl. a failed sign-in from the loopback address, returns all it wrote. */
+  async function outputOf(command: string[], port: number): Promise<string> {
+    const dir = mkdtempSync(join(tmpdir(), "solvent-log-"));
+    const dbPath = join(dir, "solvent.db");
+    const env = {
+      ...process.env,
+      PYTHONUNBUFFERED: "1",
+      SOLVENT_DB: dbPath,
+      SOLVENT_SECRET: "log-test-secret",
+      SOLVENT_HOST: "0.0.0.0",
+      SOLVENT_PORT: String(port),
+      SOLVENT_STATIC: join(dir, "static"),
+      SOLVENT_BASE_URL: `http://127.0.0.1:${port}`,
+    };
+    const child = spawn("uv", ["run", "--project", "../server", ...command], {
+      env,
+      detached: true,
+    });
+    let out = "";
+    child.stdout.on("data", (d) => (out += d));
+    child.stderr.on("data", (d) => (out += d));
+    // The client connects over loopback, so its address is 127.0.0.1.
+    const client = `http://127.0.0.1:${port}`;
+    try {
+      let up = false;
+      for (let i = 0; i < 120 && !up; i++) {
+        try {
+          await fetch(`${client}/api/salt?username=x`);
+          up = true;
+        } catch {
+          await new Promise((r) => setTimeout(r, 500));
+        }
+      }
+      expect(up).toBe(true);
+      await fetch(`${client}/api/salt?username=somebody`);
+      await fetch(`${client}/api/login`, {
+        method: "POST",
+        headers: JSON_HEADERS,
+        body: JSON.stringify({
+          username: "somebody",
+          auth_key: randomBytes(32).toString("base64"),
+        }),
+      });
+      await fetch(`${client}/api/records`);
+      await new Promise((r) => setTimeout(r, 1000));
+    } finally {
+      process.kill(-child.pid!, "SIGTERM");
+    }
+    return out;
+  }
+
+  test("vault-access / No client address in logs / Built-in server", async () => {
+    test.setTimeout(120_000);
+    const out = await outputOf(["solvent", "serve"], 8771);
+    expect(clientTraces(out)).toEqual([]);
+  });
+
+  test("vault-access / No client address in logs / Container server", async () => {
+    test.setTimeout(120_000);
+    const out = await outputOf(
+      [
+        "gunicorn",
+        "--no-control-socket",
+        "--workers",
+        "1",
+        "--threads",
+        "4",
+        "--bind",
+        "0.0.0.0:8772",
+        "solvent.app:create_app()",
+      ],
+      8772,
+    );
+    expect(clientTraces(out)).toEqual([]);
+  });
+});
