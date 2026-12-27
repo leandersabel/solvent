@@ -1,0 +1,145 @@
+import { STRONG, expect, invite, test } from "./fixtures";
+import {
+  addHolding,
+  createVault,
+  figure,
+  fillCreateForm,
+  hasNoHorizontalOverflow,
+  lock,
+  shownValues,
+  signIn,
+  valueRightEdge,
+} from "./helpers";
+
+test.describe("net-worth", () => {
+  test("net-worth / Net worth on the main screen / Assets and debts", async ({
+    page,
+  }) => {
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "House", "800000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await addHolding(page, "Mortgage", "-500000");
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    const net = page.getByTestId("net-worth");
+    expect(await figure(net)).toBe("300000");
+    expect(await figure(page.getByTestId("assets"))).toBe("800000");
+    expect((await figure(page.getByTestId("debts")))?.replace("-", "")).toBe(
+      "500000",
+    );
+    for (const id of ["net-worth", "assets", "debts"]) {
+      await expect(page.getByTestId(id)).toContainText("CHF");
+    }
+  });
+
+  test("net-worth / Net worth on the main screen / Net worth is the largest element", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    const sizes = await page.evaluate(() => {
+      const size = (el: Element) => parseFloat(getComputedStyle(el).fontSize);
+      const hasText = (el: Element) =>
+        Array.from(el.childNodes).some(
+          (n) => n.nodeType === 3 && (n.textContent ?? "").trim(),
+        );
+      const visible = (el: Element) => {
+        const r = el.getBoundingClientRect();
+        return (
+          r.width > 0 &&
+          r.height > 0 &&
+          getComputedStyle(el).visibility !== "hidden"
+        );
+      };
+      const all = Array.from(document.body.querySelectorAll("*")).filter(
+        (el) =>
+          hasText(el) &&
+          visible(el) &&
+          !["SCRIPT", "STYLE"].includes(el.tagName),
+      );
+      const nw = document.querySelector('[data-testid="net-worth"]')!;
+      const nwSizes = [nw, ...Array.from(nw.querySelectorAll("*"))]
+        .filter(hasText)
+        .map(size);
+      return { net: Math.max(...nwSizes), other: Math.max(...all.map(size)) };
+    });
+    expect(sizes.net).toBeGreaterThanOrEqual(sizes.other);
+  });
+
+  test("net-worth / Figures in columns / Holdings of different size", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Small", "5");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await addHolding(page, "Big", "1000000");
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    const small = await valueRightEdge(
+      page.getByTestId("holding").filter({ hasText: "Small" }),
+    );
+    const big = await valueRightEdge(
+      page.getByTestId("holding").filter({ hasText: "Big" }),
+    );
+    expect(Number.isNaN(small)).toBe(false);
+    expect(Number.isNaN(big)).toBe(false);
+    expect(Math.abs(small - big)).toBeLessThanOrEqual(1);
+  });
+
+  test("net-worth / Whole units / Exact total", async ({ page }) => {
+    await createVault(page);
+    await addHolding(page, "First", "0.40");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await addHolding(page, "Second", "0.40");
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    for (const name of ["First", "Second"]) {
+      const values = await shownValues(
+        page.getByTestId("holding").filter({ hasText: name }),
+      );
+      expect(values).toEqual(["0"]);
+    }
+    expect(await figure(page.getByTestId("net-worth"))).toBe("1");
+  });
+
+  test("net-worth / Whole units / Cents that binary fractions cannot hold", async ({
+    page,
+  }) => {
+    await createVault(page);
+    for (const [i, v] of ["0.10", "0.20", "0.20"].entries()) {
+      await addHolding(page, `Part ${i}`, v);
+      await expect(page.getByTestId("holding")).toHaveCount(i + 1);
+    }
+    expect(await figure(page.getByTestId("net-worth"))).toBe("1");
+  });
+
+  test("net-worth / Works on a phone / Whole path on a phone", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    const username = `phone${Date.now().toString(36)}`;
+    await page.goto(invite());
+    expect(await hasNoHorizontalOverflow(page)).toBe(true);
+    await fillCreateForm(page, { username, password: STRONG, currency: "CHF" });
+    await page
+      .getByLabel("I understand that a lost password cannot be recovered")
+      .check();
+    expect(await hasNoHorizontalOverflow(page)).toBe(true);
+    await page.getByRole("button", { name: "Create vault" }).click();
+    await expect(page.getByTestId("net-worth")).toBeVisible();
+    expect(await hasNoHorizontalOverflow(page)).toBe(true);
+
+    await addHolding(
+      page,
+      "Savings account with a rather long name",
+      "1234567.50",
+    );
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    expect(await hasNoHorizontalOverflow(page)).toBe(true);
+
+    await lock(page);
+    expect(await hasNoHorizontalOverflow(page)).toBe(true);
+
+    await signIn(page, username, STRONG);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    expect(await hasNoHorizontalOverflow(page)).toBe(true);
+  });
+});

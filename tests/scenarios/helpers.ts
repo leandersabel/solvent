@@ -1,0 +1,222 @@
+import type { Browser, Locator, Page } from "@playwright/test";
+import { STRONG, expect, invite } from "./fixtures";
+
+let counter = 0;
+/** A username no other test uses. */
+export function uniqueName(prefix = "user"): string {
+  counter += 1;
+  return `${prefix}${Date.now().toString(36)}${counter}`;
+}
+
+/** Removes digit grouping and spaces so that "CHF 1'000" and "1000" compare equal. */
+export function norm(text: string): string {
+  return text.replace(/−/g, "-").replace(/['’   , ]/g, "");
+}
+
+/** The first number shown in an element, without grouping, as a string such as "-500000". */
+export async function figure(locator: Locator): Promise<string | undefined> {
+  const text = norm(await locator.innerText());
+  return text.match(/-?\d+(\.\d+)?/)?.[0];
+}
+
+function pad(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+/** A local date as yyyy-mm-dd, `days` days and `years` years from today. */
+export function isoDate(days = 0, years = 0): string {
+  const d = new Date();
+  d.setFullYear(d.getFullYear() + years);
+  d.setDate(d.getDate() + days);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** Whether `text` shows the date `iso` in any common notation. */
+export function showsDate(text: string, iso: string): boolean {
+  const [y, m, d] = iso.split("-").map(Number);
+  const date = new Date(y, m - 1, d);
+  const candidates = [
+    iso,
+    `${d}.${m}.${y}`,
+    `${pad(d)}.${pad(m)}.${y}`,
+    `${d}/${m}/${y}`,
+    `${pad(d)}/${pad(m)}/${y}`,
+    `${m}/${d}/${y}`,
+    `${pad(m)}/${pad(d)}/${y}`,
+    ...["en-US", "en-GB", "de-CH", "de-DE"].flatMap((l) => [
+      date.toLocaleDateString(l),
+      date.toLocaleDateString(l, { dateStyle: "medium" }),
+      date.toLocaleDateString(l, { dateStyle: "long" }),
+    ]),
+  ];
+  const hay = norm(text);
+  return candidates.some((c) => hay.includes(norm(c)));
+}
+
+/** Creates a vault through the UI from a fresh invite link and leaves it open. */
+export async function createVault(
+  page: Page,
+  opts: {
+    username?: string;
+    password?: string;
+    currency?: string;
+    link?: string;
+  } = {},
+): Promise<{ username: string; password: string }> {
+  const username = opts.username ?? uniqueName();
+  const password = opts.password ?? STRONG;
+  await page.goto(opts.link ?? invite());
+  await fillCreateForm(page, {
+    username,
+    password,
+    currency: opts.currency ?? "CHF",
+  });
+  await page
+    .getByLabel("I understand that a lost password cannot be recovered")
+    .check();
+  await page.getByRole("button", { name: "Create vault" }).click();
+  await expect(page.getByTestId("net-worth")).toBeVisible();
+  return { username, password };
+}
+
+export async function fillCreateForm(
+  page: Page,
+  f: { username: string; password: string; currency: string },
+): Promise<void> {
+  await page.getByLabel("Username").fill(f.username);
+  await page.getByLabel("Password", { exact: true }).fill(f.password);
+  await page.getByLabel("Main currency").selectOption(f.currency);
+}
+
+export async function addHolding(
+  page: Page,
+  name: string,
+  value: string,
+  date?: string,
+): Promise<void> {
+  await page.getByLabel("Name", { exact: true }).fill(name);
+  await page.getByLabel("Value", { exact: true }).fill(value);
+  if (date) await page.getByLabel("Date").fill(date);
+  await page.getByRole("button", { name: "Add holding" }).click();
+}
+
+export async function signIn(
+  page: Page,
+  username: string,
+  password: string,
+): Promise<void> {
+  await page.getByLabel("Username").fill(username);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Open vault" }).click();
+}
+
+export async function lock(page: Page): Promise<void> {
+  await page.getByRole("button", { name: "Lock" }).click();
+  await expect(page.getByRole("button", { name: "Open vault" })).toBeVisible();
+}
+
+/** A fresh browser: no storage, no cookies shared with other contexts. */
+export async function freshPage(
+  browser: Browser,
+  baseURL: string | undefined,
+): Promise<Page> {
+  const context = await browser.newContext({ baseURL });
+  return context.newPage();
+}
+
+export async function hasNoHorizontalOverflow(page: Page): Promise<boolean> {
+  return page.evaluate(
+    () => document.documentElement.scrollWidth <= window.innerWidth,
+  );
+}
+
+/** The decimal strings shown as values inside an element (dates and names are not values). */
+export async function shownValues(holding: Locator): Promise<string[]> {
+  return holding.evaluate((el) => {
+    const out: string[] = [];
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const t = (n.textContent ?? "")
+        .replace(/CHF|EUR|USD/g, "")
+        .replace(/−/g, "-")
+        .replace(/['’   , ]/g, "");
+      if (/^-?\d+([.]\d+)?$/.test(t)) out.push(t);
+    }
+    return out;
+  });
+}
+
+/** The right edge in pixels of the text that shows the value inside a holding. */
+export async function valueRightEdge(holding: Locator): Promise<number> {
+  return holding.evaluate((el) => {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const t = (n.textContent ?? "")
+        .replace(/CHF|EUR|USD/g, "")
+        .replace(/−/g, "-")
+        .replace(/['’   , ]/g, "");
+      if (/^-?\d+([.]\d+)?$/.test(t)) {
+        const range = document.createRange();
+        range.selectNodeContents(n);
+        const rects = range.getClientRects();
+        return rects[rects.length - 1].right;
+      }
+    }
+    return Number.NaN;
+  });
+}
+
+/** Everything the page keeps in browser storage, as one searchable string. */
+export async function browserStorageDump(page: Page): Promise<string> {
+  return page.evaluate(async () => {
+    const out: string[] = [];
+    const ser = (v: unknown): string =>
+      JSON.stringify(v, (_k, x) => {
+        if (typeof CryptoKey !== "undefined" && x instanceof CryptoKey)
+          return "[CryptoKey]";
+        const bytes =
+          x instanceof ArrayBuffer
+            ? new Uint8Array(x)
+            : ArrayBuffer.isView(x)
+              ? new Uint8Array(x.buffer, x.byteOffset, x.byteLength)
+              : null;
+        if (bytes) {
+          let s = "";
+          for (const b of bytes) s += String.fromCharCode(b);
+          return `${s} ${btoa(s)}`;
+        }
+        return x;
+      });
+    out.push(ser({ ...localStorage }), ser({ ...sessionStorage }));
+    const wrap = <T>(r: IDBRequest<T>) =>
+      new Promise<T>((res, rej) => {
+        r.onsuccess = () => res(r.result);
+        r.onerror = () => rej(r.error);
+      });
+    const dbs = (await indexedDB.databases?.()) ?? [];
+    for (const info of dbs) {
+      if (!info.name) continue;
+      out.push(info.name);
+      const db = await wrap(indexedDB.open(info.name));
+      for (const store of Array.from(db.objectStoreNames)) {
+        const s = db.transaction(store, "readonly").objectStore(store);
+        out.push(
+          store,
+          ser(await wrap(s.getAll())),
+          ser(await wrap(s.getAllKeys())),
+        );
+      }
+      db.close();
+    }
+    for (const name of await caches.keys()) {
+      out.push(name);
+      const cache = await caches.open(name);
+      for (const req of await cache.keys()) {
+        out.push(req.url);
+        const res = await cache.match(req);
+        if (res) out.push(await res.clone().text());
+      }
+    }
+    return out.join("\n");
+  });
+}
