@@ -338,7 +338,10 @@ test.describe("vault-access", () => {
     });
     const attempt = (key: string) =>
       request.post("/api/login", {
-        headers: { "X-Solvent-Request": "1" },
+        headers: {
+          "X-Solvent-Request": "1",
+          "X-Forwarded-For": "198.51.100.201",
+        },
         data: { username: name, auth_key: key },
       });
     const wrong = Buffer.alloc(32, 7).toString("base64");
