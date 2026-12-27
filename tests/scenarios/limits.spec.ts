@@ -244,7 +244,7 @@ c.execute("update sessions set expires_at=? where account_id=?",(int(time.time()
     const attempt = () =>
       fetch(`${BASE}/api/login`, {
         method: "POST",
-        headers: JSON_HEADERS,
+        headers: { ...JSON_HEADERS, "X-Forwarded-For": "198.51.100.200" },
         body: JSON.stringify({
           username: a.username,
           auth_key: Buffer.alloc(32, 7).toString("base64"),
@@ -355,10 +355,17 @@ c.execute("update sessions set expires_at=? where account_id=?",(int(time.time()
       expect(clientTraces(text)).toEqual([]);
       // In a container the client shows up as the bridge gateway or a host address.
       const nets = JSON.parse(
-        execFileSync("docker", ["inspect", "-f", "{{json .NetworkSettings.Networks}}", name], {
-          encoding: "utf8",
-        }),
-      ) as Record<string, { Gateway?: string; IPAddress?: string; GlobalIPv6Address?: string }>;
+        execFileSync(
+          "docker",
+          ["inspect", "-f", "{{json .NetworkSettings.Networks}}", name],
+          {
+            encoding: "utf8",
+          },
+        ),
+      ) as Record<
+        string,
+        { Gateway?: string; IPAddress?: string; GlobalIPv6Address?: string }
+      >;
       const own = new Set(["0.0.0.0"]);
       const client = new Set<string>();
       for (const n of Object.values(nets)) {
