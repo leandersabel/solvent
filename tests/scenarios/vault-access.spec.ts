@@ -182,7 +182,7 @@ test.describe("vault-access", () => {
     const shape = async (res: Awaited<ReturnType<typeof api.get>>) => {
       let keys: string[] = [];
       try {
-        keys = Object.keys(await res.json()).sort();
+        keys = Object.keys((await res.json()) as object).sort();
       } catch {
         keys = ["<not json>"];
       }
