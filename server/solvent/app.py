@@ -172,7 +172,7 @@ def create_app() -> Flask:
             and isinstance(rec.get("schema_version"), int)
             and not isinstance(rec.get("schema_version"), bool)
             and isinstance(rec.get("data"), str)
-            and len(rec["data"]) <= MAX_RECORD
+            and len(rec["data"].encode()) <= MAX_RECORD
         )
         return rec if ok else None
 
@@ -310,10 +310,10 @@ def create_app() -> Flask:
         ).fetchone()
         if existing is None:
             count, size = conn.execute(
-                "SELECT COUNT(*), COALESCE(SUM(LENGTH(data)), 0) FROM records WHERE account_id = ?",
+                "SELECT COUNT(*), COALESCE(SUM(LENGTH(CAST(data AS BLOB))), 0) FROM records WHERE account_id = ?",
                 (account,),
             ).fetchone()
-            if count >= MAX_RECORDS or size + len(rec["data"]) > MAX_ACCOUNT_BYTES:
+            if count >= MAX_RECORDS or size + len(rec["data"].encode()) > MAX_ACCOUNT_BYTES:
                 conn.execute("ROLLBACK")
                 return error("too_large", 413)
         elif rec["version"] <= existing["version"]:
