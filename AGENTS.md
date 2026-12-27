@@ -50,7 +50,7 @@ An issue is one piece of work, from the first idea to the merge. Work on GitHub 
 | `bug` | The product breaks a requirement |
 | `ready` | Agents may work on it |
 | `question` | Waits for an answer from the product owner |
-| `help wanted` | Waits for the product owner after three failed rounds |
+| `help wanted` | Waits for the product owner because an agent is stuck |
 
 Anyone may open an issue. Only one with `ready` exists for you. Add `ready` yourself only to a bug you found and to an enhancement that `product.md` already covers, never to an issue someone else opened.
 
@@ -65,22 +65,31 @@ Anyone may open an issue. Only one with `ready` exists for you. Add `ready` your
 
 Build one change at a time, in the order given under Issues, on the branch `change/issue-<number>`, or `change/<change-name>` without an issue.
 
-1. **Skeleton.** If the project has no code yet, build a walking skeleton on the stack named in `product.md`: the thinnest path through the whole system that runs end to end. Declare the toolchain in `mise.toml`. Define every `Makefile` target: `check` runs the formatter check, linter, tests, secret scan, dependency vulnerability scan and static security analysis, `merge` and `nightly` follow the cadence table under Deliver, `package` writes the release files for `VERSION` into `dist/`, and `publish` sends `VERSION` to `CHANNEL`, `test` or `stable`. Remotely, `publish` has `GH_TOKEN` for GitHub releases and packages, and `PUBLISH_TOKEN` for any other destination. If it needs `PUBLISH_TOKEN`, ask the product owner to add it as a repository secret. Set the scenario test folder.
-2. **Tests.** A test subagent with no prior context writes one failing test per scenario of the change into the scenario test folder, from the delta spec alone, and commits them. Each test names the capability and requirement it proves.
-3. **Code.** The build agent records technical decisions in `design.md` when the change needs any, puts a reason that outlives the change in a comment beside the code, orders `tasks.md` so every task leaves the other tests green, and implements task by task. It never edits the scenario tests. A scenario test that contradicts the spec goes back to the test subagent.
+1. **Skeleton.** If the project has no code yet, build a walking skeleton on the stack named in `product.md`: the thinnest path through the whole system that runs end to end. Declare the toolchain in `mise.toml`. Define every `Makefile` target: `check` runs the formatter check, linter, tests, the comparison of scenarios and tests described under Tests, secret scan, dependency vulnerability scan and static security analysis, `merge` and `nightly` follow the cadence table under Deliver, `package` writes the release files for `VERSION` into `dist/`, and `publish` sends `VERSION` to `CHANNEL`, `test` or `stable`. Remotely, `publish` has `GH_TOKEN` for GitHub releases and packages, and `PUBLISH_TOKEN` for any other destination. If it needs `PUBLISH_TOKEN`, ask the product owner to add it as a repository secret. Set the scenario test folder.
+2. **Tests.** A test subagent with no prior context brings the scenario tests in line with the delta spec, from the spec alone, and commits them, as described under Tests. New tests fail at first.
+3. **Code.** The build agent records technical decisions in `design.md` when the change needs any, puts a reason that outlives the change in a comment beside the code, orders `tasks.md` so every task leaves the other tests green, and implements task by task.
 4. **Commit.** Each task is one Conventional Commits commit, ticked in `tasks.md`.
+
+## Tests
+
+A test is worth keeping only while it proves something that is true now.
+
+- **Scenario tests.** Every scenario in the spec has exactly one, named `<capability> / <requirement> / <scenario>`. `make check` compares these names with the living spec, plus the delta of a change that is not archived yet, and fails on a missing, duplicate or leftover test. When a scenario changes or goes away, so does its test, in the same change.
+- **Who writes them.** Only a test subagent adds, changes or deletes scenario tests, always from the spec and never to suit the code. This includes fixes after a failed check or review.
+- **Lower-level tests.** Write one only for what no scenario test can reach, such as encryption or rounding. Delete it with the code it tests, or when a scenario test proves the same.
+- **Defects.** A defect means that a scenario is missing or its test is too weak. Add the scenario with its test, or strengthen the test.
 
 ## Verify
 
 A change passes when all of these hold:
 
 - `make check` passes.
-- Every scenario, including those of measurable quality requirements, has a passing test.
-- No scenario test changed after the test subagent committed it.
+- Every scenario, including those of measurable quality requirements, has a passing test that would fail if the behavior broke.
+- No test is left over or repeats another, as described under Tests.
 - No file outside the archive states something the change made untrue.
 - A reviewer subagent with no prior context finds no requirement unmet, no code that no requirement asks for, and no quality requirement without a threshold that the change breaks.
 
-On failure, the build agent fixes and verifies again. After three failed rounds, give up for now: leave the branch, tell the product owner in plain language what blocks it, in the session or as a comment on the issue with the label `help wanted`, and start the next approved issue. When the product owner answers, continue from that branch.
+On failure, the build agent fixes and verifies again. After three failed rounds, give up for now: leave the branch, tell the product owner in plain language what blocks it, in the session or as a comment on the issue with the label `help wanted`, and start the next approved issue. Do the same at once when no further round can help, such as when an action you need is denied. The product owner does not read logs, so never leave a question only there. When the product owner answers, continue from that branch.
 
 On a pull request, GitHub repeats this independently: `check` runs `make check` and `verify` runs its own reviewer, and both must pass before a merge. After a push to main, it runs `make check` again.
 
@@ -113,8 +122,8 @@ Workflows in `.github/workflows/` start you on GitHub. Never change `.github/`. 
 - **Intent.** For the enhancement you are given: if `product.md` already covers it, stop. If the intent is unclear, ask as described under Issues and stop. Otherwise write the `product.md` edit on the branch you are given, push it, and open a pull request with `gh pr create` that refers to the issue without closing it. Turn on auto-merge with `gh pr merge --auto --squash <branch>`, so that it merges once the product owner approves it.
 - **Backlog.** Compare `product.md` with the living spec and the open issues, in both directions. Open an issue for a difference that has none, correct an issue that no longer fits, and close one that `product.md` no longer wants as not planned. Build nothing.
 - **Build.** Read the state file you are given. Do the first of these that applies:
-  1. Give up on a pull request with three failed rounds as described under Verify, and close it. After three failed runs of `main` in a row, open a bug for it and give up on that.
-  2. Fix a pull request whose latest checks failed, or turn on its auto-merge if that is off. The log shows the failed checks and the reviewer's findings.
+  1. Give up on a pull request with three failed rounds, or one you cannot fix, as described under Verify, and close it. After three failed runs of `main` in a row, open a bug for it and give up on that.
+  2. Fix a pull request whose latest checks failed, or turn on its auto-merge if that is off. The log shows the failed checks and the reviewer's findings. Bring the branch up to date with main and verify the whole change again before you push the fix.
   3. Fix a failing `main` on the branch `change/fix-main`.
   4. Take the first approved issue that can start, and continue from its branch if it has one. Leave an enhancement that `product.md` does not cover, because its edit is not approved yet.
 
@@ -125,7 +134,7 @@ Workflows in `.github/workflows/` start you on GitHub. Never change `.github/`. 
 ## Rules
 
 - The spec is the only definition of done. Unspecified behavior is not a defect.
-- A defect is behavior that breaks a requirement. Fix it without asking and without a new OpenSpec change. The test subagent first writes a failing test for the broken requirement, and the test stays.
+- A defect is behavior that breaks a requirement. Fix it without asking and without a new OpenSpec change. The test subagent first makes a scenario test fail because of it, as described under Tests.
 - Never ask the product owner about code, tools or architecture. Decide those yourself. The cadence, stack, release destination and monitoring are the exception: `product.md` names them, and if it does not, ask.
 
 ## Project
