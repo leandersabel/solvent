@@ -55,7 +55,7 @@ Solvent records what things are worth, not what happened. It has no transactions
 
 - **Build cadence:** nightly.
 - **Stack:** Python with Flask and SQLite on the server. TypeScript with Svelte in the browser.
-- **Release destination:** a container image at `ghcr.io/leandersabel/solvent`, with the tags `test` and `stable`.
+- **Release destination:** a container image at `ghcr.io/leandersabel/solvent`, with the tags `nightly`, `test` and `stable`. Each build is made once, at night, and promoted unchanged from one tag to the next.
 - **Monitoring:** a daily check on GitHub that the rate sources still answer in the expected form. An installation reports nothing to anyone.
 - **Platform:** installs with Docker or entirely through the TrueNAS screens, with as few settings as possible. Runs in current browsers on computers, tablets and phones.
 - **Language:** English, built so that another language can be added without reworking the screens.
