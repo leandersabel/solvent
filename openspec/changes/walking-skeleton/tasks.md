@@ -7,10 +7,10 @@
 
 ## 2. Server
 
-- [ ] 2.1 Serve the built app with security headers from Flask and verify with pytest
-- [ ] 2.2 Add the database schema and the `solvent invite` command and verify with pytest that a token is stored hashed and expires
-- [ ] 2.3 Add registration, salt, sign-in and sign-out and verify with pytest that unknown and known usernames answer alike
-- [ ] 2.4 Add reading and writing encrypted records and verify with pytest that accounts cannot reach each other's records
+- [x] 2.1 Serve the built app with security headers from Flask and verify with pytest
+- [x] 2.2 Add the database schema and the `solvent invite` command and verify with pytest that a token is stored hashed and expires
+- [x] 2.3 Add registration, salt, sign-in and sign-out and verify with pytest that unknown and known usernames answer alike
+- [x] 2.4 Add reading and writing encrypted records and verify with pytest that accounts cannot reach each other's records
 
 ## 3. Browser
 
