@@ -112,7 +112,7 @@ Workflows in `.github/workflows/` start you on GitHub. Never change `.github/`. 
 
 - **Intent.** For the enhancement you are given: if `product.md` already covers it, stop. If the intent is unclear, ask as described under Issues and stop. Otherwise write the `product.md` edit on the branch you are given, push it, and open a pull request with `gh pr create` that refers to the issue without closing it. Turn on auto-merge with `gh pr merge --auto --squash <branch>`, so that it merges once the product owner approves it.
 - **Backlog.** Compare `product.md` with the living spec and the open issues, in both directions. Open an issue for a difference that has none, correct an issue that no longer fits, and close one that `product.md` no longer wants as not planned. Build nothing.
-- **Build.** Read the state file you are given. Before you write anything, push the branch you will work on, so that a missing permission shows at once. Do the first of these that applies:
+- **Build.** Read the state file you are given. Do the first of these that applies:
   1. Give up on a pull request with three failed rounds as described under Verify, and close it. After three failed runs of `main` in a row, open a bug for it and give up on that.
   2. Fix a pull request whose latest checks failed, or turn on its auto-merge if that is off. The log shows the failed checks and the reviewer's findings.
   3. Fix a failing `main` on the branch `change/fix-main`.
