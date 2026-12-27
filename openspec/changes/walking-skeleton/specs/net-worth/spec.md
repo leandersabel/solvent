@@ -19,6 +19,14 @@ The main screen SHALL show the net worth in the main currency with total assets 
 - **WHEN** the main screen is shown
 - **THEN** no text on it is larger than the net worth
 
+### Requirement: Figures in columns
+Solvent SHALL align figures in a column to the right.
+
+#### Scenario: Holdings of different size
+- **GIVEN** a vault with holdings worth 5 and 1000000
+- **WHEN** the main screen is shown
+- **THEN** the right edges of both values are at the same position
+
 ### Requirement: Whole units
 Solvent SHALL show money in whole units, round each figure on its own and count totals from the exact values.
 
