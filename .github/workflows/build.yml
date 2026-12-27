@@ -34,6 +34,12 @@ jobs:
             --add-dir ${{ runner.temp }}/state
             --allowedTools "Bash(gh pr merge --auto:*)"
           prompt: Run the Build step under Remote in AGENTS.md. The state of the repository is in ${{ runner.temp }}/state/state.md.
+      # The prefix keeps the message from being read as a workflow command.
+      - name: Show the closing message
+        if: ${{ !cancelled() && steps.claude.outputs.execution_file != '' }}
+        run: jq -r '.[] | select(.type == "result") | .result // .subtype' "$FILE" | sed 's/^/| /'
+        env:
+          FILE: ${{ steps.claude.outputs.execution_file }}
       - name: Continue in a new run if this one stopped early but made progress
         if: ${{ !cancelled() && steps.claude.outcome != 'success' }}
         run: |
