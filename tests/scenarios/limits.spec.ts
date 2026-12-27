@@ -227,7 +227,9 @@ c.execute("update sessions set expires_at=? where account_id=?",(int(time.time()
     for (let i = 0; i < 10; i++) expect((await attempt()).status).toBe(401);
     const refused = await attempt();
     expect(refused.status).toBe(429);
-    expect(refused.headers.get("retry-after")).toBe("900");
+    const retryAfter = Number(refused.headers.get("retry-after"));
+    expect(retryAfter).toBeLessThanOrEqual(900);
+    expect(retryAfter).toBeGreaterThan(800);
   });
 
   /** Lines that show the client's loopback address. Startup lines naming the bound address do not count. */

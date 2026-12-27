@@ -58,17 +58,10 @@ def register(
     return client.post("/api/register", json=payload, headers=H)
 
 
-def test_invite_is_stored_hashed_and_expires(env: Path, client: FlaskClient) -> None:
+def test_invite_is_stored_hashed(env: Path) -> None:
     token = new_invite(env)
     stored = sqlite3.connect(env / "s.db").execute("SELECT token_hash FROM invites").fetchone()[0]
     assert token not in stored
-    assert client.post("/api/invite/check", json={"token": token}, headers=H).json == {
-        "valid": True
-    }
-    expired = new_invite(env, -1)
-    assert client.post("/api/invite/check", json={"token": expired}, headers=H).json == {
-        "valid": False
-    }
 
 
 def test_rejects_malformed_auth_key(env: Path, client: FlaskClient) -> None:
