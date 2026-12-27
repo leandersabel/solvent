@@ -58,14 +58,15 @@ Anyone may open an issue. Only one with `ready` exists for you. Add `ready` your
 - **Comments.** They are conversation. Move what the product owner decides into the description and the delta.
 - **Asking.** Comment with the question in business terms and its default, add `question`, push the branch and stop. The label goes away when the product owner answers.
 - **Bug.** Give the steps, what the requirement says, what happened, the version or commit, and the workflow run that holds the screenshots. For a security hole, name only the area it affects, because issues are public. Behavior no requirement covers is an enhancement without `ready`.
+- **Size.** Build a large issue in slices, each the smallest step a user can use, with its own OpenSpec change and merge. After each merge, rewrite the description to what is left. Only the last slice closes the issue.
 - **Order.** Bugs come first, then pinned issues, then the lowest number. Use "blocked by" for what must be merged first.
-- **Closing.** The merge closes the issue. A closed issue is history, like the archive.
+- **Closing.** The last merge closes the issue. A closed issue is history, like the archive.
 
 ## Build
 
 Build one change at a time, in the order given under Issues, on the branch `change/issue-<number>`, or `change/<change-name>` without an issue.
 
-1. **Skeleton.** If the project has no code yet, build a walking skeleton on the stack named in `product.md`: the thinnest path through the whole system that runs end to end. Declare the toolchain in `mise.toml`. Define every `Makefile` target: `check` runs the formatter check, linter, tests, the comparison of scenarios and tests described under Tests, secret scan, dependency vulnerability scan and static security analysis, `merge` and `nightly` follow the cadence table under Deliver, `package` writes the release files for `VERSION` into `dist/`, and `publish` sends `VERSION` to `CHANNEL`, `test` or `stable`. Remotely, `publish` has `GH_TOKEN` for GitHub releases and packages, and `PUBLISH_TOKEN` for any other destination. If it needs `PUBLISH_TOKEN`, ask the product owner to add it as a repository secret. Set the scenario test folder.
+1. **Skeleton.** If the project has no code yet, build a walking skeleton on the stack named in `product.md`: the thinnest path through the whole system that runs end to end. Declare the toolchain in `mise.toml`. Define every `Makefile` target: `check` runs the formatter check, linter, tests, the comparison of scenarios and tests described under Tests, secret scan, dependency vulnerability scan and static security analysis, `merge` and `nightly` follow the cadence table under Deliver, `package` writes the release files for `VERSION` into `dist/`, and `publish` sends those files to `CHANNEL`, `test` or `stable`, without building anything. Remotely, `publish` has `GH_TOKEN` for GitHub releases and packages, and `PUBLISH_TOKEN` for any other destination. If it needs `PUBLISH_TOKEN`, ask the product owner to add it as a repository secret. Set the scenario test folder.
 2. **Tests.** A test subagent with no prior context brings the scenario tests in line with the delta spec, from the spec alone, and commits them, as described under Tests. New tests fail at first.
 3. **Code.** The build agent records technical decisions in `design.md` when the change needs any, puts a reason that outlives the change in a comment beside the code, orders `tasks.md` so every task leaves the other tests green, and implements task by task.
 4. **Commit.** Each task is one Conventional Commits commit, ticked in `tasks.md`.
@@ -76,7 +77,7 @@ A test is worth keeping only while it proves something that is true now.
 
 - **Scenario tests.** Every scenario in the spec has exactly one, named `<capability> / <requirement> / <scenario>`. `make check` compares these names with the living spec, plus the delta of a change that is not archived yet, and fails on a missing, duplicate or leftover test. When a scenario changes or goes away, so does its test, in the same change.
 - **Who writes them.** Only a test subagent adds, changes or deletes scenario tests, always from the spec and never to suit the code. This includes fixes after a failed check or review.
-- **Lower-level tests.** Write one only for what no scenario test can reach, such as encryption or rounding. Delete it with the code it tests, or when a scenario test proves the same.
+- **Lower-level tests.** Write one where it proves something faster or more precisely than a scenario test, such as encryption, rounding or a technical safeguard. It needs no scenario, and a technical detail never becomes a requirement only to justify a test. Delete it with the code it tests, or when it only repeats another test.
 - **Defects.** A defect means that a scenario is missing or its test is too weak. Add the scenario with its test, or strengthen the test.
 
 ## Verify
@@ -85,13 +86,12 @@ A change passes when all of these hold:
 
 - `make check` passes.
 - Every scenario, including those of measurable quality requirements, has a passing test that would fail if the behavior broke.
-- No test is left over or repeats another, as described under Tests.
 - No file outside the archive states something the change made untrue.
-- A reviewer subagent with no prior context finds no requirement unmet, no feature a user would notice that no requirement asks for, and no quality requirement without a threshold that the change breaks.
+- A reviewer with no prior context finds no blocker by the criteria in `.github/review.md`. In a session, that is a subagent you start. On GitHub, it is the `verify` job, so start none of your own.
 
-On failure, the build agent fixes and verifies again. After three failed rounds, give up for now: leave the branch, tell the product owner in plain language what blocks it, in the session or as a comment on the issue with the label `help wanted`, and start the next approved issue. Do the same at once when no further round can help, such as when an action you need is denied. The product owner does not read logs, so never leave a question only there. When the product owner answers, continue from that branch.
+On failure, the build agent fixes the blockers, takes along remarks that are quick and useful, and verifies again. Other remarks lapse: never keep a list of them or open an issue for one. After three failed rounds, give up for now: leave the branch, tell the product owner in plain language what blocks it, in the session or as a comment on the issue with the label `help wanted`, and start the next approved issue. Do the same at once when no further round can help, such as when an action you need is denied. The product owner does not read logs, so never leave a question only there. When the product owner answers, continue from that branch.
 
-On a pull request, GitHub repeats this independently: `check` runs `make check` and `verify` runs its own reviewer, and both must pass before a merge. After a push to main, it runs `make check` again.
+On a pull request, `check` runs `make check` and `verify` runs the reviewer, and both must pass before a merge. When the review passes, bugs it noticed on main become issues. After a push to main, it runs `make check` again.
 
 ## Deliver
 
@@ -99,20 +99,20 @@ Every build gets a Calendar Versioning number `YYYY.MM.N`: year, month without p
 
 The cadence in `product.md` decides what runs when. `make check` and then `make merge` run after every push to main, and `make nightly` runs every night:
 
-| Cadence | Every pull request | Every push to main | Nightly | Candidate |
-|---|---|---|---|---|
-| Continuous | Check and Verify | Check, full build and all tests | Dependency and security scan | Any merged build |
-| Nightly | Check and Verify | Check | Full build, slow test suites, scans | The latest nightly build |
-| On demand | Check and Verify | Check | Dependency and security scan | Built when requested |
+| Cadence | Every pull request | Every push to main | Nightly |
+|---|---|---|---|
+| Continuous | Check and Verify | Check, full build and all tests | Dependency and security scan |
+| Nightly | Check and Verify | Check | Full build, slow test suites, scans |
+| On demand | Check and Verify | Check | Dependency and security scan |
 
-A candidate is made only when the product owner asks. It goes to the test channel of the release destination in `product.md`, such as staging, TestFlight or a registry's `next` tag. On acceptance it moves to the stable channel.
+A candidate is built from main, and only when the product owner asks. It goes to the test channel of the release destination in `product.md`, such as staging, TestFlight or a registry's `next` tag. On acceptance it moves to the stable channel.
 
 For a candidate:
 
 1. **Release notes.** A Keep a Changelog entry in plain language, written by comparing `openspec/specs/` with its state at the last release, listing the bugs closed since then, and kept only on the release page, with a CycloneDX SBOM and SLSA provenance.
 2. **Report.** Every scenario that is new or different since the last release, passed or failed, with evidence such as a screenshot, a recording or the actual output, and whether all other scenarios pass. Include how to start the candidate if the product can be used directly.
 3. **Accept.** Give the report to the product owner, in the session locally, or remotely as a GitHub pre-release whose promotion waits in the `stable` environment for the product owner's approval. A newer candidate replaces one not yet accepted. Feedback is new intent or a defect.
-4. **Promote.** On acceptance, promote the candidate build unchanged. Set up the channels on the first candidate. To undo a release, promote the previous version again.
+4. **Promote.** On acceptance, publish the accepted files to the stable channel. Never build them again. Set up the channels on the first candidate. To undo a release, promote the previous version again.
 5. **Monitor.** If `product.md` asks for monitoring, build in error and health reporting and turn every problem it reports into a defect.
 
 ## Remote
@@ -122,13 +122,13 @@ Workflows in `.github/workflows/` start you on GitHub. Never change `.github/`. 
 - **Intent.** For the enhancement you are given: if `product.md` already covers it, stop. If the intent is unclear, ask as described under Issues and stop. Otherwise write the `product.md` edit on the branch you are given, push it, and open a pull request with `gh pr create` that refers to the issue without closing it. Turn on auto-merge with `gh pr merge --auto --squash <branch>`, so that it merges once the product owner approves it.
 - **Backlog.** Compare `product.md` with the living spec and the open issues, in both directions. Open an issue for a difference that has none, correct an issue that no longer fits, and close one that `product.md` no longer wants as not planned. Build nothing.
 - **Build.** Read the state file you are given. Leave a pull request alone while its checks are still running, except to turn on its auto-merge. Do the first of these that applies:
-  1. Give up on a pull request with three failed rounds, or one you cannot fix, as described under Verify, and close it. After three failed runs of `main` in a row, open a bug for it and give up on that.
-  2. Fix a pull request whose latest checks failed, or turn on its auto-merge if that is off. The log shows the failed checks and the reviewer's findings. Bring the branch up to date with main and verify the whole change again before you push the fix.
+  1. Give up on a pull request with three failed rounds, or one you cannot fix, as described under Verify, and close it. After three failed runs of `main` in a row, open a bug with `ready` and `help wanted` that says what blocks it, unless one is open, and leave `main` alone until the product owner answers.
+  2. Fix a pull request whose latest checks failed, or turn on its auto-merge if that is off. The log shows the failed checks and the review. Bring the branch up to date with main, and run `make check` before you push the fix.
   3. Fix a failing `main` on the branch `change/fix-main`.
   4. Take the first approved issue that can start, and continue from its branch if it has one. Leave an enhancement that `product.md` does not cover, because its edit is not approved yet.
 
-  A session ends after 50 minutes or as soon as you end your turn, and a new one continues from what is pushed. So wait for tests and subagents to finish before you end your turn, and push the branch after every commit, including those of subagents. When the change is verified and archived, open a pull request with `gh pr create` whose body closes the issue, turn on auto-merge with `gh pr merge --auto --merge <branch>` and stop.
-- **QA.** Start the product as described under Project and use it as a person would, on a computer and at phone width. Compare what it does with the living spec and `product.md`, with most time on what changed recently and on what the scenario tests do not reach. Open a bug for each break that no open issue covers, and put screenshots into `qa/`. Change no code. End with a short summary of what you tested and found.
+  A session ends after 50 minutes or as soon as you end your turn, and a new one continues from what is pushed. So wait for tests and subagents to finish before you end your turn, and push the branch after every commit, including those of subagents. When the change is verified and archived, open a pull request with `gh pr create` whose body closes the issue, or only refers to it while slices are left, turn on auto-merge with `gh pr merge --auto --merge <branch>` and stop.
+- **QA.** Start the product as described under Project and use it as a person would, on a computer and at phone width. Compare what it does with the living spec and `product.md`, with most time on what changed recently and on what the scenario tests do not reach. Open a bug for each break that no approved issue covers, and put screenshots into `qa/`. Change no code. End with a short summary of what you tested and found.
 - **Candidate.** For the version you are given, write the release notes and the report into `release/notes.md` and the evidence files into `release/`, without subfolders.
 
 ## Rules

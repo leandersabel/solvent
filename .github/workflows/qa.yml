@@ -58,7 +58,7 @@ jobs:
             --permission-mode auto
             --add-dir ${{ runner.temp }}/state
             --disallowedTools "Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh search:*)"
-          prompt: Run the QA step under Remote in AGENTS.md on main. The open issues are in ${{ runner.temp }}/state/state.md.
+          prompt: Run the QA step under Remote in AGENTS.md on main. The approved issues are in ${{ runner.temp }}/state/state.md.
       # The prefix keeps the message from being read as a workflow command.
       - name: Show the closing message
         if: ${{ !cancelled() && steps.claude.outputs.execution_file != '' }}
