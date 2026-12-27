@@ -19,6 +19,7 @@ check: ## Formatter check, linter, tests and scanners. Green means done.
 	cd web && npm test
 	cd web && npm run build
 	cd web && npx playwright test
+	python3 scripts/compare-scenarios.py
 	gitleaks dir . --no-banner
 	osv-scanner scan source --lockfile server/uv.lock --lockfile web/package-lock.json
 	uvx --from semgrep==1.190.0 semgrep scan --config p/python --config p/flask --error --quiet server/solvent
