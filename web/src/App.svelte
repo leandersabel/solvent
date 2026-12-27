@@ -1,0 +1,395 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { ApiError, api } from "./lib/api";
+  import { format, formatUnits, parseValue, toUnits } from "./lib/money";
+  import { passwordProblem } from "./lib/password";
+  import { addHolding, createVault, lock, openVault, type Vault } from "./lib/vault";
+
+  const CURRENCIES = ["CHF", "EUR", "USD", "GBP", "JPY", "CAD", "AUD", "SEK", "NOK", "DKK"];
+
+  type View = "loading" | "invalid" | "create" | "signin" | "vault";
+  let view = $state<View>("loading");
+  let token = "";
+  let vault = $state<Vault | null>(null);
+  let problems = $state<string[]>([]);
+  let busy = $state(false);
+
+  let username = $state("");
+  let password = $state("");
+  let currency = $state("CHF");
+  let understood = $state(false);
+
+  let name = $state("");
+  let value = $state("");
+  let date = $state(today());
+
+  function today(): string {
+    const d = new Date();
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  }
+
+  onMount(async () => {
+    const match = /^#\/invite\/([\w-]+)$/.exec(location.hash);
+    if (!match) {
+      view = "signin";
+      return;
+    }
+    token = match[1]!;
+    history.replaceState(null, "", location.pathname);
+    view = (await api.inviteValid(token).catch(() => false)) ? "create" : "invalid";
+  });
+
+  async function guarded(work: () => Promise<void>) {
+    busy = true;
+    problems = [];
+    try {
+      await work();
+    } catch (e) {
+      problems = [message(e)];
+    } finally {
+      busy = false;
+    }
+  }
+
+  function message(e: unknown): string {
+    if (e instanceof ApiError) {
+      if (e.code === "username_taken") return "That username is taken.";
+      if (e.code === "invalid_invite") return "This link is not valid.";
+      if (e.status === 401) return "The username or password is wrong.";
+    }
+    return "Something went wrong. Check the connection and try again.";
+  }
+
+  async function create(event: SubmitEvent) {
+    event.preventDefault();
+    const found: string[] = [];
+    if (!username.trim()) found.push("Enter a username.");
+    const weak = passwordProblem(password);
+    if (weak) found.push(weak);
+    if (!understood) found.push("Confirm that a lost password cannot be recovered.");
+    problems = found;
+    if (found.length) return;
+    await guarded(async () => {
+      vault = await createVault(token, username.trim(), password, currency);
+      show();
+    });
+  }
+
+  async function signIn(event: SubmitEvent) {
+    event.preventDefault();
+    await guarded(async () => {
+      vault = await openVault(username.trim(), password);
+      show();
+    });
+  }
+
+  function show() {
+    password = "";
+    view = "vault";
+  }
+
+  async function lockVault() {
+    vault = null;
+    password = "";
+    name = value = "";
+    date = today();
+    problems = [];
+    view = "signin";
+    await lock();
+  }
+
+  async function add(event: SubmitEvent) {
+    event.preventDefault();
+    if (!vault) return;
+    const found: string[] = [];
+    const clean = parseValue(value);
+    if (!name.trim()) found.push("Enter a name.");
+    if (clean === null) found.push("Enter a number.");
+    if (!date) found.push("Enter a date.");
+    else if (date > today()) found.push("The date cannot be in the future.");
+    problems = found;
+    if (found.length || clean === null) return;
+    const current = vault;
+    await guarded(async () => {
+      try {
+        const holding = await addHolding(current, name.trim(), clean, date);
+        current.holdings = [...current.holdings, holding];
+        name = value = "";
+        date = today();
+      } catch {
+        throw new Error("not saved");
+      }
+    });
+    if (problems.length) problems = ["It was not saved. Check the connection and try again."];
+  }
+
+  const totals = $derived.by(() => {
+    const list = vault?.holdings ?? [];
+    let assets = 0n;
+    let debts = 0n;
+    for (const h of list) {
+      const u = toUnits(h.value);
+      if (u >= 0n) assets += u;
+      else debts -= u;
+    }
+    return { assets, debts, net: assets - debts };
+  });
+</script>
+
+<main>
+  {#if view === "loading"}
+    <p class="note">Loading…</p>
+  {:else if view === "invalid"}
+    <section class="card">
+      <h1>Solvent</h1>
+      <p role="alert">This link is not valid.</p>
+    </section>
+  {:else if view === "create" || view === "signin"}
+    <section class="card">
+      <h1>Solvent</h1>
+      <form onsubmit={view === "create" ? create : signIn} novalidate>
+        <label>Username <input name="username" autocomplete="username" bind:value={username} /></label>
+        <label
+          >Password
+          <input
+            type="password"
+            name="password"
+            autocomplete={view === "create" ? "new-password" : "current-password"}
+            bind:value={password}
+          />
+        </label>
+        {#if view === "create"}
+          <label
+            >Main currency
+            <select bind:value={currency}>
+              {#each CURRENCIES as c (c)}<option value={c}>{c}</option>{/each}
+            </select>
+          </label>
+          <label class="check">
+            <input type="checkbox" bind:checked={understood} />
+            I understand that a lost password cannot be recovered
+          </label>
+        {/if}
+        {#if problems.length}
+          <p role="alert">{problems.join(" ")}</p>
+        {/if}
+        <button class="main" disabled={busy}>
+          {view === "create" ? "Create vault" : "Open vault"}
+        </button>
+      </form>
+    </section>
+  {:else if vault}
+    <header class="field">
+      <div class="bar"><button class="quiet" onclick={lockVault}>Lock</button></div>
+      <p class="label">Net worth</p>
+      <p class="net" data-testid="net-worth">
+        <span class="cur">{vault.currency}</span>
+        <span>{formatUnits(totals.net)}</span>
+      </p>
+      <dl class="split">
+        <div>
+          <dt>Assets</dt>
+          <dd data-testid="assets">
+            <span class="cur">{vault.currency}</span>
+            <span class="fig">{formatUnits(totals.assets)}</span>
+          </dd>
+        </div>
+        <div>
+          <dt>Debts</dt>
+          <dd data-testid="debts">
+            <span class="cur">{vault.currency}</span>
+            <span class="fig">{formatUnits(totals.debts)}</span>
+          </dd>
+        </div>
+      </dl>
+    </header>
+    <section class="holdings">
+      <h2>Holdings</h2>
+      <ul>
+        {#each vault.holdings as h (h.id)}
+          <li data-testid="holding">
+            <span class="name">{h.name}</span>
+            <span class="date">{h.date}</span>
+            <span class="fig">{format(h.value)}</span>
+          </li>
+        {/each}
+      </ul>
+      <form onsubmit={add} novalidate>
+        <label>Name <input name="name" autocomplete="off" bind:value={name} /></label>
+        <label>Value <input name="value" inputmode="decimal" autocomplete="off" bind:value /></label>
+        <label>Date <input type="date" name="date" bind:value={date} /></label>
+        {#if problems.length}
+          <p role="alert">{problems.join(" ")}</p>
+        {/if}
+        <button class="main" disabled={busy}>Add holding</button>
+      </form>
+    </section>
+  {/if}
+</main>
+
+<style>
+  main {
+    max-width: 40rem;
+    margin: 0 auto;
+    min-height: 100vh;
+  }
+  h1 {
+    font-weight: 300;
+    font-size: 1.5rem;
+    margin: 0 0 1rem;
+  }
+  h2 {
+    font-weight: 500;
+    font-size: 1rem;
+    margin: 0 0 0.5rem;
+  }
+  .card {
+    padding: 2rem 1rem;
+  }
+  .note {
+    padding: 1rem;
+  }
+  form {
+    display: grid;
+    gap: 0.9rem;
+  }
+  label {
+    display: grid;
+    gap: 0.25rem;
+    font-size: 0.9rem;
+  }
+  label.check {
+    display: flex;
+    gap: 0.5rem;
+    align-items: start;
+  }
+  input:not([type="checkbox"]),
+  select {
+    font: inherit;
+    padding: 0.55rem 0.6rem;
+    border: 1px solid var(--line);
+    border-radius: 0.4rem;
+    color: var(--ink);
+    background: #fff;
+    min-width: 0;
+    width: 100%;
+  }
+  [role="alert"] {
+    margin: 0;
+    color: var(--error);
+    font-size: 0.9rem;
+  }
+  button {
+    font: inherit;
+    cursor: pointer;
+  }
+  button.main {
+    justify-self: start;
+    border: 0;
+    border-radius: 999px;
+    padding: 0.6rem 1.4rem;
+    background: var(--button);
+    color: var(--button-text);
+    font-weight: 500;
+  }
+  button.main:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+  .field {
+    background: var(--field);
+    color: #fff;
+    padding: 0.75rem 1rem 1.5rem;
+  }
+  .bar {
+    display: flex;
+    justify-content: flex-end;
+  }
+  button.quiet {
+    background: none;
+    border: 1px solid var(--field-soft);
+    color: var(--field-soft);
+    border-radius: 999px;
+    padding: 0.3rem 0.9rem;
+  }
+  .label {
+    margin: 0.5rem 0 0;
+    color: var(--field-soft);
+    font-size: 0.9rem;
+  }
+  .net {
+    margin: 0;
+    font-size: 3rem;
+    font-weight: 300;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+  .cur {
+    color: var(--field-soft);
+    font-size: 0.9rem;
+    margin-right: 0.4rem;
+    font-weight: 400;
+  }
+  .split {
+    display: flex;
+    gap: 2rem;
+    margin: 0.75rem 0 0;
+    color: var(--field-soft);
+    font-size: 0.9rem;
+  }
+  .split dt {
+    font-size: 0.8rem;
+  }
+  .split dd {
+    margin: 0;
+    color: #fff;
+    font-variant-numeric: tabular-nums;
+  }
+  .holdings {
+    padding: 1.25rem 1rem 2rem;
+  }
+  ul {
+    list-style: none;
+    margin: 0 0 1.5rem;
+    padding: 0;
+  }
+  li {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    gap: 0.25rem 1rem;
+    padding: 0.6rem 0;
+    border-bottom: 1px solid var(--line);
+    align-items: baseline;
+  }
+  .name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .date {
+    font-size: 0.8rem;
+    color: #4d7782;
+  }
+  .fig {
+    text-align: right;
+    min-width: 6ch;
+    font-variant-numeric: tabular-nums;
+  }
+  @media (max-width: 420px) {
+    li {
+      grid-template-columns: 1fr auto;
+    }
+    .date {
+      grid-row: 2;
+      grid-column: 1;
+    }
+    .fig {
+      grid-row: 1 / span 2;
+      grid-column: 2;
+      align-self: center;
+    }
+    .net {
+      font-size: 2.5rem;
+    }
+  }
+</style>

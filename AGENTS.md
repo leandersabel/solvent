@@ -141,8 +141,8 @@ Workflows in `.github/workflows/` start you on GitHub. Never change `.github/`. 
 
 Fill this in on the first build and keep it current.
 
-- **Scenario tests:**
+- **Scenario tests:** `tests/scenarios/`, Playwright tests run from `web/`.
 - **Toolchain:** `mise.toml`.
 - **Check:** `make check` runs every test, linter and scanner.
-- **Run:**
-- **Publish:**
+- **Run:** `make install`, then `cd web && npm run build`, then from `server/` with `SOLVENT_SECRET` set and `SOLVENT_STATIC=../web/dist`, `uv run solvent serve` serves the app at http://localhost:8000 and `uv run solvent invite` prints an invite link. The container image does the same with `docker run -e SOLVENT_SECRET=... -v solvent:/data -p 8000:8000`.
+- **Publish:** `make publish VERSION=... CHANNEL=test|stable` pushes the image to `ghcr.io/leandersabel/solvent`.

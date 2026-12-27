@@ -1,0 +1,339 @@
+"""The Flask app. It stores and serves encrypted records and never sees a password."""
+
+import base64
+import binascii
+import hashlib
+import hmac
+import logging
+import os
+import re
+import secrets
+import sqlite3
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+from argon2 import PasswordHasher
+from argon2.exceptions import VerificationError
+from flask import Flask, Response, g, jsonify, request, send_from_directory
+
+from . import db, invites
+
+SESSION_LIFETIME = 12 * 3600
+COOKIE = "solvent_session"
+MAX_RECORD = 64 * 1024
+MAX_RECORDS = 50_000
+MAX_ACCOUNT_BYTES = 32 * 1024 * 1024
+ATTEMPT_WINDOW = 15 * 60
+LOGIN_FAILURES = 10
+RECORD_TYPES = {"settings", "holding", "value"}
+ID_PATTERN = re.compile(r"^[A-Za-z0-9-]{8,64}$")
+CSP = (
+    "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; "
+    "img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'self'; "
+    "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+)
+
+Json = dict[str, Any]
+
+
+def _b64_exact(value: object, size: int | None = None) -> bytes | None:
+    """Strict base64, optionally of an exact length."""
+    if not isinstance(value, str) or len(value) > 4096:
+        return None
+    try:
+        raw = base64.b64decode(value, validate=True)
+    except binascii.Error, ValueError:
+        return None
+    if base64.b64encode(raw).decode() != value or (size is not None and len(raw) != size):
+        return None
+    return raw
+
+
+def _hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def create_app() -> Flask:
+    app = Flask(__name__, static_folder=None)
+    # Access lines carry the client address, so drop them even if the server is told to write them.
+    logging.getLogger("gunicorn.access").disabled = True
+    secret = os.environ.get("SOLVENT_SECRET", "")
+    if not secret:
+        raise RuntimeError("SOLVENT_SECRET must be set")
+    secret_key = secret.encode()
+    conn = db.connect(os.environ.get("SOLVENT_DB", "/data/solvent.db"))
+    static = Path(os.environ.get("SOLVENT_STATIC", "/app/static")).resolve()
+    hasher = PasswordHasher()
+    decoy = hasher.hash("decoy")
+
+    # Attempts per key inside a sliding window. One worker serves the app, so memory is enough.
+    attempts: dict[str, list[float]] = {}
+
+    def recent(key: str) -> list[float]:
+        cutoff = time.monotonic() - ATTEMPT_WINDOW
+        kept = [t for t in attempts.get(key, []) if t > cutoff]
+        if kept:
+            attempts[key] = kept
+        else:
+            attempts.pop(key, None)
+        return kept
+
+    def blocked(key: str, limit: int) -> bool:
+        return len(recent(key)) >= limit
+
+    def note(key: str) -> None:
+        recent(key)
+        attempts.setdefault(key, []).append(time.monotonic())
+
+    def too_many(key: str) -> tuple[Response, int]:
+        resp, status = error("too_many_attempts", 429)
+        # The oldest counted failure leaves the window first, which frees the next attempt.
+        wait = ATTEMPT_WINDOW - (time.monotonic() - recent(key)[0])
+        resp.headers["Retry-After"] = str(max(1, int(wait) + 1))
+        return resp, status
+
+    def error(message: str, status: int) -> tuple[Response, int]:
+        return jsonify({"error": message}), status
+
+    def fake_salt(username: str) -> str:
+        digest = hmac.new(secret_key, b"salt:" + username.encode(), hashlib.sha256).digest()
+        return base64.b64encode(digest[:16]).decode()
+
+    # One connection serves all threads, so requests take turns.
+    turn = threading.Lock()
+
+    @app.before_request
+    def take_turn() -> None:
+        turn.acquire()
+        g.holds_turn = True
+
+    @app.teardown_request
+    def give_turn(_exc: BaseException | None) -> None:
+        if g.pop("holds_turn", False):
+            turn.release()
+
+    @app.before_request
+    def guard() -> tuple[Response, int] | None:
+        changes = request.path.startswith("/api/") and request.method not in ("GET", "HEAD")
+        if changes and request.headers.get("X-Solvent-Request") != "1":
+            return error("forbidden", 403)
+        return None
+
+    @app.after_request
+    def headers(resp: Response) -> Response:
+        resp.headers["Content-Security-Policy"] = CSP
+        resp.headers["Strict-Transport-Security"] = "max-age=31536000"
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        resp.headers["Referrer-Policy"] = "no-referrer"
+        if request.path == "/" or request.path.startswith("/api/"):
+            resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    def current_account() -> str | None:
+        token = request.cookies.get(COOKIE)
+        if not token:
+            return None
+        row = conn.execute(
+            "SELECT account_id FROM sessions WHERE token_hash = ? AND expires_at > ?",
+            (_hash(token), int(time.time())),
+        ).fetchone()
+        return str(row["account_id"]) if row else None
+
+    def start_session(resp: Response, account_id: str) -> None:
+        token = secrets.token_urlsafe(32)
+        conn.execute(
+            "INSERT INTO sessions (token_hash, account_id, expires_at) VALUES (?, ?, ?)",
+            (_hash(token), account_id, int(time.time()) + SESSION_LIFETIME),
+        )
+        resp.set_cookie(
+            COOKIE,
+            token,
+            max_age=SESSION_LIFETIME,
+            httponly=True,
+            secure=True,
+            samesite="Lax",
+            path="/",
+        )
+
+    def body() -> Json | None:
+        data = request.get_json(silent=True)
+        return data if isinstance(data, dict) else None
+
+    def valid_record(rec: object) -> Json | None:
+        if not isinstance(rec, dict):
+            return None
+        ok = (
+            isinstance(rec.get("id"), str)
+            and ID_PATTERN.match(rec["id"])
+            and rec.get("type") in RECORD_TYPES
+            and isinstance(rec.get("version"), int)
+            and not isinstance(rec.get("version"), bool)
+            and rec["version"] >= 1
+            and isinstance(rec.get("schema_version"), int)
+            and not isinstance(rec.get("schema_version"), bool)
+            and isinstance(rec.get("data"), str)
+            and len(rec["data"].encode()) <= MAX_RECORD
+        )
+        return rec if ok else None
+
+    @app.get("/api/salt")
+    def salt() -> tuple[Response, int] | Response:
+        username = request.args.get("username", "").strip().lower()[:64]
+        row = conn.execute("SELECT salt FROM accounts WHERE username = ?", (username,)).fetchone()
+        return jsonify({"salt": row["salt"] if row else fake_salt(username)})
+
+    @app.post("/api/invite/check")
+    def invite_check() -> Response:
+        data = body() or {}
+        token = data.get("token")
+        return jsonify({"valid": isinstance(token, str) and invites.is_valid(conn, token)})
+
+    @app.post("/api/register")
+    def register() -> tuple[Response, int] | Response:
+        data = body()
+        if data is None:
+            return error("invalid", 400)
+        username = data.get("username")
+        token = data.get("token")
+        account_id = data.get("account_id")
+        salt_raw = _b64_exact(data.get("salt"), 16)
+        auth_key = _b64_exact(data.get("auth_key"), 32)
+        wrapped = data.get("wrapped_key")
+        records = data.get("records")
+        if not (
+            isinstance(username, str)
+            and 1 <= len(username.strip()) <= 64
+            and isinstance(token, str)
+            and isinstance(account_id, str)
+            and ID_PATTERN.match(account_id)
+            and salt_raw
+            and auth_key
+            and isinstance(wrapped, str)
+            and len(wrapped) <= 1024
+            and isinstance(records, list)
+            and len(records) <= 10
+        ):
+            return error("invalid", 400)
+        checked = [valid_record(r) for r in records]
+        if any(r is None for r in checked):
+            return error("invalid", 400)
+        name = username.strip().lower()
+        auth_hash = hasher.hash(base64.b64encode(auth_key).decode())
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            if conn.execute("SELECT 1 FROM accounts WHERE username = ?", (name,)).fetchone():
+                conn.execute("ROLLBACK")
+                return error("username_taken", 409)
+            if not invites.use(conn, token):
+                conn.execute("ROLLBACK")
+                return error("invalid_invite", 403)
+            conn.execute(
+                "INSERT INTO accounts (id, username, salt, auth_hash, wrapped_key, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (account_id, name, data["salt"], auth_hash, wrapped, int(time.time())),
+            )
+            for r in checked:
+                assert r is not None
+                conn.execute(
+                    "INSERT INTO records (account_id, id, type, version, schema_version, data) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    (account_id, r["id"], r["type"], r["version"], r["schema_version"], r["data"]),
+                )
+            conn.execute("COMMIT")
+        except sqlite3.IntegrityError:
+            conn.execute("ROLLBACK")
+            return error("username_taken", 409)
+        resp = jsonify({"account_id": account_id})
+        start_session(resp, account_id)
+        return resp
+
+    @app.post("/api/login")
+    def login() -> tuple[Response, int] | Response:
+        data = body() or {}
+        username = data.get("username")
+        auth_key = _b64_exact(data.get("auth_key"), 32)
+        if not isinstance(username, str) or auth_key is None:
+            return error("invalid_credentials", 401)
+        key = f"login:{username.strip().lower()[:64]}"
+        if blocked(key, LOGIN_FAILURES):
+            return too_many(key)
+        row = conn.execute(
+            "SELECT id, auth_hash, wrapped_key FROM accounts WHERE username = ?",
+            (username.strip().lower()[:64],),
+        ).fetchone()
+        candidate = base64.b64encode(auth_key).decode()
+        try:
+            hasher.verify(row["auth_hash"] if row else decoy, candidate)
+            ok = row is not None
+        except VerificationError:
+            ok = False
+        if not ok or row is None:
+            note(key)
+            return error("invalid_credentials", 401)
+        attempts.pop(key, None)
+        resp = jsonify({"account_id": row["id"], "wrapped_key": row["wrapped_key"]})
+        start_session(resp, row["id"])
+        return resp
+
+    @app.post("/api/logout")
+    def logout() -> Response:
+        token = request.cookies.get(COOKIE)
+        if token:
+            conn.execute("DELETE FROM sessions WHERE token_hash = ?", (_hash(token),))
+        resp = jsonify({})
+        resp.delete_cookie(COOKIE, path="/")
+        return resp
+
+    @app.get("/api/records")
+    def list_records() -> tuple[Response, int] | Response:
+        account = current_account()
+        if account is None:
+            return error("unauthorized", 401)
+        rows = conn.execute(
+            "SELECT id, type, version, schema_version, data FROM records WHERE account_id = ?",
+            (account,),
+        ).fetchall()
+        return jsonify({"records": [dict(r) for r in rows]})
+
+    @app.put("/api/records/<record_id>")
+    def put_record(record_id: str) -> tuple[Response, int] | Response:
+        account = current_account()
+        if account is None:
+            return error("unauthorized", 401)
+        data = body()
+        rec = valid_record(data)
+        if rec is None or rec["id"] != record_id:
+            return error("invalid", 400)
+        conn.execute("BEGIN IMMEDIATE")
+        existing = conn.execute(
+            "SELECT version FROM records WHERE account_id = ? AND id = ?", (account, record_id)
+        ).fetchone()
+        if existing is None:
+            count, size = conn.execute(
+                "SELECT COUNT(*), COALESCE(SUM(LENGTH(CAST(data AS BLOB))), 0) FROM records WHERE account_id = ?",
+                (account,),
+            ).fetchone()
+            if count >= MAX_RECORDS or size + len(rec["data"].encode()) > MAX_ACCOUNT_BYTES:
+                conn.execute("ROLLBACK")
+                return error("too_large", 413)
+        elif rec["version"] <= existing["version"]:
+            conn.execute("ROLLBACK")
+            return error("stale", 409)
+        conn.execute(
+            "INSERT OR REPLACE INTO records "
+            "(account_id, id, type, version, schema_version, data) VALUES (?, ?, ?, ?, ?, ?)",
+            (account, record_id, rec["type"], rec["version"], rec["schema_version"], rec["data"]),
+        )
+        conn.execute("COMMIT")
+        return jsonify({})
+
+    @app.get("/", defaults={"path": "index.html"})
+    @app.get("/<path:path>")
+    def serve_static(path: str) -> Response:
+        if path.startswith("api/"):
+            return Response(status=404)
+        return send_from_directory(static, path)
+
+    return app

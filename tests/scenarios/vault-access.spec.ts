@@ -1,0 +1,359 @@
+import { STRONG, databaseText, expect, invite, test } from "./fixtures";
+import {
+  addHolding,
+  browserStorageDump,
+  createVault,
+  fillCreateForm,
+  freshPage,
+  lock,
+  signIn,
+  uniqueName,
+} from "./helpers";
+
+const CONFIRM = "I understand that a lost password cannot be recovered";
+
+test.describe("vault-access", () => {
+  test("vault-access / Accounts need an invite / Valid invite", async ({
+    page,
+  }) => {
+    await page.goto(invite());
+    await expect(
+      page.getByRole("button", { name: "Create vault" }),
+    ).toBeVisible();
+  });
+
+  test("vault-access / Accounts need an invite / Used invite", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    const link = invite();
+    await createVault(page, { link });
+    const other = await freshPage(browser, baseURL);
+    await other.goto(link);
+    await expect(other.getByText(/not valid/i)).toBeVisible();
+    await expect(
+      other.getByRole("button", { name: "Create vault" }),
+    ).toHaveCount(0);
+    await other.context().close();
+  });
+
+  test("vault-access / Accounts need an invite / Expired invite", async ({
+    page,
+  }) => {
+    const link = invite(1);
+    await page.waitForTimeout(2500);
+    await page.goto(link);
+    await expect(page.getByText(/not valid/i)).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Create vault" }),
+    ).toHaveCount(0);
+  });
+
+  test("vault-access / Creating a vault / Vault created", async ({ page }) => {
+    await createVault(page, { currency: "CHF" });
+    const net = page.getByTestId("net-worth");
+    await expect(net).toContainText("0");
+    await expect(net).toContainText("CHF");
+    await expect(page.getByTestId("holding")).toHaveCount(0);
+  });
+
+  test("vault-access / Creating a vault / Username taken", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    const id = uniqueName("");
+    await createVault(page, { username: `anna${id}` });
+    const other = await freshPage(browser, baseURL);
+    const link = invite();
+    await other.goto(link);
+    await fillCreateForm(other, {
+      username: `Anna${id}`,
+      password: STRONG,
+      currency: "CHF",
+    });
+    await other.getByLabel(CONFIRM).check();
+    await other.getByRole("button", { name: "Create vault" }).click();
+    await expect(other.getByRole("alert")).toContainText(/taken/i);
+    await expect(other.getByTestId("net-worth")).toHaveCount(0);
+    // The invite link stays usable.
+    await other.goto(link);
+    await expect(
+      other.getByRole("button", { name: "Create vault" }),
+    ).toBeVisible();
+    await other.context().close();
+  });
+
+  test("vault-access / Lost password warning / Not confirmed", async ({
+    page,
+  }) => {
+    const link = invite();
+    await page.goto(link);
+    await fillCreateForm(page, {
+      username: uniqueName(),
+      password: STRONG,
+      currency: "CHF",
+    });
+    await page.getByRole("button", { name: "Create vault" }).click();
+    await expect(page.getByRole("alert")).toContainText(
+      /understand|confirm|recover/i,
+    );
+    await expect(page.getByTestId("net-worth")).toHaveCount(0);
+    await page.goto(link);
+    await expect(
+      page.getByRole("button", { name: "Create vault" }),
+    ).toBeVisible();
+  });
+
+  test("vault-access / Password strength / Short password", async ({
+    page,
+  }) => {
+    await page.goto(invite());
+    await fillCreateForm(page, {
+      username: uniqueName(),
+      password: "k7#Qm2$pL9z",
+      currency: "CHF",
+    });
+    await page.getByLabel(CONFIRM).check();
+    await page.getByRole("button", { name: "Create vault" }).click();
+    await expect(page.getByRole("alert")).toContainText(/too short/i);
+    await expect(page.getByTestId("net-worth")).toHaveCount(0);
+  });
+
+  test("vault-access / Password strength / Guessable password", async ({
+    page,
+  }) => {
+    await page.goto(invite());
+    await fillCreateForm(page, {
+      username: uniqueName(),
+      password: "passwordpassword",
+      currency: "CHF",
+    });
+    await page.getByLabel(CONFIRM).check();
+    await page.getByRole("button", { name: "Create vault" }).click();
+    await expect(page.getByRole("alert")).toContainText(/too easy to guess/i);
+    await expect(page.getByTestId("net-worth")).toHaveCount(0);
+  });
+
+  test("vault-access / Password strength / Long phrase in lower case", async ({
+    page,
+  }) => {
+    await createVault(page, {
+      password: "copper lantern drifts past seven quiet harbors",
+    });
+    await expect(page.getByTestId("net-worth")).toBeVisible();
+  });
+
+  test("vault-access / Opening a vault / Correct password", async ({
+    page,
+  }) => {
+    const { username, password } = await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await lock(page);
+    await signIn(page, username, password);
+    await expect(page.getByTestId("net-worth")).toBeVisible();
+    await expect(page.getByTestId("holding")).toContainText("Savings");
+  });
+
+  test("vault-access / Opening a vault / Wrong password and unknown username", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    const anna = `anna${uniqueName("")}`;
+    const ghost = `ghost${uniqueName("")}`;
+    await createVault(page, { username: anna });
+    await lock(page);
+
+    await signIn(page, anna, "a completely different long password");
+    const wrongAlert = page.getByRole("alert");
+    await expect(wrongAlert).toBeVisible();
+    const wrongMessage = (await wrongAlert.innerText()).trim();
+    await page.reload();
+    await signIn(page, ghost, STRONG);
+    await expect(page.getByRole("alert")).toBeVisible();
+    const unknownMessage = (await page.getByRole("alert").innerText()).trim();
+    expect(wrongMessage.length).toBeGreaterThan(0);
+    expect(unknownMessage).toBe(wrongMessage);
+
+    const api = (await freshPage(browser, baseURL)).request;
+    const shape = async (res: Awaited<ReturnType<typeof api.get>>) => {
+      let keys: string[] = [];
+      try {
+        keys = Object.keys((await res.json()) as object).sort();
+      } catch {
+        keys = ["<not json>"];
+      }
+      return { status: res.status(), keys };
+    };
+    const salt = async (u: string) =>
+      shape(await api.get(`/api/salt?username=${u}`));
+    expect(await salt(anna)).toEqual(await salt(ghost));
+    const authKey = () =>
+      Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString(
+        "base64",
+      );
+    const login = async (u: string) =>
+      shape(
+        await api.post("/api/login", {
+          headers: { "X-Solvent-Request": "1" },
+          data: { username: u, auth_key: authKey() },
+        }),
+      );
+    const wrong = await login(anna);
+    const unknown = await login(ghost);
+    expect(wrong).toEqual(unknown);
+    expect(wrong.status).toBeGreaterThanOrEqual(400);
+  });
+
+  test("vault-access / Locking a vault / Lock", async ({ page }) => {
+    await createVault(page);
+    await addHolding(page, "Lockable holding", "4242");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await lock(page);
+    await expect(page.getByLabel("Username")).toBeVisible();
+    const html = await page.content();
+    const text = await page.evaluate(() => document.body.innerText);
+    for (const s of ["Lockable holding", "4242"]) {
+      expect(html).not.toContain(s);
+      expect(text).not.toContain(s);
+    }
+    await expect(page.getByTestId("holding")).toHaveCount(0);
+  });
+
+  test("vault-access / Locking a vault / Reload", async ({ page }) => {
+    await createVault(page);
+    await page.reload();
+    await expect(page.getByLabel("Password", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Open vault" }),
+    ).toBeVisible();
+    await expect(page.getByTestId("net-worth")).toHaveCount(0);
+  });
+
+  test("vault-access / Nothing on the device opens a vault / Browser storage", async ({
+    page,
+  }) => {
+    const { username, password } = await createVault(page);
+    await addHolding(page, "Storage check holding", "31337");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    const dump = await browserStorageDump(page);
+    expect(dump).not.toContain(password);
+    expect(dump).not.toContain(encodeURIComponent(password));
+    expect(dump).not.toContain("Storage check holding");
+    expect(dump).not.toContain("31337");
+    expect(dump).not.toContain("[CryptoKey]");
+    expect(username.length).toBeGreaterThan(0);
+  });
+
+  test("vault-access / The server cannot read a vault / Requests", async ({
+    page,
+  }) => {
+    const sent: string[] = [];
+    page.on("request", (r) => {
+      sent.push(
+        r.url(),
+        JSON.stringify(r.headers()),
+        r.postDataBuffer()?.toString("latin1") ?? "",
+      );
+    });
+    const { username, password } = await createVault(page);
+    await addHolding(page, "Zurich savings", "98765.43");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await lock(page);
+    await signIn(page, username, password);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    const all = sent.join("\n");
+    for (const secret of [
+      password,
+      encodeURIComponent(password),
+      "Zurich savings",
+      "Zurich%20savings",
+      "98765.43",
+    ]) {
+      expect(all).not.toContain(secret);
+    }
+  });
+
+  test("vault-access / The server cannot read a vault / Database", async ({
+    page,
+  }) => {
+    const { password } = await createVault(page);
+    await addHolding(page, "Zurich savings", "98765.43");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    const db = databaseText();
+    expect(db.length).toBeGreaterThan(0);
+    for (const secret of [password, "Zurich savings", "98765.43"]) {
+      expect(db).not.toContain(secret);
+    }
+  });
+
+  test("vault-access / Vaults are separate / Two accounts", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    const first = await createVault(page);
+    await addHolding(page, "Private holding", "55555");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    // Watch what the server sends the first account when it signs in again.
+    const tokens = new Set<string>();
+    page.on("response", async (res) => {
+      if (!res.url().includes("/api/records")) return;
+      const body = await res.text().catch(() => "");
+      for (const t of body.match(/[A-Za-z0-9+/_=-]{20,}/g) ?? []) tokens.add(t);
+    });
+    await lock(page);
+    await signIn(page, first.username, first.password);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    expect(tokens.size).toBeGreaterThan(0);
+
+    const other = await freshPage(browser, baseURL);
+    const received: string[] = [];
+    other.on("response", async (res) => {
+      if (!res.url().includes("/api/")) return;
+      received.push(await res.text().catch(() => ""));
+    });
+    const second = await createVault(other);
+    await lock(other);
+    await signIn(other, second.username, second.password);
+    await expect(other.getByTestId("net-worth")).toBeVisible();
+    await expect(other.getByTestId("holding")).toHaveCount(0);
+    const got = received.join("\n");
+    for (const t of tokens) expect(got).not.toContain(t);
+    await other.context().close();
+  });
+
+  test("vault-access / Limited sign-in attempts / Too many wrong passwords", async ({
+    page,
+    request,
+  }) => {
+    const name = uniqueName("limit");
+    await createVault(page, {
+      username: name,
+      password: STRONG,
+      link: invite(),
+    });
+    const attempt = (key: string) =>
+      request.post("/api/login", {
+        headers: { "X-Solvent-Request": "1" },
+        data: { username: name, auth_key: key },
+      });
+    const wrong = Buffer.alloc(32, 7).toString("base64");
+    for (let i = 0; i < 10; i++)
+      expect((await attempt(wrong)).status()).toBe(401);
+    await lock(page);
+    const refused = page.waitForResponse("**/api/login");
+    await signIn(page, name, STRONG);
+    const right = await refused;
+    expect(right.status()).toBe(429);
+    // No session started: the sign-in screen stays and the records stay closed.
+    await expect(
+      page.getByRole("button", { name: "Open vault" }),
+    ).toBeVisible();
+    await expect(page.getByTestId("net-worth")).toHaveCount(0);
+    expect((await page.request.get("/api/records")).status()).toBe(401);
+  });
+});
