@@ -14,10 +14,10 @@
 
 ## 3. Browser
 
-- [ ] 3.1 Add key derivation, wrapping and record encryption and verify with Vitest that a moved or altered record fails to open
-- [ ] 3.2 Add exact money arithmetic and formatting and verify with Vitest
-- [ ] 3.3 Build the screens for creating, opening and locking a vault and verify the `vault-access` scenarios pass
-- [ ] 3.4 Build the main screen with adding a holding and the net worth and verify the `holdings` and `net-worth` scenarios pass
+- [x] 3.1 Add key derivation, wrapping and record encryption and verify with Vitest that a moved or altered record fails to open
+- [x] 3.2 Add exact money arithmetic and formatting and verify with Vitest
+- [x] 3.3 Build the screens for creating, opening and locking a vault and verify the `vault-access` scenarios pass
+- [x] 3.4 Build the main screen with adding a holding and the net worth and verify the `holdings` and `net-worth` scenarios pass
 
 ## 4. Delivery
 

@@ -8,13 +8,14 @@ import os
 import re
 import secrets
 import sqlite3
+import threading
 import time
 from pathlib import Path
 from typing import Any
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
-from flask import Flask, Response, jsonify, request, send_from_directory
+from flask import Flask, Response, g, jsonify, request, send_from_directory
 
 from . import db, invites
 
@@ -68,6 +69,19 @@ def create_app() -> Flask:
     def fake_salt(username: str) -> str:
         digest = hmac.new(secret_key, b"salt:" + username.encode(), hashlib.sha256).digest()
         return base64.b64encode(digest[:16]).decode()
+
+    # One connection serves all threads, so requests take turns.
+    turn = threading.Lock()
+
+    @app.before_request
+    def take_turn() -> None:
+        turn.acquire()
+        g.holds_turn = True
+
+    @app.teardown_request
+    def give_turn(_exc: BaseException | None) -> None:
+        if g.pop("holds_turn", False):
+            turn.release()
 
     @app.before_request
     def guard() -> tuple[Response, int] | None:

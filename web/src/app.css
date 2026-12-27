@@ -1,0 +1,20 @@
+:root {
+  --field: #0b3b47;
+  --field-soft: #b9d6dc;
+  --button: #a9e3ea;
+  --button-text: #07303a;
+  --ink: #0b3b47;
+  --line: #cfe0e4;
+  --error: #8a1c1c;
+}
+* {
+  box-sizing: border-box;
+}
+html {
+  font-family: "Hanken Grotesk", system-ui, sans-serif;
+  color: var(--ink);
+  background: #fff;
+}
+body {
+  margin: 0;
+}

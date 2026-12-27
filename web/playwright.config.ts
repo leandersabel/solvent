@@ -11,7 +11,8 @@ export default defineConfig({
   workers: 1,
   use: { baseURL: `http://localhost:${PORT}` },
   webServer: {
-    command: "rm -rf $(dirname $SOLVENT_DB) && mkdir -p $(dirname $SOLVENT_DB) && uv run --project ../server solvent serve",
+    command:
+      "rm -rf $(dirname $SOLVENT_DB) && mkdir -p $(dirname $SOLVENT_DB) && uv run --project ../server solvent serve",
     url: `http://localhost:${PORT}/`,
     reuseExistingServer: false,
     env: {

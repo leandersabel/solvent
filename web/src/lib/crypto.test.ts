@@ -1,0 +1,73 @@
+import { readFileSync } from "node:fs";
+import setupWasm from "argon2id/lib/setup.js";
+import { beforeAll, describe, expect, test } from "vitest";
+import type { Argon2id } from "./argon";
+import {
+  deriveKeys,
+  newDataKey,
+  openRecord,
+  randomBytes,
+  sealRecord,
+  unwrapDataKey,
+} from "./crypto";
+
+let argon: Argon2id;
+beforeAll(async () => {
+  const file = (name: string) => (i: WebAssembly.Imports) =>
+    WebAssembly.instantiate(
+      readFileSync(`node_modules/argon2id/dist/${name}.wasm`),
+      i,
+    );
+  argon = (await setupWasm(file("simd"), file("no-simd"))) as Argon2id;
+});
+
+const meta = { accountId: "acc", type: "holding", id: "h1", version: 1 };
+
+describe("crypto", () => {
+  test("keys depend on the password and salt", async () => {
+    const salt = randomBytes(16);
+    const a = await deriveKeys(argon, "one", salt);
+    const b = await deriveKeys(argon, "one", salt);
+    const c = await deriveKeys(argon, "two", salt);
+    expect(a.auth).toBe(b.auth);
+    expect(a.auth).not.toBe(c.auth);
+    expect(atob(a.auth)).toHaveLength(32);
+  });
+
+  test("the data key opens only with the right master key", async () => {
+    const m1 = await deriveKeys(argon, "one", randomBytes(16));
+    const m2 = await deriveKeys(argon, "two", randomBytes(16));
+    const { wrapped } = await newDataKey(m1.master, "acc");
+    await expect(
+      unwrapDataKey(m1.master, "acc", wrapped),
+    ).resolves.toBeTruthy();
+    await expect(unwrapDataKey(m2.master, "acc", wrapped)).rejects.toThrow();
+    await expect(unwrapDataKey(m1.master, "other", wrapped)).rejects.toThrow();
+  });
+
+  test("a record round trips", async () => {
+    const k = await deriveKeys(argon, "one", randomBytes(16));
+    const { key } = await newDataKey(k.master, "acc");
+    const sealed = await sealRecord(key, meta, { name: "Savings" });
+    expect(sealed.data).not.toContain("Savings");
+    await expect(openRecord(key, meta, sealed.data)).resolves.toEqual({
+      name: "Savings",
+    });
+  });
+
+  test("a moved, rolled back or altered record fails to open", async () => {
+    const k = await deriveKeys(argon, "one", randomBytes(16));
+    const { key } = await newDataKey(k.master, "acc");
+    const sealed = await sealRecord(key, meta, { name: "Savings" });
+    for (const other of [
+      { ...meta, id: "h2" },
+      { ...meta, type: "value" },
+      { ...meta, accountId: "x" },
+      { ...meta, version: 2 },
+    ])
+      await expect(openRecord(key, other, sealed.data)).rejects.toThrow();
+    const bytes = atob(sealed.data).split("");
+    bytes[20] = String.fromCharCode(bytes[20]!.charCodeAt(0) ^ 1);
+    await expect(openRecord(key, meta, btoa(bytes.join("")))).rejects.toThrow();
+  });
+});

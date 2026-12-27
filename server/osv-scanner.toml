@@ -1,0 +1,36 @@
+# Only the dev tool semgrep pulls in mcp and wcmatch, and semgrep pins them. Neither ships in the image.
+
+[[IgnoredVulns]]
+id = "GHSA-5h93-6whr-6q8j"
+ignoreUntil = 2027-03-31
+reason = "Dev-only dependency of semgrep, pinned by it"
+
+[[IgnoredVulns]]
+id = "GHSA-84m7-p3x7-pcfv"
+ignoreUntil = 2027-03-31
+reason = "Dev-only dependency of semgrep, pinned by it"
+
+[[IgnoredVulns]]
+id = "GHSA-qx49-fqc8-xw99"
+ignoreUntil = 2027-03-31
+reason = "Dev-only dependency of semgrep, pinned by it"
+
+[[IgnoredVulns]]
+id = "GHSA-rwrf-2pqf-9j8j"
+ignoreUntil = 2027-03-31
+reason = "Dev-only dependency of semgrep, pinned by it"
+
+[[IgnoredVulns]]
+id = "GHSA-w4fh-qvv9-3v23"
+ignoreUntil = 2027-03-31
+reason = "Dev-only dependency of semgrep, pinned by it"
+
+[[IgnoredVulns]]
+id = "GHSA-53pm-wgxf-c6qf"
+ignoreUntil = 2027-03-31
+reason = "Dev-only dependency of semgrep, pinned by it"
+
+[[IgnoredVulns]]
+id = "GHSA-5fhc-4v76-7q52"
+ignoreUntil = 2027-03-31
+reason = "Dev-only dependency of semgrep, pinned by it"
