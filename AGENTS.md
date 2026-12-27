@@ -106,6 +106,7 @@ Workflows in `.github/workflows/` start you on GitHub. Never change `.github/`. 
 
 Fill this in on the first build and keep it current.
 
+- **Settled details:** read `openspec/decisions.md`, `specs/` and `security/` before proposing. `product.md` wins over all three, and `decisions.md` over the other two. Where they name a library or a tool, choose what fits the stack in `product.md`. A change moves the details it covers into its delta and removes them from `openspec/decisions.md`.
 - **Scenario tests:**
 - **Toolchain:** `mise.toml`.
 - **Check:** `make check` runs every test, linter and scanner.
