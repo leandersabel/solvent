@@ -1,0 +1,12 @@
+## Decisions
+
+- **Storage.** Table `failures(scope, key, at)` holds one row per wrong password, with scope `user` or `address`. Table `locks(scope, key, until)` holds a running 15-minute lock. Times are whole seconds of wall-clock time, so tests can move them. A key is `HMAC-SHA256(subkey, value)` cut to 16 bytes, hex. The username value is the lower-cased name as sign-in already normalises it.
+- **Subkey.** HKDF-SHA256 (RFC 5869, written with `hmac`) over the server secret, info `solvent/limits`, so the secret itself never keys a stored value.
+- **Address.** `ipaddress` parses the TCP peer, or the Nth entry from the right of `X-Forwarded-For` when `TRUSTED_PROXY_HOPS` is N. A missing, short or unparsable header falls back to the TCP peer. IPv4-mapped IPv6 becomes IPv4, other IPv6 becomes its /64 network address.
+- **Limits.** 10 in 15 minutes per username is a sliding count, with no lock row. 20 in 60 minutes per username and 30 in 15 minutes per address write a lock row of 15 minutes when the failure they just wrote reaches the count. A refusal writes nothing, so it never extends anything. A success clears nothing. Retry-After is the longest of the refusals that apply, rounded up.
+- **Settings.** Environment variables `SOLVENT_USER_LIMIT`, `SOLVENT_USER_WINDOW`, `SOLVENT_USER_LONG_LIMIT`, `SOLVENT_USER_LONG_WINDOW`, `SOLVENT_ADDRESS_LIMIT`, `SOLVENT_ADDRESS_WINDOW`, `SOLVENT_LOCK_SECONDS`, and `TRUSTED_PROXY_HOPS`, with the defaults of the spec.
+- **Deleting traces.** Failures are kept for the longest window of their scope and locks until they run out. A daemon thread removes what is past every limit every 10 seconds, and once at startup.
+- **Decoy cap.** The server serialises requests with one lock. Verifying a password releases that lock and takes one of 4 slots, waiting at most 10 seconds, then takes the lock again. A wait that runs out answers 503 with `Retry-After`, without counting.
+- **Log.** A lock writes one `logging` warning on the logger `solvent`, with the scope and for a username its name. A handler on stderr is added when none exists.
+- **Reuse.** Password checks go through one function that takes the account row, the key and the username and counts the failure, so changing the password and deleting the account (issue #6) use the same limits.
+- **Scenario suite.** All scenario tests connect from one address, so tests that need many wrong passwords from one connection must not exhaust the limit for the others, for example by trusting one proxy and sending their own `X-Forwarded-For`.
