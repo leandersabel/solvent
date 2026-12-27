@@ -1,6 +1,6 @@
 import { spawn, execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DB, PORT } from "../../web/playwright.config";
@@ -141,13 +141,13 @@ test.describe("vault-access", () => {
       60,
     );
     expect((await put(a, "kept-record-1", 1, "x")).status).toBe(200);
-    // Move the sign-in `hoursAgo` hours into the past; 12 or more hours ago is clearly expired.
-    const shift = hoursAgo >= 12 ? 13 : hoursAgo;
+    // Move the sign-in `hoursAgo` hours into the past. At 12 hours the 12-hour mark has only just passed (one second).
+    const ageSeconds = hoursAgo * 3600 + (hoursAgo >= 12 ? 1 : 0);
     sql(
       `import time
-c.execute("update sessions set expires_at=? where account_id=?",(int(time.time())+12*3600-args[1]*3600,args[0]))`,
+c.execute("update sessions set expires_at=? where account_id=?",(int(time.time())+12*3600-args[1],args[0]))`,
       a.id,
-      shift,
+      ageSeconds,
     );
     return fetch(`${BASE}/api/records`, { headers: { Cookie: a.cookie } });
   }
@@ -171,6 +171,16 @@ c.execute("update sessions set expires_at=? where account_id=?",(int(time.time()
       .split("\n")
       .filter((l) => !/Running on|Listening at/.test(l))
       .filter((l) => /127\.0\.0\.1|::1|localhost/.test(l));
+  }
+
+  /** The command the container image runs on start: the last CMD of the Dockerfile, a shell script. */
+  function containerScript(): string {
+    const lines = readFileSync(join(process.cwd(), "..", "Dockerfile"), "utf8")
+      .split("\n")
+      .filter((l) => l.startsWith("CMD "));
+    const cmd = JSON.parse(lines[lines.length - 1].slice(4)) as string[];
+    expect(cmd.slice(0, 2)).toEqual(["sh", "-c"]);
+    return cmd[2];
   }
 
   /** Starts a server, sends requests incl. a failed sign-in from the loopback address, returns all it wrote. */
@@ -232,41 +242,18 @@ c.execute("update sessions set expires_at=? where account_id=?",(int(time.time()
 
   test("vault-access / No client address in logs / Container server", async () => {
     test.setTimeout(120_000);
-    const out = await outputOf(
-      [
-        "gunicorn",
-        "--no-control-socket",
-        "--workers",
-        "1",
-        "--threads",
-        "4",
-        "--bind",
-        "0.0.0.0:8772",
-        "solvent.app:create_app()",
-      ],
-      8772,
-    );
+    const out = await outputOf(["sh", "-c", containerScript()], 8772);
     expect(clientTraces(out)).toEqual([]);
   });
 
   test("vault-access / No client address in logs / Container server with an access log", async () => {
     test.setTimeout(120_000);
-    const out = await outputOf(
-      [
-        "gunicorn",
-        "--no-control-socket",
-        "--workers",
-        "1",
-        "--threads",
-        "4",
-        "--access-logfile",
-        "-",
-        "--bind",
-        "0.0.0.0:8773",
-        "solvent.app:create_app()",
-      ],
-      8773,
+    const script = containerScript().replace(
+      "gunicorn",
+      "gunicorn --access-logfile -",
     );
+    expect(script).toContain("--access-logfile -");
+    const out = await outputOf(["sh", "-c", script], 8773);
     expect(clientTraces(out)).toEqual([]);
   });
 });
