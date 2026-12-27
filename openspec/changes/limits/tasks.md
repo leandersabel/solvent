@@ -4,5 +4,5 @@
 
 ## 2. Server
 
-- [ ] 2.1 Log no client address: quiet request handler for `solvent serve`, drop `gunicorn.access` records in the app
-- [ ] 2.2 Update the README where it speaks of logs or limits
+- [x] 2.1 Log no client address: quiet request handler for `solvent serve`, drop `gunicorn.access` records in the app
+- [x] 2.2 Update the README where it speaks of logs or limits
