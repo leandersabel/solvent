@@ -3,9 +3,7 @@ import { format, parseValue } from "./money";
 
 describe("money", () => {
   test("parses and cleans numbers", () => {
-    expect(parseValue("1000")).toBe("1000");
     expect(parseValue(" -0012,50 ")).toBe("-12.5");
-    expect(parseValue("1’000.10")).toBe("1000.1");
     expect(parseValue("-0")).toBe("0");
   });
   test("refuses what is not a number", () => {

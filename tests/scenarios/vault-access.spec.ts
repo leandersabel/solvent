@@ -331,21 +331,28 @@ test.describe("vault-access", () => {
     request,
   }) => {
     const name = uniqueName("limit");
-    await createVault(page, { username: name, password: STRONG, link: invite() });
+    await createVault(page, {
+      username: name,
+      password: STRONG,
+      link: invite(),
+    });
     const attempt = (key: string) =>
       request.post("/api/login", {
         headers: { "X-Solvent-Request": "1" },
         data: { username: name, auth_key: key },
       });
     const wrong = Buffer.alloc(32, 7).toString("base64");
-    for (let i = 0; i < 10; i++) expect((await attempt(wrong)).status()).toBe(401);
+    for (let i = 0; i < 10; i++)
+      expect((await attempt(wrong)).status()).toBe(401);
     await lock(page);
     const refused = page.waitForResponse("**/api/login");
     await signIn(page, name, STRONG);
     const right = await refused;
     expect(right.status()).toBe(429);
     // No session started: the sign-in screen stays and the records stay closed.
-    await expect(page.getByRole("button", { name: "Open vault" })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Open vault" }),
+    ).toBeVisible();
     await expect(page.getByTestId("net-worth")).toHaveCount(0);
     expect((await page.request.get("/api/records")).status()).toBe(401);
   });

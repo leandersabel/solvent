@@ -58,16 +58,6 @@ def register(
     return client.post("/api/register", json=payload, headers=H)
 
 
-def test_security_headers(client: FlaskClient) -> None:
-    resp = client.get("/")
-    csp = resp.headers["Content-Security-Policy"]
-    assert "unsafe-inline" not in csp and "unsafe-eval" not in csp.replace("wasm-unsafe-eval", "")
-    assert "frame-ancestors 'none'" in csp
-    assert "Strict-Transport-Security" in resp.headers
-    assert resp.headers["Cache-Control"] == "no-store"
-    assert "Access-Control-Allow-Origin" not in resp.headers
-
-
 def test_invite_is_stored_hashed_and_expires(env: Path, client: FlaskClient) -> None:
     token = new_invite(env)
     stored = sqlite3.connect(env / "s.db").execute("SELECT token_hash FROM invites").fetchone()[0]
@@ -87,10 +77,6 @@ def test_rejects_malformed_auth_key(env: Path, client: FlaskClient) -> None:
     assert register(client, token, auth_key="not base64!").status_code == 400
 
 
-def test_changing_requests_need_header(client: FlaskClient) -> None:
-    assert client.post("/api/logout").status_code == 403
-
-
 def test_login_is_case_insensitive_and_sets_a_safe_cookie(env: Path, client: FlaskClient) -> None:
     register(client, new_invite(env))
     client.post("/api/logout", headers=H)
@@ -98,13 +84,6 @@ def test_login_is_case_insensitive_and_sets_a_safe_cookie(env: Path, client: Fla
     assert resp.status_code == 200
     cookie = resp.headers["Set-Cookie"]
     assert "HttpOnly" in cookie and "Secure" in cookie and "SameSite=Lax" in cookie
-
-
-def test_records_reject_rollback(env: Path, client: FlaskClient) -> None:
-    register(client, new_invite(env))
-    rec = {"id": "h-0000001", "type": "holding", "version": 1, "schema_version": 1, "data": "a"}
-    assert client.put("/api/records/h-0000001", json=rec, headers=H).status_code == 200
-    assert client.put("/api/records/h-0000001", json=rec, headers=H).status_code == 409
 
 
 def test_secure_delete_is_on(env: Path) -> None:

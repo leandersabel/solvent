@@ -1,6 +1,6 @@
-import { spawn, execFileSync } from "node:child_process";
+import { spawn, spawnSync, execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DB, PORT } from "../../web/playwright.config";
@@ -165,6 +165,71 @@ c.execute("update sessions set expires_at=? where account_id=?",(int(time.time()
     expect(await res.text()).not.toContain("kept-record-1");
   });
 
+  test("vault-access / Changes come from Solvent's own page / Request without the header", async () => {
+    const a = await newAccount();
+    expect((await put(a, "kept-record-1", 1, "x")).status).toBe(200);
+    const before = recordState(a);
+    const res = await fetch(`${BASE}/api/records/kept-record-1`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Cookie: a.cookie },
+      body: JSON.stringify({
+        id: "kept-record-1",
+        type: "holding",
+        version: 2,
+        schema_version: 1,
+        data: "changed",
+      }),
+    });
+    expect(res.status).toBe(403);
+    expect(recordState(a)).toBe(before);
+  });
+
+  test("vault-access / Safe response headers / Main page", async () => {
+    const res = await fetch(`${BASE}/`);
+    expect(res.status).toBe(200);
+    const csp = res.headers.get("content-security-policy") ?? "";
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).not.toContain("unsafe-inline");
+    expect(csp.replace("wasm-unsafe-eval", "")).not.toContain("unsafe-eval");
+    expect(res.headers.get("strict-transport-security")).toBeTruthy();
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(res.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(res.headers.get("cache-control")).toMatch(/no-store/i);
+    expect(res.headers.get("access-control-allow-origin")).toBeNull();
+  });
+
+  test("vault-access / Older record versions are refused / Same version sent again", async () => {
+    const a = await newAccount();
+    expect((await put(a, "same-version-1", 1, "first")).status).toBe(200);
+    const before = recordState(a);
+    const res = await put(a, "same-version-1", 1, "other");
+    expect(res.status).toBe(409);
+    expect(recordState(a)).toBe(before);
+    expect(
+      sql(
+        `print(c.execute("select data from records where account_id=? and id='same-version-1'",(args[0],)).fetchone()[0])`,
+        a.id,
+      ),
+    ).toBe("first");
+  });
+
+  test("vault-access / Retry hint / Refused after too many wrong passwords", async () => {
+    const a = await newAccount();
+    const attempt = () =>
+      fetch(`${BASE}/api/login`, {
+        method: "POST",
+        headers: JSON_HEADERS,
+        body: JSON.stringify({
+          username: a.username,
+          auth_key: Buffer.alloc(32, 7).toString("base64"),
+        }),
+      });
+    for (let i = 0; i < 10; i++) expect((await attempt()).status).toBe(401);
+    const refused = await attempt();
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get("retry-after")).toBe("900");
+  });
+
   /** Lines that show the client's loopback address. Startup lines naming the bound address do not count. */
   function clientTraces(out: string): string[] {
     return out
@@ -173,24 +238,38 @@ c.execute("update sessions set expires_at=? where account_id=?",(int(time.time()
       .filter((l) => /127\.0\.0\.1|::1|localhost/.test(l));
   }
 
-  /** The command the container image runs on start: the last CMD of the Dockerfile, a shell script. */
-  function containerScript(): string {
-    const lines = readFileSync(join(process.cwd(), "..", "Dockerfile"), "utf8")
-      .split("\n")
-      .filter((l) => l.startsWith("CMD "));
-    const cmd = JSON.parse(lines[lines.length - 1].slice(4)) as string[];
-    expect(cmd.slice(0, 2)).toEqual(["sh", "-c"]);
-    return cmd[2];
+  /** Waits for the server, sends requests incl. a failed sign-in from the loopback address. */
+  async function exercise(client: string): Promise<void> {
+    let up = false;
+    for (let i = 0; i < 120 && !up; i++) {
+      try {
+        await fetch(`${client}/api/salt?username=x`);
+        up = true;
+      } catch {
+        await new Promise((r) => setTimeout(r, 500));
+      }
+    }
+    expect(up).toBe(true);
+    await fetch(`${client}/api/salt?username=somebody`);
+    await fetch(`${client}/api/login`, {
+      method: "POST",
+      headers: JSON_HEADERS,
+      body: JSON.stringify({
+        username: "somebody",
+        auth_key: randomBytes(32).toString("base64"),
+      }),
+    });
+    await fetch(`${client}/api/records`);
+    await new Promise((r) => setTimeout(r, 1000));
   }
 
-  /** Starts a server, sends requests incl. a failed sign-in from the loopback address, returns all it wrote. */
+  /** Starts the built-in server and returns all it wrote. */
   async function outputOf(command: string[], port: number): Promise<string> {
     const dir = mkdtempSync(join(tmpdir(), "solvent-log-"));
-    const dbPath = join(dir, "solvent.db");
     const env = {
       ...process.env,
       PYTHONUNBUFFERED: "1",
-      SOLVENT_DB: dbPath,
+      SOLVENT_DB: join(dir, "solvent.db"),
       SOLVENT_SECRET: "log-test-secret",
       SOLVENT_HOST: "0.0.0.0",
       SOLVENT_PORT: String(port),
@@ -204,30 +283,8 @@ c.execute("update sessions set expires_at=? where account_id=?",(int(time.time()
     let out = "";
     child.stdout.on("data", (d) => (out += d));
     child.stderr.on("data", (d) => (out += d));
-    // The client connects over loopback, so its address is 127.0.0.1.
-    const client = `http://127.0.0.1:${port}`;
     try {
-      let up = false;
-      for (let i = 0; i < 120 && !up; i++) {
-        try {
-          await fetch(`${client}/api/salt?username=x`);
-          up = true;
-        } catch {
-          await new Promise((r) => setTimeout(r, 500));
-        }
-      }
-      expect(up).toBe(true);
-      await fetch(`${client}/api/salt?username=somebody`);
-      await fetch(`${client}/api/login`, {
-        method: "POST",
-        headers: JSON_HEADERS,
-        body: JSON.stringify({
-          username: "somebody",
-          auth_key: randomBytes(32).toString("base64"),
-        }),
-      });
-      await fetch(`${client}/api/records`);
-      await new Promise((r) => setTimeout(r, 1000));
+      await exercise(`http://127.0.0.1:${port}`);
     } finally {
       process.kill(-child.pid!, "SIGTERM");
     }
@@ -241,8 +298,34 @@ c.execute("update sessions set expires_at=? where account_id=?",(int(time.time()
   });
 
   test("vault-access / No client address in logs / Container server", async () => {
-    test.setTimeout(120_000);
-    const out = await outputOf(["sh", "-c", containerScript()], 8772);
-    expect(clientTraces(out)).toEqual([]);
+    test.setTimeout(900_000);
+    const root = join(process.cwd(), "..");
+    const tag = "solvent-logtest";
+    const name = `solvent-logtest-${randomBytes(4).toString("hex")}`;
+    execFileSync("docker", ["build", "-t", tag, root], { stdio: "inherit" });
+    execFileSync("docker", [
+      "run",
+      "-d",
+      "--name",
+      name,
+      "-p",
+      "127.0.0.1::8000",
+      "-e",
+      "SOLVENT_SECRET=log-test-secret",
+      tag,
+    ]);
+    try {
+      const mapped = execFileSync("docker", ["port", name, "8000/tcp"], {
+        encoding: "utf8",
+      })
+        .trim()
+        .split("\n")[0];
+      const port = mapped.split(":").pop();
+      await exercise(`http://127.0.0.1:${port}`);
+      const logs = spawnSync("docker", ["logs", name], { encoding: "utf8" });
+      expect(clientTraces(`${logs.stdout}\n${logs.stderr}`)).toEqual([]);
+    } finally {
+      spawnSync("docker", ["rm", "-f", name]);
+    }
   });
 });

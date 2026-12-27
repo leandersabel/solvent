@@ -2,6 +2,7 @@ import { expect, test } from "./fixtures";
 import {
   addHolding,
   createVault,
+  figure,
   freshPage,
   isoDate,
   lock,
@@ -11,6 +12,17 @@ import {
 } from "./helpers";
 
 test.describe("holdings", () => {
+  test("holdings / Numbers as people write them / Grouped numbers with either decimal mark", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "First", "1 000,50");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await addHolding(page, "Second", "1'000.50");
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    expect(await figure(page.getByTestId("net-worth"))).toBe("2001");
+  });
+
   test("holdings / Adding a holding / Holding added", async ({ page }) => {
     await createVault(page, { currency: "CHF" });
     await expect(page.getByLabel("Date")).toHaveValue(isoDate());
