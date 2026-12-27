@@ -58,4 +58,5 @@ export const api = {
     ),
   put: (rec: StoredRecord) =>
     call<object>("PUT", `/api/records/${rec.id}`, rec),
+  remove: (id: string) => call<object>("DELETE", `/api/records/${id}`),
 };
