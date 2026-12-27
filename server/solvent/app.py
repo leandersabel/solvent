@@ -284,6 +284,11 @@ def create_app() -> Flask:
             resp, status = error("busy", 503)
             resp.headers["Retry-After"] = "10"
             return resp, status
+        # Parallel guesses passed the first check while others were hashing.
+        # Look again now that this request holds the turn, so none gets an answer past the limit.
+        wait = limiter.retry_after(name, address)
+        if wait is not None:
+            return too_many(wait)
         if not checked or row is None:
             limiter.fail(name, address)
             return error("invalid_credentials", 401)
