@@ -3,7 +3,20 @@
   import { ApiError, api } from "./lib/api";
   import { format, formatUnits, parseValue, toUnits } from "./lib/money";
   import { passwordProblem } from "./lib/password";
-  import { addHolding, createVault, lock, openVault, type Vault } from "./lib/vault";
+  import {
+    addHolding,
+    createVault,
+    lock,
+    lockOnLeave,
+    openVault,
+    stashDraft,
+    takeDraft,
+    type Vault,
+  } from "./lib/vault";
+
+  const IDLE_MS = 5 * 60 * 1000;
+  const USE_EVENTS = ["keydown", "pointerdown", "touchstart", "scroll", "input"];
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
 
   const CURRENCIES = ["CHF", "EUR", "USD", "GBP", "JPY", "CAD", "AUD", "SEK", "NOK", "DKK"];
 
@@ -40,6 +53,28 @@
     view = (await api.inviteValid(token).catch(() => false)) ? "create" : "invalid";
   });
 
+  function restartIdle() {
+    clearTimeout(idleTimer);
+    if (vault) idleTimer = setTimeout(() => void lockVault(), IDLE_MS);
+  }
+
+  $effect(() => {
+    if (!vault) return;
+    restartIdle();
+    const leave = () => {
+      lockOnLeave();
+      vault = null;
+      name = value = "";
+    };
+    for (const e of USE_EVENTS) addEventListener(e, restartIdle, { capture: true, passive: true });
+    addEventListener("pagehide", leave);
+    return () => {
+      clearTimeout(idleTimer);
+      for (const e of USE_EVENTS) removeEventListener(e, restartIdle, { capture: true });
+      removeEventListener("pagehide", leave);
+    };
+  });
+
   async function guarded(work: () => Promise<void>) {
     busy = true;
     problems = [];
@@ -72,7 +107,7 @@
     if (found.length) return;
     await guarded(async () => {
       vault = await createVault(token, username.trim(), password, currency);
-      show();
+      await show();
     });
   }
 
@@ -80,16 +115,20 @@
     event.preventDefault();
     await guarded(async () => {
       vault = await openVault(username.trim(), password);
-      show();
+      await show();
     });
   }
 
-  function show() {
+  async function show() {
     password = "";
+    const draft = vault ? await takeDraft(vault) : null;
+    if (draft) ({ name, value, date } = draft);
     view = "vault";
   }
 
   async function lockVault() {
+    const open = vault;
+    if (open) await stashDraft(open, { name, value, date }).catch(() => undefined);
     vault = null;
     password = "";
     name = value = "";
