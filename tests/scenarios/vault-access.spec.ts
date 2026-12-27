@@ -359,4 +359,146 @@ test.describe("vault-access", () => {
     await expect(page.getByTestId("net-worth")).toHaveCount(0);
     expect((await page.request.get("/api/records")).status()).toBe(401);
   });
+
+  test("vault-access / An idle vault locks / Left idle", async ({ page }) => {
+    await page.clock.install();
+    await createVault(page);
+    await addHolding(page, "Idle holding", "7351");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await page.clock.fastForward("05:01");
+    await expect(
+      page.getByRole("button", { name: "Open vault" }),
+    ).toBeVisible();
+    const text = await page.evaluate(() => document.body.innerText);
+    expect(text).not.toContain("Idle holding");
+    expect(text).not.toContain("7351");
+    await expect(page.getByTestId("holding")).toHaveCount(0);
+  });
+
+  test("vault-access / An idle vault locks / Use keeps it open", async ({
+    page,
+  }) => {
+    await page.clock.install();
+    await createVault(page);
+    const field = page.getByLabel("Name", { exact: true });
+    for (let i = 0; i < 7; i++) {
+      await page.clock.runFor(60_000);
+      await field.pressSequentially("a");
+    }
+    await expect(page.getByTestId("net-worth")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Open vault" })).toHaveCount(
+      0,
+    );
+  });
+
+  test("vault-access / An idle vault locks / No way to switch it off", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Some holding", "10");
+    const pattern = /idle|inactiv|time-?out|auto-?lock|lock after/i;
+    const everyScreen = async () => {
+      const text = await page.evaluate(() => document.body.innerText);
+      expect(text).not.toMatch(pattern);
+      const labels = await page
+        .locator("input, select, button, [role=switch], [role=checkbox]")
+        .evaluateAll((els) =>
+          els.map(
+            (e) =>
+              `${e.getAttribute("aria-label") ?? ""} ${e.getAttribute("name") ?? ""} ${e.textContent ?? ""}`,
+          ),
+        );
+      for (const l of labels) expect(l).not.toMatch(pattern);
+    };
+    await everyScreen();
+    // Visit every other screen reachable by a button or link.
+    const names = await page
+      .locator("a, button")
+      .evaluateAll((els) =>
+        els.map((e) => (e.textContent ?? "").trim()).filter(Boolean),
+      );
+    for (const name of new Set(names)) {
+      if (/^(lock|add holding|delete|remove)/i.test(name)) continue;
+      const target = page
+        .getByRole("link", { name, exact: true })
+        .or(page.getByRole("button", { name, exact: true }))
+        .first();
+      if (!(await target.isVisible())) continue;
+      await target.click();
+      await everyScreen();
+    }
+  });
+
+  test("vault-access / Leaving the page locks / Leaving and coming back", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Away holding", "8123");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await page.goto("about:blank");
+    await page.goBack();
+    await expect(
+      page.getByRole("button", { name: "Open vault" }),
+    ).toBeVisible();
+    await expect(page.getByLabel("Password", { exact: true })).toBeVisible();
+    const text = await page.evaluate(() => document.body.innerText);
+    expect(text).not.toContain("Away holding");
+    expect(text).not.toContain("8123");
+  });
+
+  test("vault-access / Unsaved input survives a lock / Input restored", async ({
+    page,
+  }) => {
+    const { username, password } = await createVault(page);
+    await page.getByLabel("Name", { exact: true }).fill("Car loan");
+    await page.getByLabel("Value", { exact: true }).fill("-4200");
+    await lock(page);
+    await signIn(page, username, password);
+    await expect(page.getByTestId("net-worth")).toBeVisible();
+    await expect(page.getByLabel("Name", { exact: true })).toHaveValue(
+      "Car loan",
+    );
+    await expect(page.getByLabel("Value", { exact: true })).toHaveValue(
+      "-4200",
+    );
+  });
+
+  test("vault-access / Unsaved input survives a lock / Input unreadable while locked", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await page.getByLabel("Name", { exact: true }).fill("Car loan");
+    await page.getByLabel("Value", { exact: true }).fill("-4200");
+    await lock(page);
+    const dom = await page.evaluate(() => {
+      const values = Array.from(document.querySelectorAll("input,textarea"))
+        .map((e) => (e as HTMLInputElement).value)
+        .join("\n");
+      return `${document.documentElement.outerHTML}\n${values}`;
+    });
+    const stored = await browserStorageDump(page);
+    for (const secret of ["Car loan", "4200"]) {
+      expect(dom).not.toContain(secret);
+      expect(stored).not.toContain(secret);
+    }
+  });
+
+  test("vault-access / Unsaved input survives a lock / Another vault", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    const other = await freshPage(browser, baseURL);
+    const second = await createVault(other);
+    await other.context().close();
+    const first = await createVault(page);
+    await page.getByLabel("Name", { exact: true }).fill("Car loan");
+    await page.getByLabel("Value", { exact: true }).fill("-4200");
+    await lock(page);
+    await signIn(page, second.username, second.password);
+    await expect(page.getByTestId("net-worth")).toBeVisible();
+    await expect(page.getByLabel("Name", { exact: true })).toHaveValue("");
+    await expect(page.getByLabel("Value", { exact: true })).toHaveValue("");
+    expect(first.username).not.toBe(second.username);
+  });
 });
