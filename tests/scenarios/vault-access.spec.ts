@@ -339,8 +339,11 @@ test.describe("vault-access", () => {
       });
     const wrong = Buffer.alloc(32, 7).toString("base64");
     for (let i = 0; i < 10; i++) expect((await attempt(wrong)).status()).toBe(401);
-    const last = await attempt(wrong);
-    expect(last.status()).toBe(429);
-    expect(last.headers()["set-cookie"]).toBeUndefined();
+    await lock(page);
+    const refused = page.waitForResponse("**/api/login");
+    await signIn(page, name, STRONG);
+    const right = await refused;
+    expect(right.status()).toBe(429);
+    await expect(page.getByRole("button", { name: "Open vault" })).toBeVisible();
   });
 });

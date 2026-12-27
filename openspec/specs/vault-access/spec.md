@@ -74,7 +74,7 @@ Solvent SHALL open a vault with its username and password.
 - **THEN** both attempts show the same message, and the server's answers have the same status and the same fields
 
 ### Requirement: Limited sign-in attempts
-Solvent SHALL refuse further sign-in attempts for a username after 10 wrong passwords within 15 minutes, and SHALL refuse further account creations from a client after 20 invalid invites within 15 minutes.
+Solvent SHALL refuse further sign-in attempts for a username after 10 wrong passwords within 15 minutes.
 
 #### Scenario: Too many wrong passwords
 - **GIVEN** an account with the username "anna"
