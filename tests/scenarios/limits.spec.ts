@@ -1,7 +1,7 @@
 import { spawn, spawnSync, execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { DB, PORT } from "../../web/playwright.config";
 import { expect, invite, test } from "./fixtures";
@@ -196,6 +196,32 @@ c.execute("update sessions set expires_at=? where account_id=?",(int(time.time()
     expect(res.headers.get("referrer-policy")).toBe("no-referrer");
     expect(res.headers.get("cache-control")).toMatch(/no-store/i);
     expect(res.headers.get("access-control-allow-origin")).toBeNull();
+
+    // Every answer of the API carries the same headers and is not cached.
+    const a = await newAccount();
+    const answers = [
+      await fetch(`${BASE}/api/login`, {
+        method: "POST",
+        headers: JSON_HEADERS,
+        body: JSON.stringify({
+          username: "nobody-here",
+          auth_key: Buffer.alloc(32, 9).toString("base64"),
+        }),
+      }),
+      await fetch(`${BASE}/api/records`),
+      await fetch(`${BASE}/api/records`, { headers: { Cookie: a.cookie } }),
+    ];
+    expect(answers[1].status).toBe(401);
+    expect(answers[2].status).toBe(200);
+    for (const r of answers) {
+      const apiCsp = r.headers.get("content-security-policy") ?? "";
+      expect(apiCsp).toContain("frame-ancestors 'none'");
+      expect(r.headers.get("strict-transport-security")).toBeTruthy();
+      expect(r.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(r.headers.get("referrer-policy")).toBe("no-referrer");
+      expect(r.headers.get("cache-control")).toMatch(/no-store/i);
+      expect(r.headers.get("access-control-allow-origin")).toBeNull();
+    }
   });
 
   test("vault-access / Older record versions are refused / Same version sent again", async () => {
@@ -325,7 +351,35 @@ c.execute("update sessions set expires_at=? where account_id=?",(int(time.time()
       const port = mapped.split(":").pop();
       await exercise(`http://127.0.0.1:${port}`);
       const logs = spawnSync("docker", ["logs", name], { encoding: "utf8" });
-      expect(clientTraces(`${logs.stdout}\n${logs.stderr}`)).toEqual([]);
+      const text = `${logs.stdout}\n${logs.stderr}`;
+      expect(clientTraces(text)).toEqual([]);
+      // In a container the client shows up as the bridge gateway or a host address.
+      const nets = JSON.parse(
+        execFileSync("docker", ["inspect", "-f", "{{json .NetworkSettings.Networks}}", name], {
+          encoding: "utf8",
+        }),
+      ) as Record<string, { Gateway?: string; IPAddress?: string; GlobalIPv6Address?: string }>;
+      const own = new Set(["0.0.0.0"]);
+      const client = new Set<string>();
+      for (const n of Object.values(nets)) {
+        if (n.IPAddress) own.add(n.IPAddress);
+        if (n.Gateway) client.add(n.Gateway);
+      }
+      for (const list of Object.values(networkInterfaces()))
+        for (const i of list ?? []) if (!i.internal) client.add(i.address);
+      for (const addr of own) client.delete(addr);
+      const lines = text
+        .split("\n")
+        .filter((l) => !/Running on|Listening at/.test(l))
+        .filter((l) => [...client].some((a) => l.includes(a)));
+      expect(lines).toEqual([]);
+      // Any other address literal in a log line would also be a client address.
+      const literals = text
+        .split("\n")
+        .filter((l) => !/Running on|Listening at/.test(l))
+        .flatMap((l) => l.match(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g) ?? [])
+        .filter((a) => !own.has(a));
+      expect(literals).toEqual([]);
     } finally {
       spawnSync("docker", ["rm", "-f", name]);
     }
