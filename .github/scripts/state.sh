@@ -35,13 +35,15 @@ gh api "repos/$repo/git/matching-refs/heads/" --jq '.[] | .ref + " " + .object.s
   fi
 } > "$dir/state.md"
 
-gh pr list --author app/claude --state open --json number,headRefName,isCrossRepository,autoMergeRequest \
-  --jq '.[] | select((.isCrossRepository | not) and (.headRefName | startswith("change/"))) | "\(.number) \(.headRefName) \(if .autoMergeRequest then "on" else "off" end)"' \
+gh pr list --author app/claude --state open --json number,headRefName,isCrossRepository,autoMergeRequest,createdAt \
+  --jq '.[] | select((.isCrossRepository | not) and (.headRefName | startswith("change/"))) | "\(.number) \(.headRefName) \(if .autoMergeRequest then "on" else "off" end) \(.createdAt)"' \
   > "$dir/pulls"
 
-while read -r number branch merge; do
-  failed=$(runs check.yml "$branch" 'map(select(.conclusion == "failure")) | length')
-  latest=$(runs check.yml "$branch" '.[0] | select(.conclusion == "failure") | .id')
+# Only runs since the pull request was opened count, so a new attempt starts fresh.
+while read -r number branch merge opened; do
+  since="map(select(.created_at >= \"$opened\"))"
+  failed=$(runs check.yml "$branch" "$since | map(select(.conclusion == \"failure\")) | length")
+  latest=$(runs check.yml "$branch" "$since | .[0] | select(. != null and .conclusion == \"failure\") | .id")
   echo "- Pull request $number, branch $branch: latest checks $([ -n "$latest" ] && echo failed || echo "not failed"), $failed failed rounds, auto-merge $merge."
   if [ -n "$latest" ]; then
     gh run view "$latest" --log-failed > "$dir/$number.log" < /dev/null
