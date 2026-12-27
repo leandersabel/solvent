@@ -26,6 +26,8 @@ See `proposal.md` for motivation. The stack is fixed in `product.md`.
 - **Look.** A petrol field `#0b3b47` holds the net worth, with secondary text in `#b9d6dc`. Holdings sit on white below it. The main action is a pill button in `#a9e3ea` with text in `#07303a`. The typeface is Hanken Grotesk, served by Solvent itself, with weight 300 for the net worth.
 - **Checks.** Ruff, mypy, pytest, ESLint, Prettier, svelte-check, Vitest, Playwright, gitleaks, osv-scanner and Semgrep, with versions pinned in `mise.toml` and lockfiles.
 
+- **Screen contract.** Scenario tests find things by accessible name. Fields: "Username", "Password", "Main currency" (a select with option values such as `CHF`), checkbox "I understand that a lost password cannot be recovered", "Name", "Value", "Date" (a date input). Buttons: "Create vault", "Open vault", "Lock", "Add holding". Problems appear in an element with role `alert`. The net worth, assets and debts are the elements with test ids `net-worth`, `assets` and `debts`, each holding is an element with the test id `holding` that holds its name, value and date as text. `solvent invite [--expires-in SECONDS]` prints the link, `solvent serve` runs the server with the environment variables `SOLVENT_DB`, `SOLVENT_SECRET`, `SOLVENT_PORT`, `SOLVENT_BASE_URL` and `SOLVENT_STATIC`.
+
 ## Risks / Trade-offs
 
 - [Without sign-in limits, passwords can be guessed online] → not published before the change that adds them.
