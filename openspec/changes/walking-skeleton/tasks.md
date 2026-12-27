@@ -21,8 +21,8 @@
 
 ## 4. Delivery
 
-- [ ] 4.1 Build the container image, running without root, and verify the path from invite to net worth works in it
-- [ ] 4.2 Fill in the Project section of `AGENTS.md` and `README.md` and verify each documented command runs as written
+- [x] 4.1 Build the container image, running without root, and verify the path from invite to net worth works in it
+- [x] 4.2 Fill in the Project section of `AGENTS.md` and `README.md` and verify each documented command runs as written
 
 ## Workflow follow-up
 
