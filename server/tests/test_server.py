@@ -156,3 +156,23 @@ def test_records_reject_rollback_and_oversize(env: Path, client: FlaskClient) ->
 def test_secure_delete_is_on(env: Path) -> None:
     conn = db.connect(str(env / "s.db"))
     assert conn.execute("PRAGMA secure_delete").fetchone()[0] == 1
+
+
+def test_wrong_passwords_are_limited(env: Path, client: FlaskClient) -> None:
+    register(client, new_invite(env))
+    for _ in range(10):
+        bad = client.post(
+            "/api/login", json={"username": "anna", "auth_key": b64(32, 2)}, headers=H
+        )
+        assert bad.status_code == 401
+    good = client.post("/api/login", json={"username": "anna", "auth_key": b64(32)}, headers=H)
+    assert good.status_code == 429
+    assert "Set-Cookie" not in good.headers
+
+
+def test_invalid_invites_are_limited(client: FlaskClient) -> None:
+    for i in range(20):
+        assert (
+            register(client, "nope", username=f"u{i}", account=f"acct-{i:04d}").status_code == 403
+        )
+    assert register(client, "nope").status_code == 429

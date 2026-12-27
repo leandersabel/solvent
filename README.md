@@ -7,7 +7,6 @@ A self-hosted net worth tracker. Each person keeps their own vault, encrypted so
 - Whoever runs the server can change the code it serves, and that code could capture a password.
 - Someone with a copy of the database or a backup can guess passwords for as long as they like. Only the strength of the password protects against that.
 - The server sees when someone signs in, how many records a vault holds and how large they are. Someone who controls the server can also delete records.
-- The server learns the main currency, the currencies and metals in a vault, and the date of each rate lookup.
 
 ## Running it
 
@@ -19,7 +18,7 @@ docker run -d --name solvent -e SOLVENT_SECRET=choose-a-long-random-string \
 docker exec solvent solvent invite
 ```
 
-The second command prints an invite link. Serve Solvent over HTTPS, because the session cookie is `Secure`. It is not meant to be published before sign-in limits exist.
+The second command prints an invite link. Serve Solvent over HTTPS, because the session cookie is `Secure`.
 
 ## Layout
 

@@ -24,6 +24,10 @@ COOKIE = "solvent_session"
 MAX_RECORD = 64 * 1024
 MAX_RECORDS = 50_000
 MAX_ACCOUNT_BYTES = 32 * 1024 * 1024
+ATTEMPT_WINDOW = 15 * 60
+LOGIN_FAILURES = 10
+REGISTER_FAILURES = 20
+SALT_REQUESTS = 300
 RECORD_TYPES = {"settings", "holding", "value"}
 ID_PATTERN = re.compile(r"^[A-Za-z0-9-]{8,64}$")
 CSP = (
@@ -62,6 +66,30 @@ def create_app() -> Flask:
     static = Path(os.environ.get("SOLVENT_STATIC", "/app/static")).resolve()
     hasher = PasswordHasher()
     decoy = hasher.hash("decoy")
+
+    # Attempts per key inside a sliding window. One worker serves the app, so memory is enough.
+    attempts: dict[str, list[float]] = {}
+
+    def recent(key: str) -> list[float]:
+        cutoff = time.monotonic() - ATTEMPT_WINDOW
+        kept = [t for t in attempts.get(key, []) if t > cutoff]
+        if kept:
+            attempts[key] = kept
+        else:
+            attempts.pop(key, None)
+        return kept
+
+    def blocked(key: str, limit: int) -> bool:
+        return len(recent(key)) >= limit
+
+    def note(key: str) -> None:
+        recent(key)
+        attempts.setdefault(key, []).append(time.monotonic())
+
+    def too_many() -> tuple[Response, int]:
+        resp, status = error("too_many_attempts", 429)
+        resp.headers["Retry-After"] = str(ATTEMPT_WINDOW)
+        return resp, status
 
     def error(message: str, status: int) -> tuple[Response, int]:
         return jsonify({"error": message}), status
@@ -148,7 +176,11 @@ def create_app() -> Flask:
         return rec if ok else None
 
     @app.get("/api/salt")
-    def salt() -> Response:
+    def salt() -> tuple[Response, int] | Response:
+        ip = f"salt:{request.remote_addr}"
+        if blocked(ip, SALT_REQUESTS):
+            return too_many()
+        note(ip)
         username = request.args.get("username", "").strip().lower()[:64]
         row = conn.execute("SELECT salt FROM accounts WHERE username = ?", (username,)).fetchone()
         return jsonify({"salt": row["salt"] if row else fake_salt(username)})
@@ -161,6 +193,9 @@ def create_app() -> Flask:
 
     @app.post("/api/register")
     def register() -> tuple[Response, int] | Response:
+        ip = f"register:{request.remote_addr}"
+        if blocked(ip, REGISTER_FAILURES):
+            return too_many()
         data = body()
         if data is None:
             return error("invalid", 400)
@@ -197,6 +232,7 @@ def create_app() -> Flask:
                 return error("username_taken", 409)
             if not invites.use(conn, token):
                 conn.execute("ROLLBACK")
+                note(ip)
                 return error("invalid_invite", 403)
             conn.execute(
                 "INSERT INTO accounts (id, username, salt, auth_hash, wrapped_key, created_at) "
@@ -225,6 +261,9 @@ def create_app() -> Flask:
         auth_key = _b64_exact(data.get("auth_key"), 32)
         if not isinstance(username, str) or auth_key is None:
             return error("invalid_credentials", 401)
+        key = f"login:{username.strip().lower()[:64]}"
+        if blocked(key, LOGIN_FAILURES):
+            return too_many()
         row = conn.execute(
             "SELECT id, auth_hash, wrapped_key FROM accounts WHERE username = ?",
             (username.strip().lower()[:64],),
@@ -236,7 +275,9 @@ def create_app() -> Flask:
         except VerificationError:
             ok = False
         if not ok or row is None:
+            note(key)
             return error("invalid_credentials", 401)
+        attempts.pop(key, None)
         resp = jsonify({"account_id": row["id"], "wrapped_key": row["wrapped_key"]})
         start_session(resp, row["id"])
         return resp

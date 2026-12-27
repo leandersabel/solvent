@@ -325,4 +325,22 @@ test.describe("vault-access", () => {
     for (const t of tokens) expect(got).not.toContain(t);
     await other.context().close();
   });
+
+  test("vault-access / Limited sign-in attempts / Too many wrong passwords", async ({
+    page,
+    request,
+  }) => {
+    const name = uniqueName("limit");
+    await createVault(page, { username: name, password: STRONG, link: invite() });
+    const attempt = (key: string) =>
+      request.post("/api/login", {
+        headers: { "X-Solvent-Request": "1" },
+        data: { username: name, auth_key: key },
+      });
+    const wrong = Buffer.alloc(32, 7).toString("base64");
+    for (let i = 0; i < 10; i++) expect((await attempt(wrong)).status()).toBe(401);
+    const last = await attempt(wrong);
+    expect(last.status()).toBe(429);
+    expect(last.headers()["set-cookie"]).toBeUndefined();
+  });
 });

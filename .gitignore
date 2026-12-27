@@ -13,3 +13,4 @@ web/dist/
 test-results/
 playwright-report/
 *.db
+/tests/node_modules

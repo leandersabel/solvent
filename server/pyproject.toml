@@ -5,7 +5,7 @@ requires-python = ">=3.14"
 dependencies = ["flask>=3.1", "argon2-cffi>=25.1", "gunicorn>=23"]
 
 [dependency-groups]
-dev = ["ruff", "mypy", "pytest", "semgrep"]
+dev = ["ruff", "mypy", "pytest"]
 
 [project.scripts]
 solvent = "solvent.cli:main"

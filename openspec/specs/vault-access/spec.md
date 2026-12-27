@@ -73,6 +73,14 @@ Solvent SHALL open a vault with its username and password.
 - **WHEN** someone signs in as "anna" with a wrong password, and then with a username that does not exist
 - **THEN** both attempts show the same message, and the server's answers have the same status and the same fields
 
+### Requirement: Limited sign-in attempts
+Solvent SHALL refuse further sign-in attempts for a username after 10 wrong passwords within 15 minutes, and SHALL refuse further account creations from a client after 20 invalid invites within 15 minutes.
+
+#### Scenario: Too many wrong passwords
+- **GIVEN** an account with the username "anna"
+- **WHEN** someone signs in as "anna" with a wrong password 10 times and then with the right password
+- **THEN** the server refuses the last attempt with the status 429 and no session starts
+
 ### Requirement: Locking a vault
 Solvent SHALL let the user lock an open vault at any moment.
 

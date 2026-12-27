@@ -9,6 +9,8 @@ install:
 	cd web && npm ci && npx playwright install --with-deps chromium
 
 check: ## Formatter check, linter, tests and scanners. Green means done.
+	cd web && npm ci && npx playwright install --with-deps chromium
+	ln -sfn ../web/node_modules tests/node_modules
 	$(SERVER) ruff format --check server
 	$(SERVER) ruff check server
 	cd server && uv run mypy solvent tests
@@ -19,7 +21,7 @@ check: ## Formatter check, linter, tests and scanners. Green means done.
 	cd web && npx playwright test
 	gitleaks dir . --no-banner
 	osv-scanner scan source --lockfile server/uv.lock --lockfile web/package-lock.json
-	cd server && uv run semgrep scan --config p/python --config p/flask --error --quiet solvent
+	uvx --from semgrep==1.190.0 semgrep scan --config p/python --config p/flask --error --quiet server/solvent
 
 merge: ## Runs after check on every push to main.
 	docker build -t $(IMAGE):build .
