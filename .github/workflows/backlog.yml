@@ -5,10 +5,21 @@ on:
     branches: [main]
     paths: [openspec/product.md]
 permissions: {}
-concurrency:
-  group: backlog
 jobs:
+  # Claude Code Action cannot run on a push, so a push starts this workflow again.
+  start:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run backlog.yml -R "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
   backlog:
+    if: github.event_name != 'push'
+    concurrency:
+      group: backlog
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -32,7 +43,7 @@ jobs:
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          allowed_bots: claude
+          allowed_bots: github-actions
           claude_args: >-
             --permission-mode auto
             --add-dir ${{ runner.temp }}/state
