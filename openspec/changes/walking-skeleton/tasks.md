@@ -2,8 +2,8 @@
 
 ## 1. Toolchain
 
-- [ ] 1.1 Declare the toolchain in `mise.toml` with lockfiles for server and web, and verify `mise install` and both dependency installs succeed
-- [ ] 1.2 Define every `Makefile` target and verify `make check` runs each linter, scanner and unit test
+- [x] 1.1 Declare the toolchain in `mise.toml` with lockfiles for server and web, and verify `mise install` and both dependency installs succeed
+- [x] 1.2 Define every `Makefile` target and verify `make check` runs each linter, scanner and unit test
 
 ## 2. Server
 
