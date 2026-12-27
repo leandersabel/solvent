@@ -152,3 +152,47 @@ export async function addHolding(
 export async function lock(): Promise<void> {
   await api.logout().catch(() => undefined);
 }
+
+export interface Draft {
+  name: string;
+  value: string;
+  date: string;
+}
+
+const DRAFT_ID = "draft000000";
+let sealedDraft: { accountId: string; data: string } | null = null;
+
+/** Keeps unsaved input through a lock: sealed with the data key, in page memory only. */
+export async function stashDraft(vault: Vault, draft: Draft): Promise<void> {
+  sealedDraft = null;
+  if (!draft.name && !draft.value) return;
+  const rec = await sealRecord(
+    vault.key,
+    { accountId: vault.accountId, type: "draft", id: DRAFT_ID, version: 1 },
+    draft,
+  );
+  sealedDraft = { accountId: vault.accountId, data: rec.data };
+}
+
+/** Returns the stashed input when it belongs to this vault. It is gone after one use. */
+export async function takeDraft(vault: Vault): Promise<Draft | null> {
+  const sealed = sealedDraft;
+  sealedDraft = null;
+  if (!sealed || sealed.accountId !== vault.accountId) return null;
+  return openRecord<Draft>(
+    vault.key,
+    { accountId: vault.accountId, type: "draft", id: DRAFT_ID, version: 1 },
+    sealed.data,
+  ).catch(() => null);
+}
+
+/** Signs out when the page is being left, so it can finish after the page is gone. */
+export function lockOnLeave(): void {
+  void fetch("/api/logout", {
+    method: "POST",
+    headers: { "X-Solvent-Request": "1", "Content-Type": "application/json" },
+    body: "{}",
+    credentials: "same-origin",
+    keepalive: true,
+  }).catch(() => undefined);
+}
