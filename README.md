@@ -2,9 +2,16 @@
 
 A self-hosted net worth tracker. Each person keeps their own vault, encrypted so that only their password in their own browser can read it.
 
+## What the encryption does not cover
+
+- Whoever runs the server can change the code it serves, and that code could capture a password.
+- Someone with a copy of the database or a backup can guess passwords for as long as they like. Only the strength of the password protects against that.
+- The server sees when someone signs in, how many records a vault holds and how large they are. Someone who controls the server can also delete records.
+- The server learns the main currency, the currencies and metals in a vault, and the date of each rate lookup.
+
 ## Layout
 
-- `openspec/product.md` describes the product. `openspec/decisions.md` holds settled details on their way into the detailed spec in `openspec/specs/`.
-- `AGENTS.md` describes how agents build it.
-- `specs/` holds the detailed requirements. Each criterion has a stable ID.
-- `security/` holds the threat model, the pinned ASVS level and the security criteria.
+- `openspec/product.md` says what the product owner wants.
+- `openspec/specs/` says how Solvent behaves.
+- The open issues labeled `ready` are what is approved and not built yet. Suggestions and bug reports are welcome as issues.
+- `AGENTS.md` says how agents build it.

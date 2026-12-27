@@ -1,0 +1,10 @@
+name: Enhancement
+description: Something new, or something that should work differently.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: wish
+    attributes:
+      label: What would you like to be able to do, and why?
+    validations:
+      required: true

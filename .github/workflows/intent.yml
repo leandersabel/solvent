@@ -1,71 +1,124 @@
 name: intent
 on:
   issues:
-    types: [labeled]
+    types: [labeled, edited]
   issue_comment:
     types: [created]
 permissions: {}
-concurrency:
-  group: issue-${{ github.event.issue.number }}
+# Only `ready` starts an agent, and only people whom GitHub lets set labels can
+# add it. What an agent may read is decided in .github/scripts/state.sh.
 jobs:
-  lock:
-    if: github.event_name == 'issues' && (github.event.label.name == 'question' || github.event.label.name == 'shelved') && !github.event.issue.locked
-    runs-on: ubuntu-latest
-    permissions:
-      issues: write
-    steps:
-      - run: gh issue lock "$NUMBER" -R "$GITHUB_REPOSITORY"
-        env:
-          GH_TOKEN: ${{ github.token }}
-          NUMBER: ${{ github.event.issue.number }}
-  answer:
+  # Takes `ready` away when an agent adds it to someone else's issue, or when
+  # someone without write permission edits an issue that has it.
+  withdraw:
     if: >-
-      github.event_name == 'issue_comment' && !github.event.issue.pull_request &&
-      (contains(github.event.issue.labels.*.name, 'question') || contains(github.event.issue.labels.*.name, 'shelved')) &&
-      github.event.comment.user.login == github.repository_owner
+      github.event_name == 'issues' && contains(github.event.issue.labels.*.name, 'ready') &&
+      ((github.event.action == 'labeled' && github.event.label.name == 'ready' &&
+      github.event.sender.type == 'Bot' && github.event.issue.user.type != 'Bot') ||
+      (github.event.action == 'edited' && github.event.sender.type != 'Bot'))
     runs-on: ubuntu-latest
-    permissions:
-      actions: write
-    steps:
-      - run: gh workflow run build.yml -R "$GITHUB_REPOSITORY"
-        env:
-          GH_TOKEN: ${{ github.token }}
-  product:
-    if: >-
-      (github.event_name == 'issues' && github.event.label.name == 'agent') ||
-      (github.event_name == 'issue_comment' && !github.event.issue.pull_request &&
-      contains(github.event.issue.labels.*.name, 'agent') &&
-      !contains(github.event.issue.labels.*.name, 'question') &&
-      github.event.comment.user.login == github.repository_owner)
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
     permissions:
       contents: read
       issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      ACTION: ${{ github.event.action }}
+      SENDER: ${{ github.event.sender.login }}
+      NUMBER: ${{ github.event.issue.number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          if [ "$ACTION" = labeled ] || ! .github/scripts/trusted.sh "$SENDER"; then
+            gh issue edit "$NUMBER" --remove-label ready
+          fi
+  start:
+    if: >-
+      github.event.sender.type != 'Bot' && contains(github.event.issue.labels.*.name, 'ready') &&
+      ((github.event.action == 'labeled' && github.event.label.name == 'ready') ||
+      (github.event_name == 'issue_comment' && !github.event.issue.pull_request))
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+      issues: write
+    outputs:
+      intent: ${{ steps.route.outputs.intent }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SENDER: ${{ github.event.sender.login }}
+      NUMBER: ${{ github.event.issue.number }}
+      EVENT: ${{ github.event_name }}
+      BUG: ${{ contains(github.event.issue.labels.*.name, 'bug') }}
+      WAITING: ${{ contains(github.event.issue.labels.*.name, 'question') || contains(github.event.issue.labels.*.name, 'help wanted') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: route
+        run: |
+          if [ "$EVENT" = issue_comment ]; then
+            .github/scripts/trusted.sh "$SENDER" || exit 0
+            if [ "$WAITING" = true ]; then
+              gh issue edit "$NUMBER" --remove-label question --remove-label "help wanted"
+            fi
+          fi
+          building=$(gh api "repos/$GH_REPO/git/matching-refs/heads/change/issue-$NUMBER" --jq "map(select(.ref == \"refs/heads/change/issue-$NUMBER\")) | length")
+          if [ "$BUG" = true ] || [ "$building" -gt 0 ]; then
+            if [ "$EVENT" = issues ] || [ "$WAITING" = true ]; then gh workflow run build.yml; fi
+          else
+            echo "intent=true" >> "$GITHUB_OUTPUT"
+          fi
+  product:
+    needs: start
+    if: needs.start.outputs.intent == 'true'
+    concurrency:
+      group: issue-${{ github.event.issue.number }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: write
+      contents: read
+      issues: read
       pull-requests: read
       id-token: write
     env:
+      GH_REPO: ${{ github.repository }}
       NUMBER: ${{ github.event.issue.number }}
       BRANCH: product/issue-${{ github.event.issue.number }}
     steps:
-      - if: github.event_name == 'issues' && !github.event.issue.locked
-        run: gh issue lock "$NUMBER" -R "$GITHUB_REPOSITORY"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Checkout's own login would win over the app's and cannot push.
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: .github/scripts/state.sh "$RUNNER_TEMP/state"
         env:
           GH_TOKEN: ${{ github.token }}
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/setup
-      - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+      - id: approved
+        run: if [ -f "$RUNNER_TEMP/state/issues/$NUMBER.md" ]; then echo "text=true" >> "$GITHUB_OUTPUT"; fi
+      - id: claude
+        if: steps.approved.outputs.text == 'true'
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          include_comments_by_actor: ${{ github.repository_owner }}
-          claude_args: --allowedTools "Bash(gh pr merge --auto:*)"
-          prompt: Run the Intent step under Remote in AGENTS.md for issue ${{ env.NUMBER }}, on the branch ${{ env.BRANCH }}.
-      - name: Fail if the pull request would wait after approval
+          claude_args: >-
+            --add-dir ${{ runner.temp }}/state
+            --allowedTools "Bash(gh pr merge --auto:*)"
+            --disallowedTools "Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh search:*)"
+          prompt: Run the Intent step under Remote in AGENTS.md for issue ${{ env.NUMBER }}, on the branch ${{ env.BRANCH }}. The text of the issue is in ${{ runner.temp }}/state/issues/${{ env.NUMBER }}.md.
+      # The prefix keeps the message from being read as a workflow command.
+      - name: Show the closing message
+        if: ${{ !cancelled() && steps.claude.outputs.execution_file != '' }}
+        run: jq -r '.[] | select(.type == "result") | .result // .subtype' "$FILE" | sed 's/^/| /'
+        env:
+          FILE: ${{ steps.claude.outputs.execution_file }}
+      - name: Fail if the pull request would wait after approval, and build if none is needed
+        if: steps.approved.outputs.text == 'true'
         run: |
-          waiting=$(gh pr list --head "$BRANCH" --state open --json autoMergeRequest --jq 'map(select(.autoMergeRequest == null)) | length')
-          if [ "$waiting" -gt 0 ]; then
-            echo "Auto-merge is off for $BRANCH."
-            exit 1
-          fi
+          merge=$(gh pr list --head "$BRANCH" --state open --json autoMergeRequest --jq '.[] | if .autoMergeRequest then "on" else "off" end')
+          case $merge in
+            off) echo "Auto-merge is off for $BRANCH."; exit 1 ;;
+            "") gh workflow run build.yml ;;
+          esac
         env:
           GH_TOKEN: ${{ github.token }}

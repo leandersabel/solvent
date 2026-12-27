@@ -1,0 +1,73 @@
+name: qa
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 4 * * *"
+permissions: {}
+concurrency:
+  group: qa
+jobs:
+  # Skipped until there is code, and when main is what the last QA run tested.
+  changed:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      code: ${{ steps.compare.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: compare
+        run: |
+          tested=$(gh run list --workflow qa.yml --status success --limit 1 --json headSha --jq '.[].headSha')
+          if [ -f mise.toml ] && { [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ "$tested" != "$GITHUB_SHA" ]; }; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+  qa:
+    needs: changed
+    if: needs.changed.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      actions: read
+      contents: read
+      issues: read
+      pull-requests: read
+      id-token: write
+    env:
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Checkout's own login would win over the app's and cannot push.
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: .github/scripts/state.sh "$RUNNER_TEMP/state"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - id: claude
+        timeout-minutes: 45
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          allowed_bots: github-actions
+          claude_args: >-
+            --permission-mode auto
+            --add-dir ${{ runner.temp }}/state
+            --disallowedTools "Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh search:*)"
+          prompt: Run the QA step under Remote in AGENTS.md on main. The open issues are in ${{ runner.temp }}/state/state.md.
+      # The prefix keeps the message from being read as a workflow command.
+      - name: Show the closing message
+        if: ${{ !cancelled() && steps.claude.outputs.execution_file != '' }}
+        run: jq -r '.[] | select(.type == "result") | .result // .subtype' "$FILE" | sed 's/^/| /'
+        env:
+          FILE: ${{ steps.claude.outputs.execution_file }}
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qa
+          path: qa/
+          if-no-files-found: ignore
