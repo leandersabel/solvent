@@ -66,7 +66,7 @@ Anyone may open an issue. Only one with `ready` exists for you. Add `ready` your
 
 Build one change at a time, in the order given under Issues, on the branch `change/issue-<number>`, or `change/<change-name>` without an issue.
 
-1. **Skeleton.** If the project has no code yet, build a walking skeleton on the stack named in `product.md`: the thinnest path through the whole system that runs end to end. Declare the toolchain in `mise.toml`. Define every `Makefile` target: `check` runs the formatter check, linter, tests, the comparison of scenarios and tests described under Tests, secret scan, dependency vulnerability scan and static security analysis, `merge` and `nightly` follow the cadence table under Deliver, `package` writes the release files for `VERSION` into `dist/`, and `publish` sends those files to `CHANNEL`, `test` or `stable`, without building anything. Remotely, `publish` has `GH_TOKEN` for GitHub releases and packages, and `PUBLISH_TOKEN` for any other destination. If it needs `PUBLISH_TOKEN`, ask the product owner to add it as a repository secret. Set the scenario test folder.
+1. **Skeleton.** If the project has no code yet, build a walking skeleton on the stack named in `product.md`: the thinnest path through the whole system that runs end to end. Declare the toolchain in `mise.toml`. Define every `Makefile` target: `check` runs the formatter check, linter, tests, the comparison of scenarios and tests described under Tests, secret scan, dependency vulnerability scan and static security analysis, `merge` and `nightly` follow the cadence table under Deliver, `package` builds `VERSION` and writes its files into `dist/`, and `publish` moves `VERSION` to `CHANNEL`, `nightly`, `test` or `stable`, without building anything. Remotely, `publish` has `GH_TOKEN` for GitHub releases and packages, and `PUBLISH_TOKEN` for any other destination. If it needs `PUBLISH_TOKEN`, ask the product owner to add it as a repository secret. Set the scenario test folder.
 2. **Tests.** A test subagent with no prior context brings the scenario tests in line with the delta spec, from the spec alone, and commits them, as described under Tests. New tests fail at first.
 3. **Code.** The build agent records technical decisions in `design.md` when the change needs any, puts a reason that outlives the change in a comment beside the code, orders `tasks.md` so every task leaves the other tests green, and implements task by task.
 4. **Commit.** Each task is one Conventional Commits commit, ticked in `tasks.md`.
@@ -95,24 +95,32 @@ On a pull request, `check` runs `make check` and `verify` runs the reviewer, and
 
 ## Deliver
 
-Every build gets a Calendar Versioning number `YYYY.MM.N`: year, month without padding, and a counter that restarts each month, such as `2026.12.4`. A build keeps its number for life. Its tier is a channel it is in, never part of the number, so promotion changes nothing in the build.
+A build is made once and then only promoted. The same files move from channel to channel and are never built again, so what the product owner accepted is what ships.
+
+Every build gets a Calendar Versioning number `YYYY.MM.N`: year, month without padding, and a counter that restarts each month, such as `2026.12.4`. Numbers may have gaps, because not every build becomes a release. A build keeps its number for life. Its tier is a channel it is in, never part of the number.
 
 The cadence in `product.md` decides what runs when. `make check` and then `make merge` run after every push to main, and `make nightly` runs every night:
 
 | Cadence | Every pull request | Every push to main | Nightly |
 |---|---|---|---|
 | Continuous | Check and Verify | Check, full build and all tests | Dependency and security scan |
-| Nightly | Check and Verify | Check | Full build, slow test suites, scans |
+| Nightly | Check and Verify | Check | Slow test suites, scans, then the build |
 | On demand | Check and Verify | Check | Dependency and security scan |
 
-A candidate is built from main, and only when the product owner asks. It goes to the test channel of the release destination in `product.md`, such as staging, TestFlight or a registry's `next` tag. On acceptance it moves to the stable channel.
+| Channel | Holds |
+|---|---|
+| `nightly` | With a nightly cadence, the build made each night main has changed, once `make nightly` passed |
+| `test` | The candidate, such as in staging, TestFlight or a registry's `next` tag |
+| `stable` | The release |
+
+QA tests every build. A candidate is made only when the product owner asks. With a nightly cadence it is the latest nightly build, and an urgent fix needs a nightly build started by hand. Otherwise it is built from main at that moment.
 
 For a candidate:
 
 1. **Release notes.** A Keep a Changelog entry in plain language, written by comparing `openspec/specs/` with its state at the last release, listing the bugs closed since then, and kept only on the release page, with a CycloneDX SBOM and SLSA provenance.
 2. **Report.** Every scenario that is new or different since the last release, passed or failed, with evidence such as a screenshot, a recording or the actual output, and whether all other scenarios pass. Include how to start the candidate if the product can be used directly.
 3. **Accept.** Give the report to the product owner, in the session locally, or remotely as a GitHub pre-release whose promotion waits in the `stable` environment for the product owner's approval. A newer candidate replaces one not yet accepted. Feedback is new intent or a defect.
-4. **Promote.** On acceptance, publish the accepted files to the stable channel. Never build them again. Set up the channels on the first candidate. To undo a release, promote the previous version again.
+4. **Promote.** On acceptance, move the candidate to the stable channel. Set up the channels on the first candidate. To undo a release, promote the previous version again.
 5. **Monitor.** If `product.md` asks for monitoring, build in error and health reporting and turn every problem it reports into a defect.
 
 ## Remote
@@ -128,7 +136,7 @@ Workflows in `.github/workflows/` start you on GitHub. Never change `.github/`. 
   4. Take the first approved issue that can start, and continue from its branch if it has one. Leave an enhancement that `product.md` does not cover, because its edit is not approved yet.
 
   A session ends after 50 minutes or as soon as you end your turn, and a new one continues from what is pushed. So wait for tests and subagents to finish before you end your turn, and push the branch after every commit, including those of subagents. When the change is verified and archived, open a pull request with `gh pr create` whose body closes the issue, or only refers to it while slices are left, turn on auto-merge with `gh pr merge --auto --merge <branch>` and stop.
-- **QA.** Start the product as described under Project and use it as a person would, on a computer and at phone width. Compare what it does with the living spec and `product.md`, with most time on what changed recently and on what the scenario tests do not reach. Open a bug for each break that no approved issue covers, and put screenshots into `qa/`. Change no code. End with a short summary of what you tested and found.
+- **QA.** Start the build you are given, from its files in `dist/`, as described under Project, and use it as a person would, on a computer and at phone width. Compare what it does with the living spec and `product.md`, with most time on what changed recently and on what the scenario tests do not reach. Open a bug for each break that no approved issue covers, and put screenshots into `qa/`. Change no code. End with a short summary of what you tested and found.
 - **Candidate.** For the version you are given, write the release notes and the report into `release/notes.md` and the evidence files into `release/`, without subfolders.
 
 ## Rules
@@ -145,4 +153,5 @@ Fill this in on the first build and keep it current.
 - **Toolchain:** `mise.toml`.
 - **Check:** `make check` runs every test, linter and scanner.
 - **Run:** `make install`, then `cd web && npm run build`, then from `server/` with `SOLVENT_SECRET` set and `SOLVENT_STATIC=../web/dist`, `uv run solvent serve` serves the app at http://localhost:8000 and `uv run solvent invite` prints an invite link. The container image does the same with `docker run -e SOLVENT_SECRET=... -v solvent:/data -p 8000:8000`.
-- **Publish:** `make publish VERSION=... CHANNEL=test|stable` pushes the image to `ghcr.io/leandersabel/solvent`.
+- **Build:** `make package VERSION=...` writes the image to `dist/solvent-<version>.tar.gz`. `docker load -i` on that file loads it as `ghcr.io/leandersabel/solvent:<version>`.
+- **Publish:** `make publish VERSION=... CHANNEL=nightly` pushes that image to `ghcr.io/leandersabel/solvent`. `CHANNEL=test` and `CHANNEL=stable` give the pushed image another tag.

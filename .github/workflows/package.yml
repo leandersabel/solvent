@@ -1,0 +1,75 @@
+name: package
+# Makes a build, once. Everything after this only promotes it.
+on:
+  workflow_call:
+    inputs:
+      channel:
+        description: The channel the build goes to right away, if any.
+        type: string
+        default: ""
+    secrets:
+      PUBLISH_TOKEN:
+        required: false
+permissions: {}
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    concurrency:
+      group: package
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: version
+        run: |
+          newest=$(.github/scripts/newest.sh)
+          read -r version commit _ <<< "$newest" || true
+          if [ "$commit" = "$GITHUB_SHA" ]; then
+            echo "Build $version already holds this commit."
+            exit 0
+          fi
+          month=$(date -u +%Y.%-m)
+          case $version in
+            "$month".*) count=${version##*.} ;;
+            *) count=0 ;;
+          esac
+          echo "version=$month.$((count + 1))" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - if: steps.version.outputs.version != ''
+        uses: ./.github/actions/setup
+      - if: steps.version.outputs.version != ''
+        run: make package VERSION=${{ steps.version.outputs.version }}
+      - if: steps.version.outputs.version != ''
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: .
+          format: cyclonedx-json
+          output-file: dist/sbom.cdx.json
+          upload-artifact: false
+      - if: ${{ steps.version.outputs.version != '' && !github.event.repository.private }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
+      - if: steps.version.outputs.version != '' && inputs.channel != ''
+        run: make publish CHANNEL="$CHANNEL" VERSION=${{ steps.version.outputs.version }}
+        env:
+          CHANNEL: ${{ inputs.channel }}
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+      - name: Keep the build as a draft release, and drop older builds that never became a candidate
+        if: steps.version.outputs.version != ''
+        run: |
+          gh release create "$VERSION" --draft --target "$GITHUB_SHA" --title "$VERSION" --notes "Not a candidate yet." dist/*
+          gh release list --limit 100 --json tagName,isDraft \
+            --jq '.[] | select(.isDraft and .tagName != env.VERSION and (.tagName | test("^[0-9]{4}\\.[0-9]+\\.[0-9]+$"))) | .tagName' |
+            while read -r old; do gh release delete "$old" --yes < /dev/null; done
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}

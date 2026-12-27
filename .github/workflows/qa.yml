@@ -1,34 +1,55 @@
 name: qa
+# Tests every new build: a nightly one after the main workflow made it, any
+# other when the release workflow calls this one.
 on:
+  workflow_run:
+    workflows: [main]
+    types: [completed]
   workflow_dispatch:
-  schedule:
-    - cron: "17 4 * * *"
+  workflow_call:
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN:
+        required: true
 permissions: {}
-concurrency:
-  group: qa
 jobs:
-  # Skipped until there is code, and when main is what the last QA run tested.
-  changed:
+  build:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'push')
     runs-on: ubuntu-latest
+    # Drafts are visible only to a token that may write.
     permissions:
-      actions: read
-      contents: read
+      contents: write
     outputs:
-      code: ${{ steps.compare.outputs.code }}
+      version: ${{ steps.newest.outputs.version }}
+      commit: ${{ steps.newest.outputs.commit }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SINCE: ${{ github.event.workflow_run.created_at }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - id: compare
+      - id: newest
         run: |
-          tested=$(gh run list --workflow qa.yml --status success --limit 1 --json headSha --jq '.[].headSha')
-          if [ -f mise.toml ] && { [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ "$tested" != "$GITHUB_SHA" ]; }; then
-            echo "code=true" >> "$GITHUB_OUTPUT"
+          newest=$(.github/scripts/newest.sh)
+          read -r version commit _ created <<< "$newest" || true
+          if [ -z "$version" ] || [[ "$created" < "$SINCE" ]]; then
+            echo "There is no new build to test."
+            exit 0
           fi
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+          gh release download "$version" -D dist
+          { echo "version=$version"; echo "commit=$commit"; } >> "$GITHUB_OUTPUT"
+      - if: steps.newest.outputs.version != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build
+          path: dist/
+          retention-days: 1
   qa:
-    needs: changed
-    if: needs.changed.outputs.code == 'true'
+    needs: build
+    if: needs.build.outputs.version != ''
+    concurrency:
+      group: qa
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -42,9 +63,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.build.outputs.commit }}
           # Checkout's own login would win over the app's and cannot push.
           persist-credentials: false
       - uses: ./.github/actions/setup
+      - run: gh run download "$GITHUB_RUN_ID" -n build -D dist
+        env:
+          GH_TOKEN: ${{ github.token }}
       - run: .github/scripts/state.sh "$RUNNER_TEMP/state"
         env:
           GH_TOKEN: ${{ github.token }}
@@ -53,12 +78,12 @@ jobs:
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          allowed_bots: github-actions
+          allowed_bots: github-actions,claude
           claude_args: >-
             --permission-mode auto
             --add-dir ${{ runner.temp }}/state
             --disallowedTools "Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh search:*)"
-          prompt: Run the QA step under Remote in AGENTS.md on main. The approved issues are in ${{ runner.temp }}/state/state.md.
+          prompt: Run the QA step under Remote in AGENTS.md for the build ${{ needs.build.outputs.version }}, whose files are in dist/. The approved issues are in ${{ runner.temp }}/state/state.md.
       # The prefix keeps the message from being read as a workflow command.
       - name: Show the closing message
         if: ${{ !cancelled() && steps.claude.outputs.execution_file != '' }}

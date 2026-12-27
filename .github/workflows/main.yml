@@ -1,9 +1,11 @@
 name: main
+# Start it by hand for a nightly build at any other time.
 on:
   push:
     branches: [main]
   schedule:
     - cron: "17 2 * * *"
+  workflow_dispatch:
 permissions: {}
 jobs:
   build:
@@ -11,6 +13,8 @@ jobs:
     timeout-minutes: 120
     permissions:
       contents: read
+    outputs:
+      package: ${{ steps.cadence.outputs.package }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
@@ -21,4 +25,20 @@ jobs:
           make check
       - run: make "$TARGET"
         env:
-          TARGET: ${{ github.event_name == 'schedule' && 'nightly' || 'merge' }}
+          TARGET: ${{ github.event_name == 'push' && 'merge' || 'nightly' }}
+      - id: cadence
+        if: github.event_name != 'push' && hashFiles('mise.toml') != ''
+        run: if .github/scripts/nightly.sh; then echo "package=true" >> "$GITHUB_OUTPUT"; fi
+  package:
+    needs: build
+    if: needs.build.outputs.package == 'true'
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/package.yml
+    with:
+      channel: nightly
+    secrets:
+      PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}

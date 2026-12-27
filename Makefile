@@ -25,23 +25,17 @@ check: ## Formatter check, linter, tests and scanners. Green means done.
 	uvx --from semgrep==1.190.0 semgrep scan --config p/python --config p/flask --error --quiet server/solvent
 
 merge: ## Runs after check on every push to main. The cadence is nightly, so check is all it needs.
-	@echo "Nothing more on a push: the full build runs in the nightly build."
+	@echo "Nothing more on a push: the build is made at night."
 
-nightly: ## Runs every night: the full build and the dependency and security scans.
-	docker build -t $(IMAGE):build .
+nightly: ## Runs every night before the build: the dependency and security scans.
 	gitleaks dir . --no-banner
 	osv-scanner scan source --lockfile server/uv.lock --lockfile web/package-lock.json
 	uvx --from semgrep==1.190.0 semgrep scan --config p/python --config p/flask --error --quiet server/solvent
 
 package: ## Builds the release files for VERSION into dist/.
 	mkdir -p dist
-	docker build -t $(IMAGE):$(VERSION) .
+	docker build --label org.opencontainers.image.version=$(VERSION) -t $(IMAGE):$(VERSION) .
 	docker save $(IMAGE):$(VERSION) | gzip > dist/solvent-$(VERSION).tar.gz
 
-publish: ## Publishes VERSION to CHANNEL, test or stable, with GH_TOKEN or PUBLISH_TOKEN.
-	@test -n "$(VERSION)" && test -n "$(CHANNEL)"
-	docker build -t $(IMAGE):$(VERSION) .
-	docker tag $(IMAGE):$(VERSION) $(IMAGE):$(CHANNEL)
-	echo "$$GH_TOKEN" | docker login ghcr.io -u "$$GITHUB_ACTOR" --password-stdin
-	docker push $(IMAGE):$(VERSION)
-	docker push $(IMAGE):$(CHANNEL)
+publish: ## Moves VERSION to CHANNEL, nightly, test or stable, without building, with GH_TOKEN.
+	scripts/publish.sh $(IMAGE) "$(VERSION)" "$(CHANNEL)"

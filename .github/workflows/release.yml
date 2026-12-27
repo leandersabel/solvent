@@ -1,101 +1,95 @@
 name: release
+# Makes a candidate of the newest build and promotes it once the product owner
+# accepts it. Only a project without nightly builds makes a build here.
 on: workflow_dispatch
 permissions: {}
 concurrency:
   group: release
   cancel-in-progress: true
 jobs:
-  candidate:
+  cadence:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    permissions:
+      contents: read
+    outputs:
+      nightly: ${{ steps.nightly.outputs.nightly }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: nightly
+        run: if .github/scripts/nightly.sh; then echo "nightly=true" >> "$GITHUB_OUTPUT"; fi
+  package:
+    needs: cadence
+    if: needs.cadence.outputs.nightly != 'true'
     permissions:
       contents: write
       packages: write
       id-token: write
       attestations: write
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-      - uses: ./.github/actions/setup
-      - id: version
-        run: |
-          month=$(date -u +%Y.%-m)
-          count=$(git tag -l "$month.*" | wc -l)
-          echo "version=$month.$((count + 1))" >> "$GITHUB_OUTPUT"
-      - run: make package VERSION=${{ steps.version.outputs.version }}
-      - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
-        with:
-          path: .
-          format: cyclonedx-json
-          output-file: dist/sbom.cdx.json
-          upload-artifact: false
-      - if: ${{ !github.event.repository.private }}
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: dist/*
-      - run: make publish CHANNEL=test VERSION=${{ steps.version.outputs.version }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
-      - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
-        with:
-          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          github_token: ${{ github.token }}
-          prompt: Run the Candidate step under Remote in AGENTS.md for version ${{ steps.version.outputs.version }}.
-      - run: gh release create "$VERSION" --prerelease --target "$GITHUB_SHA" --title "$VERSION" --notes-file release/notes.md dist/* release/*
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.version.outputs.version }}
+    uses: ./.github/workflows/package.yml
+    secrets:
+      PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
   qa:
-    needs: candidate
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
+    needs: package
     permissions:
       actions: read
-      contents: read
+      contents: write
       issues: read
       pull-requests: read
       id-token: write
+    uses: ./.github/workflows/qa.yml
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+  candidate:
+    needs: [cadence, package, qa]
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      packages: write
+    outputs:
+      version: ${{ steps.newest.outputs.version }}
     env:
       GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.candidate.outputs.version }}
-          # Checkout's own login would win over the app's and cannot push.
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-      - run: .github/scripts/state.sh "$RUNNER_TEMP/state"
+      - id: newest
+        run: |
+          newest=$(.github/scripts/newest.sh)
+          read -r version commit state _ <<< "$newest" || true
+          if [ -z "$version" ] || [ "$state" = released ]; then
+            echo "There is no build newer than the last release."
+            exit 1
+          fi
+          { echo "version=$version"; echo "commit=$commit"; } >> "$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ github.token }}
-      - id: claude
-        timeout-minutes: 45
-        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.newest.outputs.commit }}
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+      - run: |
+          gh release download "$VERSION" -D dist
+          make publish CHANNEL=test VERSION="$VERSION"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+          VERSION: ${{ steps.newest.outputs.version }}
+      - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          allowed_bots: github-actions
-          claude_args: >-
-            --permission-mode auto
-            --add-dir ${{ runner.temp }}/state
-            --disallowedTools "Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh search:*)"
-          prompt: Run the QA step under Remote in AGENTS.md on the candidate ${{ needs.candidate.outputs.version }}. The approved issues are in ${{ runner.temp }}/state/state.md.
-      # The prefix keeps the message from being read as a workflow command.
-      - name: Show the closing message
-        if: ${{ !cancelled() && steps.claude.outputs.execution_file != '' }}
-        run: jq -r '.[] | select(.type == "result") | .result // .subtype' "$FILE" | sed 's/^/| /'
+          github_token: ${{ github.token }}
+          prompt: Run the Candidate step under Remote in AGENTS.md for version ${{ steps.newest.outputs.version }}.
+      - run: |
+          gh release upload "$VERSION" release/* --clobber
+          gh release edit "$VERSION" --draft=false --prerelease --notes-file release/notes.md
         env:
-          FILE: ${{ steps.claude.outputs.execution_file }}
-      - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: qa
-          path: qa/
-          if-no-files-found: ignore
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.newest.outputs.version }}
   promote:
-    needs: [candidate, qa]
+    needs: candidate
+    if: ${{ !cancelled() && needs.candidate.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: stable
