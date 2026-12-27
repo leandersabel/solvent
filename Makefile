@@ -26,8 +26,11 @@ check: ## Formatter check, linter, tests and scanners. Green means done.
 merge: ## Runs after check on every push to main.
 	docker build -t $(IMAGE):build .
 
-nightly: ## Runs every night.
+nightly: ## Runs every night: the full build and the dependency and security scans.
 	$(MAKE) merge
+	gitleaks dir . --no-banner
+	osv-scanner scan source --lockfile server/uv.lock --lockfile web/package-lock.json
+	uvx --from semgrep==1.190.0 semgrep scan --config p/python --config p/flask --error --quiet server/solvent
 
 package: ## Builds the release files for VERSION into dist/.
 	mkdir -p dist
