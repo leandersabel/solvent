@@ -71,7 +71,7 @@ jobs:
             - A requirement of the change that the code does not meet, or a scenario of the change that no test proves.
             - A scenario test that would still pass if the behavior it names were broken, or that accepts behavior the spec does not describe.
             - A scenario test without a scenario in the spec, or a lower-level test that only repeats what a scenario test proves.
-            - Product behavior that no requirement asks for.
+            - A feature a user would notice that no requirement asks for. Technical parts that serve a requirement are not findings, including those that a standard named in `product.md` calls for.
             - A requirement in the detailed spec that contradicts `product.md`, or behavior of this change that breaks one of its quality requirements.
             - A statement outside the archive that this change makes untrue, a note about what something replaced, or spec, tests or code for behavior that `product.md` no longer wants.
             - A test, linter rule or scanner that is removed, skipped or weakened without a requirement that calls for it, including in the Makefile. Deleting a leftover or repeated test does not count.
