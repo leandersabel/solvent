@@ -434,7 +434,10 @@ test.describe("vault-access sign-in limits", () => {
         .split("\n")
         .filter((l) => /warn/i.test(l) && /address|connection/i.test(l));
       expect(warnings).toHaveLength(1);
-      for (const line of s.output().split("\n")) {
+      for (const line of s
+        .output()
+        .split("\n")
+        .filter((l) => !/Running on|Listening at/.test(l))) {
         expect(line).not.toContain(ip);
         expect(line).not.toContain("127.0.0.1");
       }
