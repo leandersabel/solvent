@@ -312,3 +312,115 @@ export async function openAccount(page: Page): Promise<Locator> {
   await expect(account).toBeVisible();
   return account;
 }
+
+/*
+ * UI conventions the scenario tests rely on for units and rates.
+ *
+ * - The add form has a select labelled exactly "Unit". It starts as the main
+ *   currency. Its options are labelled exactly by currency code ("USD", "EUR",
+ *   "JPY", ...), the metals "Gold (g)", "Gold (troy oz)", "Silver (troy oz)",
+ *   "Platinum (troy oz)", "Palladium (troy oz)", and "Other unit…". Choosing
+ *   "Other unit…" reveals a field labelled "Unit name".
+ * - While the unit is not the main currency, the add form has a field labelled
+ *   exactly "Rate" (price of one unit in the main currency). Once the unit and
+ *   the date are known, Solvent looks up the market rate of that date and puts
+ *   it into the field, and shows the text "Rate of <date>" next to it, with
+ *   <date> the day the figure is for. Nothing is proposed for a named unit.
+ * - A row in the list of holdings shows the unit as written in the select
+ *   ("USD", "Silver (troy oz)", "Gold (g)", or the unit name).
+ * - The update-all form has one row per unit other than the main currency
+ *   (testid "rate-row") with an input labelled "Rate <unit>", where <unit> is
+ *   the currency code, "XAU-g" for gold in grams, "XAU" for gold in troy
+ *   ounces, "XAG", "XPT", "XPD" for the other metals, or the unit name. The
+ *   input holds the proposed market rate, or the rate already saved for the
+ *   chosen date. A proposed market rate is accompanied by the text
+ *   "Rate of <date>" in the row. No row is shown for the main currency, and
+ *   no "Rate of" text for a named unit. Changing "Date" looks up again.
+ * - Values of other units in the history (testid "value") show their rate as
+ *   text, such as "0.85". "Correct" also shows a field labelled "Rate" for
+ *   them. If the market rate of that date differs from the typed rate, the
+ *   history shows the text "market rate 0.88" with a button "Use market rate"
+ *   that puts it into the "Rate" field.
+ * - Failing lookups show an element with role alert containing
+ *   "could not be looked up"; the form still saves with typed rates. Missing
+ *   or invalid rates show role alert containing "rate".
+ * - The browser asks GET /api/rates?date=YYYY-MM-DD and nothing else, answered
+ *   with {"rates": {"USD": {"per_eur": "1", "day": "2024-01-05"}, ...}}: the
+ *   amount of the unit per 1 EUR (metals per troy ounce), and the day the
+ *   figure is for. The rate in the main currency is per_eur[main]/per_eur[unit]
+ *   (EUR counts as 1); per gram of gold it is the rate per troy ounce divided
+ *   by 31.1034768.
+ */
+
+type Table = Record<string, string | { per_eur: string; day: string }>;
+
+export interface RateMock {
+  /** What the lookup answers, per requested date; units not listed have no rate. */
+  table: Table | ((date: string) => Table);
+  /** While true, every lookup answers 502. */
+  fail: boolean;
+  /** Every lookup the browser made. */
+  requests: { method: string; url: string; body: string | null }[];
+}
+
+/** Answers the browser's rate lookups. Install it before the page loads. */
+export async function mockRates(page: Page, table: RateMock["table"] = {}) {
+  const mock: RateMock = { table, fail: false, requests: [] };
+  await page.route(/\/api\/rates/, async (route) => {
+    const req = route.request();
+    mock.requests.push({
+      method: req.method(),
+      url: req.url(),
+      body: req.postData(),
+    });
+    if (mock.fail) {
+      await route.fulfill({ status: 502, body: "lookup failed" });
+      return;
+    }
+    const date = new URL(req.url()).searchParams.get("date") ?? "";
+    const t = typeof mock.table === "function" ? mock.table(date) : mock.table;
+    const rates = Object.fromEntries(
+      Object.entries(t).map(([unit, v]) => [
+        unit,
+        typeof v === "string" ? { per_eur: v, day: date } : v,
+      ]),
+    );
+    await route.fulfill({ json: { rates } });
+  });
+  return mock;
+}
+
+/** The unit as the "Unit" select labels it, or a named unit of the user. */
+export type Unit = string | { named: string };
+
+/** Adds a holding in any unit. `rate` is typed into the "Rate" field if given. */
+export async function addHoldingIn(
+  page: Page,
+  name: string,
+  value: string,
+  unit: Unit,
+  rate?: string,
+  date?: string,
+): Promise<void> {
+  await page.getByLabel("Name", { exact: true }).fill(name);
+  await page.getByLabel("Value", { exact: true }).fill(value);
+  if (date) await page.getByLabel("Date").fill(date);
+  const select = page.getByLabel("Unit", { exact: true });
+  if (typeof unit === "string") {
+    await select.selectOption({ label: unit });
+  } else {
+    await select.selectOption({ label: "Other unit…" });
+    await page.getByLabel("Unit name", { exact: true }).fill(unit.named);
+  }
+  if (rate !== undefined) {
+    await page.getByLabel("Rate", { exact: true }).fill(rate);
+  }
+  await page.getByRole("button", { name: "Add holding" }).click();
+}
+
+/** The most recent Saturday that is at least a week ago, as yyyy-mm-dd. */
+export function pastSaturday(): { saturday: string; friday: string } {
+  let days = -7;
+  while (new Date(isoDate(days) + "T12:00:00").getDay() !== 6) days -= 1;
+  return { saturday: isoDate(days), friday: isoDate(days - 1) };
+}

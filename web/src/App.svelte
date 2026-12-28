@@ -1,7 +1,10 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { SvelteSet } from "svelte/reactivity";
   import { ApiError, api, type OpenInvite, type AccountRow } from "./lib/api";
-  import { format, formatUnits, parseValue, toUnits } from "./lib/money";
+  import { format, formatUnits, parseRate, parseValue } from "./lib/money";
+  import { marketRate, type Market } from "./lib/rates";
+  import { CURRENCIES, METALS, NAMED, hasMarket, unitCode, unitLabel } from "./lib/units";
   import { passwordProblem } from "./lib/password";
   import {
     addHolding,
@@ -12,15 +15,19 @@
     createAdmin,
     createVault,
     deleteHolding,
+    inMain,
     lastValue,
     lock,
     lockOnLeave,
     openVault,
     recordValues,
     removeValue,
+    recordedRate,
     renameHolding,
+    saveRates,
     stashDraft,
     takeDraft,
+    unitOf,
     type Holding,
     type Value,
     type Vault,
@@ -29,8 +36,6 @@
   const IDLE_MS = 5 * 60 * 1000;
   const USE_EVENTS = ["keydown", "pointerdown", "touchstart", "scroll", "input"];
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
-
-  const CURRENCIES = ["CHF", "EUR", "USD", "GBP", "JPY", "CAD", "AUD", "SEK", "NOK", "DKK"];
 
   type View = "loading" | "invalid" | "create" | "create-admin" | "signin" | "vault" | "admin";
   let view = $state<View>("loading");
@@ -53,6 +58,18 @@
   let value = $state("");
   let date = $state(today());
 
+  let unitPick = $state<string | null>(null);
+  let unitName = $state("");
+  let addRate = $state("");
+  let addTouched = false;
+  let addKey = "";
+  let upRates = $state<Record<string, string>>({});
+  let upTouched: Record<string, boolean> = {};
+  let upKey = "";
+  let corrRate = $state("");
+  let markets = $state<Record<string, Market | "failed">>({});
+  const asked = new SvelteSet<string>();
+
   let updating = $state(false);
   let upDate = $state(today());
   let upValues = $state<Record<string, string>>({});
@@ -73,9 +90,97 @@
   const archived = $derived((vault?.holdings ?? []).filter((h) => h.archived));
   const selected = $derived(vault?.holdings.find((h) => h.id === openId));
 
+  const addUnit = $derived(unitPick === "other" ? NAMED + unitName.trim() : (unitPick ?? vault?.currency ?? ""));
+  /** The units outside the main currency that the update form needs rates for. */
+  const upUnits = $derived.by(() => {
+    const main = vault?.currency;
+    const found = new SvelteSet<string>();
+    for (const h of active) {
+      const u = vault ? unitOf(vault, h) : "";
+      if (u !== main) found.add(u);
+    }
+    return [...found];
+  });
+  const correctingValue = $derived(selected?.values.find((v) => v.id === correcting));
+
+  function validDate(d: string): boolean {
+    return /^\d{4}-\d{2}-\d{2}$/.test(d) && d <= today();
+  }
+
+  function forgetMarkets() {
+    markets = {};
+    asked.clear();
+  }
+
+  /** Drops what is known about a date, so the next form that needs it asks again. */
+  function forgetMarket(date: string) {
+    asked.delete(date);
+    delete markets[date];
+  }
+
+  /** Asks the server for the market rates of a date, once. Nothing but the date is sent. */
+  async function ensureMarket(date: string) {
+    if (asked.has(date)) return;
+    asked.add(date);
+    try {
+      const table = await api.rates(date);
+      markets[date] = table;
+    } catch {
+      markets[date] = "failed";
+    }
+  }
+
+  function market(unit: string, date: string): { rate: string; day: string } | null {
+    const table = markets[date];
+    if (!vault || !table || table === "failed" || !hasMarket(unit) || unit === vault.currency) return null;
+    return marketRate(table, vault.currency, unit, 12);
+  }
+
+  function failed(unit: string, date: string): boolean {
+    return markets[date] === "failed" && !!vault && unit !== vault.currency && hasMarket(unit);
+  }
+
+  $effect(() => {
+    if (vault && view === "vault" && !updating && addUnit !== vault.currency && hasMarket(addUnit) && validDate(date))
+      void ensureMarket(date);
+  });
+  $effect(() => {
+    if (updating && upUnits.some(hasMarket) && validDate(upDate)) void ensureMarket(upDate);
+  });
+  $effect(() => {
+    const v = correctingValue;
+    if (v && selected && vault && hasMarket(unitOf(vault, selected)) && unitOf(vault, selected) !== vault.currency)
+      void ensureMarket(v.date);
+  });
+  $effect(() => {
+    if (!vault) return;
+    const key = `${addUnit}|${date}`;
+    if (key !== addKey) {
+      addKey = key;
+      addTouched = false;
+    }
+    const proposal = recordedRate(vault, addUnit, date)?.rate ?? market(addUnit, date)?.rate ?? "";
+    if (!addTouched) addRate = proposal;
+  });
+  $effect(() => {
+    if (!vault || !updating) return;
+    const key = upDate;
+    if (key !== upKey) {
+      upKey = key;
+      upTouched = {};
+    }
+    for (const u of upUnits) {
+      if (upTouched[u]) continue;
+      upRates[u] = recordedRate(vault, u, upDate)?.rate ?? market(u, upDate)?.rate ?? "";
+    }
+  });
+
   function resetScreens() {
     updating = false;
     upValues = {};
+    upRates = {};
+    upTouched = {};
+    upKey = "";
     upDate = today();
     openId = null;
     correcting = null;
@@ -116,6 +221,7 @@
     restartIdle();
     const leave = () => {
       lockOnLeave();
+      forgetMarkets();
       vault = null;
       name = value = "";
       resetScreens();
@@ -246,6 +352,9 @@
 
   async function show() {
     password = "";
+    forgetMarkets();
+    unitPick = vault?.currency ?? null;
+    unitName = "";
     const draft = vault ? await takeDraft(vault) : null;
     if (draft) ({ name, value, date } = draft);
     view = "vault";
@@ -255,6 +364,7 @@
     const open = vault;
     if (open) await stashDraft(open, { name, value, date }).catch(() => undefined);
     vault = null;
+    forgetMarkets();
     password = "";
     name = value = "";
     date = today();
@@ -272,15 +382,21 @@
     if (clean === null) found.push("Enter a number.");
     if (!date) found.push("Enter a date.");
     else if (date > today()) found.push("The date cannot be in the future.");
+    if (unitPick === "other" && !unitName.trim()) found.push("Enter a unit name.");
+    const rate = addUnit === vault.currency ? undefined : parseRate(addRate);
+    if (rate === null) found.push("Enter a rate.");
     problems = found;
     if (found.length || clean === null) return;
     const current = vault;
+    const unit = addUnit;
     await guarded(async () => {
       try {
-        const holding = await addHolding(current, name.trim(), clean, date);
+        const holding = await addHolding(current, name.trim(), clean, date, unit, rate ?? undefined);
         current.holdings = [...current.holdings, holding];
         name = value = "";
         date = today();
+        unitPick = current.currency;
+        unitName = "";
       } catch {
         throw new Error("not saved");
       }
@@ -304,9 +420,18 @@
     }
     if (!upDate) found.push("Enter a date.");
     else if (upDate > today()) found.push("The date cannot be in the future.");
+    const wanted = new Set(entries.map((e) => unitOf(current, e.holding)).filter((u) => u !== current.currency));
+    const toSave: { unit: string; date: string; rate: string }[] = [];
+    for (const u of wanted) {
+      const rate = parseRate(upRates[u] ?? "");
+      if (rate === null) {
+        if (!found.includes("Enter a rate.")) found.push("Enter a rate.");
+      } else toSave.push({ unit: u, date: upDate, rate });
+    }
     problems = found;
     if (found.length) return;
     await mutate(async () => {
+      await saveRates(current, toSave);
       await recordValues(current, entries, upDate);
       updating = false;
       upValues = {};
@@ -340,7 +465,14 @@
     }
     const current = vault;
     if (!current) return;
+    const unit = unitOf(current, h);
+    const rate = unit === current.currency ? undefined : parseRate(corrRate);
+    if (rate === null) {
+      problems = ["Enter a rate."];
+      return;
+    }
     await mutate(async () => {
+      if (rate) await saveRates(current, [{ unit, date: v.date, rate }]);
       await correctValue(current, h, v, clean);
       correcting = null;
     });
@@ -417,6 +549,7 @@
     problems = [];
     try {
       await deleteAccount(deletePw);
+      forgetMarkets();
       vault = null;
       name = value = "";
       password = username = "";
@@ -444,8 +577,8 @@
     let debts = 0n;
     for (const h of active) {
       const last = lastValue(h);
-      if (!last) continue;
-      const u = toUnits(last.value);
+      const u = last && vault ? inMain(vault, h, last) : null;
+      if (last === undefined || u === null) continue;
       if (u >= 0n) assets += u;
       else debts -= u;
     }
@@ -548,6 +681,14 @@
       </form>
     </section>
   {:else if vault}
+    {#snippet rateNote(rec: string | undefined, mkt: { rate: string; day: string } | null, current: string, use: () => void)}
+      {#if mkt && rec !== undefined && mkt.rate !== rec}
+        <span class="date">market rate {mkt.rate}</span>
+        <button type="button" class="quiet dark" onclick={use}>Use market rate</button>
+      {:else if mkt && rec === undefined && current === mkt.rate}
+        <span class="date">Rate of {mkt.day}</span>
+      {/if}
+    {/snippet}
     <header class="field">
       <div class="bar">
         <button class="quiet" onclick={() => { resetScreens(); account = true; }}>Account</button>
@@ -616,11 +757,21 @@
               <span class="date">{v.date}</span>
               {#if correcting === v.id}
                 <label>Value <input inputmode="decimal" autocomplete="off" bind:value={correction} /></label>
+                {#if unitOf(vault, selected) !== vault.currency}
+                  <label>Rate <input inputmode="decimal" autocomplete="off" bind:value={corrRate} /></label>
+                  {@render rateNote(recordedRate(vault, unitOf(vault, selected), v.date)?.rate, market(unitOf(vault, selected), v.date), corrRate, () => (corrRate = market(unitOf(vault!, selected), v.date)?.rate ?? corrRate))}
+                  {#if failed(unitOf(vault, selected), v.date)}
+                    <p role="alert">The rates could not be looked up. Enter the rate yourself.</p>
+                  {/if}
+                {/if}
                 <button class="quiet dark" onclick={() => saveCorrection(selected, v)} disabled={busy}>Save correction</button>
               {:else}
                 <span class="fig">{v.value}</span>
+                {#if unitOf(vault, selected) !== vault.currency}
+                  <span class="date">{unitLabel(unitOf(vault, selected))}, rate {recordedRate(vault, unitOf(vault, selected), v.date)?.rate ?? ""}</span>
+                {/if}
                 <span class="acts">
-                  <button class="quiet dark" onclick={() => { correcting = v.id; correction = v.value; problems = []; }}>Correct</button>
+                  <button class="quiet dark" onclick={() => { forgetMarket(v.date); correcting = v.id; correction = v.value; corrRate = recordedRate(vault!, unitOf(vault!, selected), v.date)?.rate ?? ""; problems = []; }}>Correct</button>
                   <button class="quiet dark" onclick={() => removeOne(selected, v)} disabled={busy}>Remove</button>
                 </span>
               {/if}
@@ -657,7 +808,7 @@
               <button class="link name" onclick={() => openHistory(h)}>{h.name}</button>
               {#if lastValue(h)}
                 <span class="date">{lastValue(h)?.date}</span>
-                <span class="fig">{format(lastValue(h)?.value ?? "0")}</span>
+                <span class="fig">{format(lastValue(h)?.value ?? "0")}{#if unitOf(vault, h) !== vault.currency}<span class="unit">&nbsp;{unitLabel(unitOf(vault, h))}</span>{/if}</span>
               {/if}
             </li>
           {/each}
@@ -668,7 +819,7 @@
             {#each active as h (h.id)}
               <div class="row" data-testid="update-row">
                 <span class="name">{h.name}</span>
-                {#if lastValue(h)}<span class="date">{lastValue(h)?.date}</span><span class="fig">{format(lastValue(h)?.value ?? "0")}</span>{/if}
+                {#if lastValue(h)}<span class="date">{lastValue(h)?.date}</span><span class="fig">{format(lastValue(h)?.value ?? "0")}{#if unitOf(vault, h) !== vault.currency}<span class="unit">&nbsp;{unitLabel(unitOf(vault, h))}</span>{/if}</span>{/if}
                 <input
                   aria-label={h.name}
                   inputmode="decimal"
@@ -677,6 +828,22 @@
                 />
               </div>
             {/each}
+            {#each upUnits as u (u)}
+              <div class="row" data-testid="rate-row">
+                <label>Rate {unitCode(u)}
+                  <input
+                    inputmode="decimal"
+                    autocomplete="off"
+                    bind:value={upRates[u]}
+                    oninput={() => (upTouched[u] = true)}
+                  />
+                </label>
+                {@render rateNote(recordedRate(vault, u, upDate)?.rate, market(u, upDate), upRates[u] ?? "", () => { upRates[u] = market(u, upDate)?.rate ?? ""; upTouched[u] = true; })}
+              </div>
+            {/each}
+            {#if upUnits.some((u) => failed(u, upDate))}
+              <p role="alert">The rates could not be looked up. Enter them yourself.</p>
+            {/if}
             {#if problems.length}
               <p role="alert">{problems.join(" ")}</p>
             {/if}
@@ -684,12 +851,30 @@
           </form>
         {:else}
           {#if active.length}
-            <button class="main" onclick={() => { problems = []; updating = true; }}>Update all holdings</button>
+            <button class="main" onclick={() => { problems = []; forgetMarket(upDate); updating = true; }}>Update all holdings</button>
           {/if}
           <form onsubmit={add} novalidate>
             <label>Name <input name="name" autocomplete="off" bind:value={name} /></label>
             <label>Value <input name="value" inputmode="decimal" autocomplete="off" bind:value /></label>
             <label>Date <input type="date" name="date" bind:value={date} /></label>
+            <div class="field-row">
+              <label for="unit">Unit</label>
+              <select id="unit" bind:value={unitPick}>
+                {#each CURRENCIES as c (c)}<option value={c}>{c}</option>{/each}
+                {#each METALS as m (m.code)}<option value={m.code}>{m.label}</option>{/each}
+                <option value="other">Other unit…</option>
+              </select>
+            </div>
+            {#if unitPick === "other"}
+              <label>Unit name <input autocomplete="off" bind:value={unitName} /></label>
+            {/if}
+            {#if addUnit !== vault.currency}
+              <label>Rate <input inputmode="decimal" autocomplete="off" bind:value={addRate} oninput={() => (addTouched = true)} /></label>
+              {@render rateNote(recordedRate(vault, addUnit, date)?.rate, market(addUnit, date), addRate, () => { addRate = market(addUnit, date)?.rate ?? addRate; addTouched = true; })}
+              {#if failed(addUnit, date)}
+                <p role="alert">The rates could not be looked up. Enter the rate yourself.</p>
+              {/if}
+            {/if}
             {#if problems.length}
               <p role="alert">{problems.join(" ")}</p>
             {/if}
@@ -881,6 +1066,15 @@
     grid-template-columns: 1fr auto auto;
     gap: 0.25rem 1rem;
     align-items: baseline;
+  }
+  .field-row {
+    display: grid;
+    gap: 0.25rem;
+    font-size: 0.9rem;
+  }
+  .unit {
+    font-size: 0.8rem;
+    color: #4d7782;
   }
   .row input {
     grid-column: 1 / -1;

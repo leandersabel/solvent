@@ -1,6 +1,8 @@
 import { STRONG, expect, invite, test } from "./fixtures";
 import {
   addHolding,
+  addHoldingIn,
+  mockRates,
   createVault,
   figure,
   fillCreateForm,
@@ -141,5 +143,42 @@ test.describe("net-worth", () => {
     await signIn(page, username, STRONG);
     await expect(page.getByTestId("holding")).toHaveCount(1);
     expect(await hasNoHorizontalOverflow(page)).toBe(true);
+  });
+  test("net-worth / Totals in the main currency / Holding in another currency", async ({
+    page,
+  }) => {
+    await mockRates(page);
+    await createVault(page, { currency: "CHF" });
+    await addHoldingIn(page, "Cash", "100", "USD", "0.9");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await addHolding(page, "Savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    const net = page.getByTestId("net-worth");
+    expect(Number(await figure(net))).toBe(1090);
+    await expect(net).toContainText("CHF");
+  });
+
+  test("net-worth / Totals in the main currency / Debt in another currency", async ({
+    page,
+  }) => {
+    await mockRates(page);
+    await createVault(page, { currency: "CHF" });
+    await addHoldingIn(page, "Loan", "-1000", "EUR", "0.95");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    const debts = page.getByTestId("debts");
+    expect(Math.abs(Number(await figure(debts)))).toBe(950);
+    await expect(debts).toContainText("CHF");
+  });
+
+  test("net-worth / Totals in the main currency / Exact conversion", async ({
+    page,
+  }) => {
+    await mockRates(page);
+    await createVault(page, { currency: "CHF" });
+    await addHoldingIn(page, "A", "0.10", "USD", "10");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await addHoldingIn(page, "B", "0.20", "USD", "10");
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    expect(Number(await figure(page.getByTestId("net-worth")))).toBe(3);
   });
 });

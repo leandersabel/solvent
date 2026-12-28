@@ -1,4 +1,5 @@
 import { api } from "./api";
+import { convert, toUnits } from "./money";
 import { loadArgon2id } from "./argon";
 import {
   deriveKeys,
@@ -20,9 +21,20 @@ export interface Value {
   version: number;
 }
 
+/** What one unit of a currency, metal or named unit was worth in the main currency on a date. */
+export interface Rate {
+  id: string;
+  unit: string;
+  date: string;
+  rate: string;
+  version: number;
+}
+
 export interface Holding {
   id: string;
   name: string;
+  /** A currency code, a metal code or "named:<name>". The main currency when missing. */
+  unit?: string;
   /** The date from which the holding counts as zero. */
   archived?: string;
   version: number;
@@ -41,11 +53,40 @@ export interface Vault {
   key: CryptoKey;
   currency: string;
   holdings: Holding[];
+  rates: Rate[];
+}
+
+/** The unit of a holding. */
+export function unitOf(vault: Vault, h: Holding): string {
+  return h.unit ?? vault.currency;
+}
+
+/** The rate recorded for a unit on a date. */
+export function recordedRate(
+  vault: Vault,
+  unit: string,
+  date: string,
+): Rate | undefined {
+  return vault.rates.find((r) => r.unit === unit && r.date === date);
+}
+
+/** A value of a holding in the main currency, or null when its rate is missing. */
+export function inMain(vault: Vault, h: Holding, v: Value): bigint | null {
+  const unit = unitOf(vault, h);
+  if (unit === vault.currency) return toUnits(v.value);
+  const rate = recordedRate(vault, unit, v.date);
+  return rate ? convert(v.value, rate.rate) : null;
 }
 
 interface HoldingData {
   name: string;
+  unit?: string;
   archived?: string;
+}
+interface RateData {
+  unit: string;
+  date: string;
+  rate: string;
 }
 interface ValueData {
   holding_id: string;
@@ -82,7 +123,7 @@ export async function createVault(
     wrapped_key: wrapped,
     records: [settings],
   });
-  return { accountId, key, currency, holdings: [] };
+  return { accountId, key, currency, holdings: [], rates: [] };
 }
 
 /** Creates an administrator account. It has no vault, so nothing is derived beyond the sign-in. */
@@ -120,6 +161,7 @@ export async function openVault(
   const stored = await api.records();
   let currency = "";
   const found = new Map<string, { data: HoldingData; version: number }>();
+  const rates: Rate[] = [];
   const values: (ValueData & { id: string; version: number })[] = [];
   for (const rec of stored) {
     const meta = {
@@ -135,6 +177,12 @@ export async function openVault(
         data: await openRecord<HoldingData>(key, meta, rec.data),
         version: rec.version,
       });
+    else if (rec.type === "rate")
+      rates.push({
+        ...(await openRecord<RateData>(key, meta, rec.data)),
+        id: rec.id,
+        version: rec.version,
+      });
     else if (rec.type === "value")
       values.push({
         ...(await openRecord<ValueData>(key, meta, rec.data)),
@@ -146,6 +194,7 @@ export async function openVault(
     id,
     name: h.data.name,
     archived: h.data.archived,
+    unit: h.data.unit,
     version: h.version,
     values: [],
   }));
@@ -159,7 +208,7 @@ export async function openVault(
     });
   }
   for (const h of holdings) h.values.sort(byDateDesc);
-  return { accountId, key, currency, holdings };
+  return { accountId, key, currency, holdings, rates };
 }
 
 function byDateDesc(a: Value, b: Value): number {
@@ -189,10 +238,33 @@ async function putValue(
 
 async function putHolding(vault: Vault, h: Holding): Promise<void> {
   const data: HoldingData = { name: h.name };
+  if (h.unit) data.unit = h.unit;
   if (h.archived) data.archived = h.archived;
   await api.put(
     await sealRecord(vault.key, meta(vault, "holding", h.id, h.version), data),
   );
+}
+
+/** Saves the rates of a date, new or changed. A rate that is already recorded is not written again. */
+export async function saveRates(
+  vault: Vault,
+  entries: { unit: string; date: string; rate: string }[],
+): Promise<void> {
+  for (const e of entries) {
+    const old = recordedRate(vault, e.unit, e.date);
+    if (old?.rate === e.rate) continue;
+    const next: Rate = old
+      ? { ...old, rate: e.rate, version: old.version + 1 }
+      : { id: newId(), ...e, version: 1 };
+    await api.put(
+      await sealRecord(vault.key, meta(vault, "rate", next.id, next.version), {
+        unit: next.unit,
+        date: next.date,
+        rate: next.rate,
+      } satisfies RateData),
+    );
+    vault.rates = [...vault.rates.filter((r) => r.id !== next.id), next];
+  }
 }
 
 /** Saves a holding with its first value. Nothing is kept in the vault when saving fails. */
@@ -201,10 +273,15 @@ export async function addHolding(
   name: string,
   value: string,
   date: string,
+  unit?: string,
+  rate?: string,
 ): Promise<Holding> {
+  if (unit && unit !== vault.currency && rate)
+    await saveRates(vault, [{ unit, date, rate }]);
   const holding: Holding = {
     id: newId(),
     name,
+    unit: unit && unit !== vault.currency ? unit : undefined,
     version: 1,
     values: [{ id: newId(), date, value, version: 1 }],
   };

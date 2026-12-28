@@ -18,7 +18,7 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
 from flask import Flask, Response, g, jsonify, request, send_from_directory
 
-from . import db, invites, limits
+from . import db, invites, limits, rates
 
 SESSION_LIFETIME = 12 * 3600
 COOKIE = "solvent_session"
@@ -29,7 +29,8 @@ ATTEMPT_WINDOW = 15 * 60
 VERIFY_SLOTS = 4
 VERIFY_WAIT = 10
 SWEEP_EVERY = 10
-RECORD_TYPES = {"settings", "holding", "value"}
+RECORD_TYPES = {"settings", "holding", "value", "rate"}
+DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 ID_PATTERN = re.compile(r"^[A-Za-z0-9-]{8,64}$")
 CSP = (
     "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; "
@@ -484,6 +485,24 @@ def create_app() -> Flask:
         if not invites.revoke(conn, invite_id):
             return error("not_found", 404)
         return jsonify({})
+
+    @app.get("/api/rates")
+    def market_rates() -> tuple[Response, int] | Response:
+        account, refused = vault_owner()
+        if refused or account is None:
+            return refused or error("unauthorized", 401)
+        date = request.args.get("date", "")
+        if set(request.args) != {"date"} or not DATE_PATTERN.match(date):
+            return error("invalid", 400)
+        # The lookup is slow and needs no database, so give the turn back meanwhile.
+        turn.release()
+        try:
+            found = rates.lookup(date)
+        finally:
+            turn.acquire()
+        if not found:
+            return error("unavailable", 502)
+        return jsonify({"rates": found})
 
     @app.get("/api/records")
     def list_records() -> tuple[Response, int] | Response:
