@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { format, parseValue } from "./money";
+import { format, formatUnits as fu, parseValue } from "./money";
 
 describe("money", () => {
   test("parses and cleans numbers", () => {
@@ -16,5 +16,12 @@ describe("money", () => {
     expect(format("-0.4")).toBe("0");
     expect(format("-500000")).toBe("-500000");
     expect(format("98765.43")).toBe("98765");
+  });
+});
+describe("thousands mark", () => {
+  test("groups whole units", () => {
+    expect(fu(123456700000000n, "'")).toBe("1'234'567");
+    expect(fu(-150000000000n, ",")).toBe("-1,500");
+    expect(fu(500000000n, ",")).toBe("5");
   });
 });

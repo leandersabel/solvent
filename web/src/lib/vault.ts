@@ -68,6 +68,17 @@ export function lastValue(h: Holding): Value | undefined {
   return h.values[0];
 }
 
+export type DateOrder = "ymd" | "dmy" | "mdy";
+export type Thousands = "" | "'" | "," | "." | " ";
+
+/** How dates and numbers are written. Display only. */
+export interface Formats {
+  dateOrder: DateOrder;
+  thousands: Thousands;
+}
+
+export const DEFAULT_FORMATS: Formats = { dateOrder: "ymd", thousands: "" };
+
 /** An open vault. It lives in memory only and is dropped when the vault locks. */
 export interface Vault {
   accountId: string;
@@ -76,6 +87,8 @@ export interface Vault {
   holdings: Holding[];
   rates: Rate[];
   dimensions: Dimension[];
+  formats: Formats;
+  settingsVersion: number;
 }
 
 /** The unit of a holding. */
@@ -122,6 +135,8 @@ interface ValueData {
 }
 interface SettingsData {
   currency: string;
+  dateOrder?: DateOrder;
+  thousands?: Thousands;
 }
 
 const SETTINGS_ID = "settings000";
@@ -150,7 +165,16 @@ export async function createVault(
     wrapped_key: wrapped,
     records: [settings],
   });
-  return { accountId, key, currency, holdings: [], rates: [], dimensions: [] };
+  return {
+    accountId,
+    key,
+    currency,
+    holdings: [],
+    rates: [],
+    dimensions: [],
+    formats: DEFAULT_FORMATS,
+    settingsVersion: 1,
+  };
 }
 
 /** Creates an administrator account. It has no vault, so nothing is derived beyond the sign-in. */
@@ -187,6 +211,8 @@ export async function openVault(
   const key = await unwrapDataKey(keys.master, accountId, wrapped_key);
   const stored = await api.records();
   let currency = "";
+  let formats = DEFAULT_FORMATS;
+  let settingsVersion = 1;
   const found = new Map<string, { data: HoldingData; version: number }>();
   const rates: Rate[] = [];
   const dimensions: Dimension[] = [];
@@ -198,9 +224,15 @@ export async function openVault(
       id: rec.id,
       version: rec.version,
     };
-    if (rec.type === "settings")
-      currency = (await openRecord<SettingsData>(key, meta, rec.data)).currency;
-    else if (rec.type === "holding")
+    if (rec.type === "settings") {
+      const data = await openRecord<SettingsData>(key, meta, rec.data);
+      currency = data.currency;
+      formats = {
+        dateOrder: data.dateOrder ?? DEFAULT_FORMATS.dateOrder,
+        thousands: data.thousands ?? DEFAULT_FORMATS.thousands,
+      };
+      settingsVersion = rec.version;
+    } else if (rec.type === "holding")
       found.set(rec.id, {
         data: await openRecord<HoldingData>(key, meta, rec.data),
         version: rec.version,
@@ -243,7 +275,16 @@ export async function openVault(
     });
   }
   for (const h of holdings) h.values.sort(byDateDesc);
-  return { accountId, key, currency, holdings, rates, dimensions };
+  return {
+    accountId,
+    key,
+    currency,
+    holdings,
+    rates,
+    dimensions,
+    formats,
+    settingsVersion,
+  };
 }
 
 function byDateDesc(a: Value, b: Value): number {
@@ -518,6 +559,22 @@ export async function changePassword(
     new_salt: toB64(salt),
     wrapped_key: wrapped,
   });
+}
+
+/** Saves how dates and numbers are written. */
+export async function saveFormats(
+  vault: Vault,
+  formats: Formats,
+): Promise<void> {
+  const version = vault.settingsVersion + 1;
+  await api.put(
+    await sealRecord(vault.key, meta(vault, "settings", SETTINGS_ID, version), {
+      currency: vault.currency,
+      ...formats,
+    } satisfies SettingsData),
+  );
+  vault.formats = formats;
+  vault.settingsVersion = version;
 }
 
 /** Deletes the account with everything in it. */

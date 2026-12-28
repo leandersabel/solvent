@@ -37,16 +37,17 @@ export function sum(values: string[]): bigint {
   return values.reduce((acc, v) => acc + toUnits(v), 0n);
 }
 
-/** Whole units, half away from zero. */
-export function formatUnits(units: bigint): string {
+/** Whole units, half away from zero, with the thousands mark for display. */
+export function formatUnits(units: bigint, mark: string = ""): string {
   const neg = units < 0n;
   const abs = neg ? -units : units;
   const whole = (abs + SCALE / 2n) / SCALE;
-  return `${neg && whole !== 0n ? "-" : ""}${whole}`;
+  const digits = String(whole).replace(/\B(?=(\d{3})+$)/g, mark);
+  return `${neg && whole !== 0n ? "-" : ""}${digits}`;
 }
 
-export function format(value: string): string {
-  return formatUnits(toUnits(value));
+export function format(value: string, mark: string = ""): string {
+  return formatUnits(toUnits(value), mark);
 }
 
 /** Digits after the point that a rate keeps. */

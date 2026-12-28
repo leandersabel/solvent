@@ -3,6 +3,7 @@
   import { SvelteSet } from "svelte/reactivity";
   import { ApiError, api, type OpenInvite, type AccountRow } from "./lib/api";
   import { format, formatUnits, parseRate, parseValue } from "./lib/money";
+  import { age, formatDate } from "./lib/display";
   import { marketRate, type Market } from "./lib/rates";
   import { CURRENCIES, METALS, NAMED, hasMarket, unitCode, unitLabel } from "./lib/units";
   import { passwordProblem } from "./lib/password";
@@ -41,7 +42,9 @@
     type Holding,
     type Value,
     type Vault,
-  } from "./lib/vault";
+    saveFormats,
+    type Formats,
+} from "./lib/vault";
 
   const IDLE_MS = 5 * 60 * 1000;
   const USE_EVENTS = ["keydown", "pointerdown", "touchstart", "scroll", "input"];
@@ -473,6 +476,14 @@
     }
   }
 
+  async function chooseFormats(select: HTMLSelectElement, field: keyof Formats) {
+    const current = vault;
+    if (!current) return;
+    const chosen = select.value;
+    await mutate(() => saveFormats(current, { ...current.formats, [field]: chosen }));
+    select.value = current.formats[field];
+  }
+
   function openHistory(h: Holding) {
     resetScreens();
     openId = h.id;
@@ -793,6 +804,10 @@
       </form>
     </section>
   {:else if vault}
+    {#snippet when(date: string)}
+      <span class="date">{formatDate(date, vault?.formats.dateOrder ?? "ymd")}</span>
+      <span class="date" data-testid="age">{age(date, today())}</span>
+    {/snippet}
     {#snippet rateNote(rec: string | undefined, mkt: { rate: string; day: string } | null, current: string, use: () => void)}
       {#if mkt && rec !== undefined && mkt.rate !== rec}
         <span class="date">market rate {mkt.rate}</span>
@@ -810,21 +825,21 @@
       <p class="label">Net worth</p>
       <p class="net" data-testid="net-worth">
         <span class="cur">{vault.currency}</span>
-        <span>{formatUnits(totals.net)}</span>
+        <span>{formatUnits(totals.net, vault.formats.thousands)}</span>
       </p>
       <dl class="split">
         <div>
           <dt>Assets</dt>
           <dd data-testid="assets">
             <span class="cur">{vault.currency}</span>
-            <span class="fig">{formatUnits(totals.assets)}</span>
+            <span class="fig">{formatUnits(totals.assets, vault.formats.thousands)}</span>
           </dd>
         </div>
         <div>
           <dt>Debts</dt>
           <dd data-testid="debts">
             <span class="cur">{vault.currency}</span>
-            <span class="fig">{formatUnits(totals.debts)}</span>
+            <span class="fig">{formatUnits(totals.debts, vault.formats.thousands)}</span>
           </dd>
         </div>
       </dl>
@@ -837,6 +852,22 @@
           <label>New password <input type="password" autocomplete="new-password" bind:value={newPw} /></label>
           <button class="main" disabled={busy}>Change password</button>
         </form>
+        <label><span>Date order</span>
+          <select aria-label="Date order" value={vault.formats.dateOrder} onchange={(e) => chooseFormats(e.currentTarget, "dateOrder")} disabled={busy}>
+            <option value="dmy">Day-month-year</option>
+            <option value="mdy">Month-day-year</option>
+            <option value="ymd">Year-month-day</option>
+          </select>
+        </label>
+        <label><span>Thousands mark</span>
+          <select aria-label="Thousands mark" value={vault.formats.thousands} onchange={(e) => chooseFormats(e.currentTarget, "thousands")} disabled={busy}>
+            <option value="">None</option>
+            <option value="'">Apostrophe</option>
+            <option value=",">Comma</option>
+            <option value=".">Point</option>
+            <option value=" ">Space</option>
+          </select>
+        </label>
         {#if changed}
           <p role="status">Password changed.</p>
         {/if}
@@ -935,7 +966,7 @@
         <ul>
           {#each selected.values as v (v.id)}
             <li data-testid="value" class="value">
-              <span class="date">{v.date}</span>
+              {@render when(v.date)}
               {#if correcting === v.id}
                 <label>Value <input inputmode="decimal" autocomplete="off" bind:value={correction} /></label>
                 {#if unitOf(vault, selected) !== vault.currency}
@@ -947,7 +978,7 @@
                 {/if}
                 <button class="quiet dark" onclick={() => saveCorrection(selected, v)} disabled={busy}>Save correction</button>
               {:else}
-                <span class="fig">{v.value}</span>
+                <span class="fig">{format(v.value, vault.formats.thousands)}</span>
                 {#if unitOf(vault, selected) !== vault.currency}
                   <span class="date">{unitLabel(unitOf(vault, selected))}, rate {recordedRate(vault, unitOf(vault, selected), v.date)?.rate ?? ""}</span>
                 {/if}
@@ -988,8 +1019,8 @@
             <li data-testid="holding">
               <button class="link name" onclick={() => openHistory(h)}>{h.name}</button>
               {#if lastValue(h)}
-                <span class="date">{lastValue(h)?.date}</span>
-                <span class="fig">{format(lastValue(h)?.value ?? "0")}{#if unitOf(vault, h) !== vault.currency}<span class="unit">&nbsp;{unitLabel(unitOf(vault, h))}</span>{/if}</span>
+                {@render when(lastValue(h)?.date ?? "")}
+                <span class="fig">{format(lastValue(h)?.value ?? "0", vault.formats.thousands)}{#if unitOf(vault, h) !== vault.currency}<span class="unit">&nbsp;{unitLabel(unitOf(vault, h))}</span>{/if}</span>
               {/if}
               {#each vault.dimensions as d (d.id)}
                 {#if categoryOf(h, d)}<span class="date filing">{d.name}: {categoryOf(h, d)?.name}</span>{/if}
@@ -1003,7 +1034,7 @@
             {#each active as h (h.id)}
               <div class="row" data-testid="update-row">
                 <span class="name">{h.name}</span>
-                {#if lastValue(h)}<span class="date">{lastValue(h)?.date}</span><span class="fig">{format(lastValue(h)?.value ?? "0")}{#if unitOf(vault, h) !== vault.currency}<span class="unit">&nbsp;{unitLabel(unitOf(vault, h))}</span>{/if}</span>{/if}
+                {#if lastValue(h)}{@render when(lastValue(h)?.date ?? "")}<span class="fig">{format(lastValue(h)?.value ?? "0", vault.formats.thousands)}{#if unitOf(vault, h) !== vault.currency}<span class="unit">&nbsp;{unitLabel(unitOf(vault, h))}</span>{/if}</span>{/if}
                 <input
                   aria-label={h.name}
                   inputmode="decimal"
