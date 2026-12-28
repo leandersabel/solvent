@@ -1,0 +1,399 @@
+import { expect, test } from "./fixtures";
+import {
+  addHolding,
+  addHoldingIn,
+  createVault,
+  freshPage,
+  holdingRow,
+  isoDate,
+  lock,
+  mockRates,
+  norm,
+  openHistory,
+  openUpdate,
+  pastSaturday,
+  showsDate,
+  signIn,
+} from "./helpers";
+
+const GOLD_G = "Gold (g)";
+const GOLD_OZ = "Gold (troy oz)";
+const SILVER = "Silver (troy oz)";
+
+/** Market in which 1 USD is 0.9 CHF and gold costs 1800 CHF per troy ounce. */
+const MARKET = { CHF: "0.9", USD: "1", XAU: "0.0005" };
+
+test.describe("holdings", () => {
+  test("holdings / Units of a holding / Holding in a currency", async ({
+    page,
+  }) => {
+    await mockRates(page);
+    await createVault(page, { currency: "CHF" });
+    await addHoldingIn(page, "Dollars", "100", "USD", "0.9");
+    const row = holdingRow(page, "Dollars");
+    await expect(row).toHaveCount(1);
+    const text = await row.innerText();
+    expect(norm(text)).toContain("100");
+    expect(text).toContain("USD");
+  });
+
+  test("holdings / Units of a holding / Holding in a metal", async ({
+    page,
+  }) => {
+    await mockRates(page);
+    await createVault(page);
+    await addHoldingIn(page, "Bars", "50", SILVER, "25");
+    const row = holdingRow(page, "Bars");
+    await expect(row).toHaveCount(1);
+    const text = await row.innerText();
+    expect(norm(text)).toContain("50");
+    expect(text).toContain(SILVER);
+  });
+
+  test("holdings / Units of a holding / Holding in a named unit", async ({
+    page,
+  }) => {
+    await mockRates(page);
+    await createVault(page);
+    await addHoldingIn(page, "Wine", "12", { named: "bottles" }, "30");
+    const row = holdingRow(page, "Wine");
+    await expect(row).toHaveCount(1);
+    const text = await row.innerText();
+    expect(norm(text)).toContain("12");
+    expect(text).toContain("bottles");
+  });
+
+  test("holdings / Units of a holding / Unit kept", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    await mockRates(page);
+    const { username, password } = await createVault(page);
+    await addHoldingIn(page, "Dollars", "100", "USD", "0.9");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await lock(page);
+
+    const other = await freshPage(browser, baseURL);
+    await other.goto("/");
+    await signIn(other, username, password);
+    const row = holdingRow(other, "Dollars");
+    await expect(row).toHaveCount(1);
+    expect(await row.innerText()).toContain("USD");
+    await other.context().close();
+  });
+
+  test("holdings / Gold in grams or troy ounces / Gold in grams", async ({
+    page,
+  }) => {
+    await mockRates(page);
+    await createVault(page);
+    await addHoldingIn(page, "Coins", "100", GOLD_G, "70");
+    const row = holdingRow(page, "Coins");
+    await expect(row).toHaveCount(1);
+    const text = await row.innerText();
+    expect(norm(text)).toContain("100");
+    expect(text).toContain(GOLD_G);
+    await expect(page.getByTestId("net-worth")).toContainText(/7\D?000/);
+  });
+
+  test("holdings / Gold in grams or troy ounces / Gold in troy ounces", async ({
+    page,
+  }) => {
+    await mockRates(page);
+    await createVault(page);
+    await addHoldingIn(page, "Bar", "2", GOLD_OZ, "2000");
+    const row = holdingRow(page, "Bar");
+    await expect(row).toHaveCount(1);
+    const text = await row.innerText();
+    expect(norm(text)).toContain("2");
+    expect(text).toContain(GOLD_OZ);
+    await expect(page.getByTestId("net-worth")).toContainText(/4\D?000/);
+  });
+
+  test("holdings / Proposed rates / Rates proposed", async ({ page }) => {
+    const mock = await mockRates(page);
+    await createVault(page);
+    const past = isoDate(-10);
+    await addHoldingIn(page, "Dollars", "100", "USD", "0.9", past);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await addHoldingIn(page, "Coins", "100", GOLD_G, "55", past);
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    mock.table = MARKET;
+    const form = await openUpdate(page);
+    await expect(form.getByLabel("Rate USD", { exact: true })).toHaveValue(
+      "0.9",
+    );
+    // 1800 per troy ounce is about 57.87 per gram.
+    await expect(form.getByLabel("Rate XAU-g", { exact: true })).toHaveValue(
+      /^57\.8/,
+    );
+    await expect(form.getByTestId("rate-row")).toHaveCount(2);
+    for (const row of await form.getByTestId("rate-row").all()) {
+      expect(showsDate(await row.innerText(), isoDate())).toBe(true);
+    }
+  });
+
+  test("holdings / Proposed rates / Rate changed", async ({ page }) => {
+    const mock = await mockRates(page);
+    await createVault(page);
+    await addHoldingIn(page, "Dollars", "1", "USD", "0.9", isoDate(-10));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    mock.table = MARKET;
+    const form = await openUpdate(page);
+    const rate = form.getByLabel("Rate USD", { exact: true });
+    await expect(rate).toHaveValue("0.9");
+    await rate.fill("0.85");
+    await form.getByLabel("Dollars", { exact: true }).fill("100");
+    await form.getByRole("button", { name: "Save values" }).click();
+    await expect(page.getByTestId("net-worth")).toContainText(/\b85\b/);
+    const history = await openHistory(page, "Dollars");
+    const row = history.getByTestId("value").filter({ hasText: /\b100\b/ });
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText("0.85");
+  });
+
+  test("holdings / Proposed rates / Date changed", async ({ page }) => {
+    const past = isoDate(0, -3);
+    await mockRates(page, (date) =>
+      date === past ? { CHF: "0.9", USD: "1.2" } : { CHF: "0.9", USD: "1" },
+    );
+    await createVault(page);
+    await addHoldingIn(page, "Dollars", "100", "USD", "0.9", isoDate(-10));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    const form = await openUpdate(page);
+    const rate = form.getByLabel("Rate USD", { exact: true });
+    await expect(rate).toHaveValue("0.9");
+    await form.getByLabel("Date").fill(past);
+    await expect(rate).toHaveValue("0.75");
+  });
+
+  test("holdings / Proposed rates / No rate for the main currency or a named unit", async ({
+    page,
+  }) => {
+    await mockRates(page, { ...MARKET, EUR: "0.95" });
+    await createVault(page, { currency: "CHF" });
+    const past = isoDate(-10);
+    await addHolding(page, "Savings", "1000", past);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await addHoldingIn(page, "Wine", "12", { named: "bottles" }, "30", past);
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    const form = await openUpdate(page);
+    await expect(form.getByLabel("Rate CHF", { exact: true })).toHaveCount(0);
+    await expect(form.getByText(/Rate of/)).toHaveCount(0);
+  });
+
+  test("holdings / Proposed rates / Lookup fails", async ({ page }) => {
+    const mock = await mockRates(page);
+    await createVault(page);
+    await addHoldingIn(page, "Dollars", "1", "USD", "0.9", isoDate(-10));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    mock.fail = true;
+    const form = await openUpdate(page);
+    await form.getByLabel("Dollars", { exact: true }).fill("100");
+    await form.getByLabel("Rate USD", { exact: true }).fill("0.9");
+    await form.getByRole("button", { name: "Save values" }).click();
+    await expect(page.getByRole("alert")).toContainText(
+      /could not be looked up/i,
+    );
+    await expect(holdingRow(page, "Dollars")).toContainText(/\b100\b/);
+    await expect(page.getByTestId("net-worth")).toContainText(/\b90\b/);
+    const history = await openHistory(page, "Dollars");
+    await expect(
+      history.getByTestId("value").filter({ hasText: /\b100\b/ }),
+    ).toContainText("0.9");
+  });
+
+  test("holdings / Day of a rate / Rate of an earlier day", async ({
+    page,
+  }) => {
+    const { saturday, friday } = pastSaturday();
+    await mockRates(page, {
+      CHF: { per_eur: "0.9", day: friday },
+      USD: { per_eur: "1", day: friday },
+    });
+    await createVault(page);
+    await addHoldingIn(page, "Dollars", "100", "USD", "0.9", isoDate(-60));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    const form = await openUpdate(page);
+    await form.getByLabel("Date").fill(saturday);
+    const row = form.getByTestId("rate-row");
+    await expect(row.getByLabel("Rate USD", { exact: true })).toHaveValue(
+      "0.9",
+    );
+    expect(showsDate(await row.innerText(), friday)).toBe(true);
+    expect(showsDate(await row.innerText(), saturday)).toBe(false);
+  });
+
+  test("holdings / A rate for every date / Rate missing", async ({ page }) => {
+    await mockRates(page);
+    await createVault(page);
+    await addHoldingIn(page, "Dollars", "100", "USD");
+    await expect(page.getByRole("alert")).toContainText(/rate/i);
+    await expect(page.getByTestId("holding")).toHaveCount(0);
+  });
+
+  test("holdings / A rate for every date / Rate not a number", async ({
+    page,
+  }) => {
+    await mockRates(page);
+    await createVault(page);
+    await addHoldingIn(page, "Dollars", "100", "USD", "abc");
+    await expect(page.getByRole("alert")).toContainText(/rate/i);
+    await expect(page.getByTestId("holding")).toHaveCount(0);
+  });
+
+  test("holdings / A rate for every date / Rate kept for the date", async ({
+    page,
+  }) => {
+    await mockRates(page);
+    await createVault(page);
+    const date = isoDate(-5);
+    await addHoldingIn(page, "Dollars", "100", "USD", "0.9", date);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    const form = await openUpdate(page);
+    await form.getByLabel("Date").fill(date);
+    await form.getByLabel("Dollars", { exact: true }).fill("200");
+    await expect(form.getByLabel("Rate USD", { exact: true })).toHaveValue(
+      "0.9",
+    );
+  });
+
+  test("holdings / Changing a recorded date / Rate missing on that date", async ({
+    page,
+  }) => {
+    const mock = await mockRates(page);
+    await createVault(page, { currency: "CHF" });
+    const date = isoDate(-5);
+    await addHolding(page, "Savings", "1000", date);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    mock.table = MARKET;
+    await page.getByLabel("Name", { exact: true }).fill("Dollars");
+    await page.getByLabel("Value", { exact: true }).fill("100");
+    await page.getByLabel("Date").fill(date);
+    await page.getByLabel("Unit", { exact: true }).selectOption("USD");
+    await expect(page.getByLabel("Rate", { exact: true })).toHaveValue("0.9");
+  });
+
+  test("holdings / Changing a recorded date / Typed rate differs from the market", async ({
+    page,
+  }) => {
+    const mock = await mockRates(page);
+    await createVault(page);
+    await addHoldingIn(page, "Dollars", "100", "USD", "0.9", isoDate(-5));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    mock.table = { CHF: "0.88", USD: "1" };
+    const history = await openHistory(page, "Dollars");
+    await history
+      .getByTestId("value")
+      .getByRole("button", { name: "Correct" })
+      .click();
+    await expect(history.getByLabel("Rate", { exact: true })).toHaveValue(
+      "0.9",
+    );
+    await expect(history).toContainText("market rate 0.88");
+    await expect(
+      history.getByRole("button", { name: "Use market rate" }),
+    ).toBeVisible();
+    await history.getByLabel("Value", { exact: true }).fill("150");
+    await history.getByRole("button", { name: "Save correction" }).click();
+    const row = history.getByTestId("value").filter({ hasText: /\b150\b/ });
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText("0.9");
+    await expect(row).not.toContainText("0.88");
+  });
+
+  test("holdings / Changing a recorded date / Market rate used", async ({
+    page,
+  }) => {
+    const mock = await mockRates(page);
+    await createVault(page);
+    await addHoldingIn(page, "Dollars", "100", "USD", "0.9", isoDate(-5));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    mock.table = { CHF: "0.88", USD: "1" };
+    const history = await openHistory(page, "Dollars");
+    await history
+      .getByTestId("value")
+      .getByRole("button", { name: "Correct" })
+      .click();
+    await history.getByRole("button", { name: "Use market rate" }).click();
+    await expect(history.getByLabel("Rate", { exact: true })).toHaveValue(
+      "0.88",
+    );
+    await history.getByRole("button", { name: "Save correction" }).click();
+    const row = history.getByTestId("value").filter({ hasText: /\b100\b/ });
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText("0.88");
+  });
+
+  test("holdings / Nothing changes by itself / Market moves", async ({
+    page,
+  }) => {
+    const mock = await mockRates(page);
+    const { username, password } = await createVault(page);
+    await addHoldingIn(page, "Dollars", "100", "USD", "0.9", isoDate(-5));
+    await expect(page.getByTestId("net-worth")).toContainText(/\b90\b/);
+    mock.table = { CHF: "0.8", USD: "1" };
+    await lock(page);
+    await signIn(page, username, password);
+    await expect(holdingRow(page, "Dollars")).toHaveCount(1);
+    await expect(page.getByTestId("net-worth")).toContainText(/\b90\b/);
+    const history = await openHistory(page, "Dollars");
+    const row = history.getByTestId("value");
+    await expect(row).toContainText("0.9");
+    await expect(row).not.toContainText("0.8");
+  });
+
+  test("holdings / Nothing changes by itself / Looking is not recording", async ({
+    page,
+  }) => {
+    const mock = await mockRates(page, MARKET);
+    const { username, password } = await createVault(page);
+    await addHoldingIn(page, "Dollars", "100", "USD", "0.9", isoDate(-5));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await lock(page);
+    mock.requests.length = 0;
+    await signIn(page, username, password);
+    await expect(holdingRow(page, "Dollars")).toHaveCount(1);
+    await openHistory(page, "Dollars");
+    await page.waitForTimeout(500);
+    expect(mock.requests).toHaveLength(0);
+  });
+
+  test("holdings / Private lookups / Lookup carries only a date", async ({
+    page,
+  }) => {
+    const mock = await mockRates(page, MARKET);
+    await createVault(page);
+    const past = isoDate(-10);
+    await addHoldingIn(page, "Dollars", "100", "USD", "0.9", past);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await addHoldingIn(page, "Coins", "100", GOLD_G, "55", past);
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    await addHoldingIn(page, "Wine", "12", { named: "bottles" }, "30", past);
+    await expect(page.getByTestId("holding")).toHaveCount(3);
+    mock.requests.length = 0;
+    const form = await openUpdate(page);
+    await form.getByLabel("Dollars", { exact: true }).fill("120");
+    await form.getByRole("button", { name: "Save values" }).click();
+    await expect(holdingRow(page, "Dollars")).toContainText(/\b120\b/);
+    expect(mock.requests.length).toBeGreaterThan(0);
+    for (const r of mock.requests) {
+      const url = new URL(r.url);
+      expect(url.pathname).toBe("/api/rates");
+      expect([...url.searchParams.keys()]).toEqual(["date"]);
+      expect(url.searchParams.get("date")).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(r.method).toBe("GET");
+      expect(r.body ?? "").toBe("");
+    }
+  });
+
+  test("holdings / Decimals of rates / Small rate", async ({ page }) => {
+    await mockRates(page);
+    await createVault(page);
+    await addHoldingIn(page, "Yen", "100000", "JPY", "0.00612");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    const history = await openHistory(page, "Yen");
+    await expect(history.getByTestId("value")).toContainText("0.00612");
+  });
+});
