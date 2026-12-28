@@ -1,0 +1,465 @@
+import { spawn, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Page } from "@playwright/test";
+import { STRONG, expect, test } from "./fixtures";
+import { createVault, freshPage, lock, signIn, uniqueName } from "./helpers";
+
+/*
+ * Every test runs against a server of its own, because whether an
+ * administrator exists is a property of the whole installation.
+ *
+ * Assumed interface: `solvent admin` prints the first administrator's invite
+ * link (`<base>/#/invite/<token>`), or no link and a message containing
+ * "administrator exists" with a non-zero exit. The administrator invite page
+ * has the fields "Username" and "Password" and a button "Create administrator".
+ * The administration screen is testid "admin-screen"; in it the button
+ * "invite-create", the new link in "invite-link", open invites as "invite-row"
+ * (text includes the expiry) each with a button "invite-revoke".
+ */
+
+const JSON_HEADERS = {
+  "Content-Type": "application/json",
+  "X-Solvent-Request": "1",
+};
+const SECRET = "administration-secret";
+const UV = ["run", "--project", "../server", "solvent"];
+
+type Server = { base: string; db: string; dir: string; output: () => string };
+
+let nextPort = 8820;
+
+async function withServer(body: (s: Server) => Promise<void>): Promise<void> {
+  const port = nextPort++;
+  const dir = mkdtempSync(join(tmpdir(), "solvent-admin-"));
+  const base = `http://localhost:${port}`;
+  const db = join(dir, "solvent.db");
+  const child = spawn("uv", [...UV, "serve"], {
+    env: {
+      ...process.env,
+      PYTHONUNBUFFERED: "1",
+      SOLVENT_DB: db,
+      SOLVENT_SECRET: SECRET,
+      SOLVENT_PORT: String(port),
+      SOLVENT_STATIC: join(__dirname, "../../web/dist"),
+      SOLVENT_BASE_URL: base,
+    },
+    detached: true,
+  });
+  let out = "";
+  child.stdout.on("data", (d) => (out += d));
+  child.stderr.on("data", (d) => (out += d));
+  try {
+    let up = false;
+    for (let i = 0; i < 120 && !up; i++) {
+      try {
+        await fetch(`${base}/api/salt?username=x`);
+        up = true;
+      } catch {
+        await new Promise((r) => setTimeout(r, 500));
+      }
+    }
+    expect(up).toBe(true);
+    await body({ base, db, dir, output: () => out });
+  } finally {
+    process.kill(-child.pid!, "SIGTERM");
+  }
+}
+
+function cli(s: Server, command: string) {
+  const r = spawnSync("uv", [...UV, command], {
+    env: {
+      ...process.env,
+      SOLVENT_DB: s.db,
+      SOLVENT_SECRET: SECRET,
+      SOLVENT_BASE_URL: s.base,
+    },
+    encoding: "utf8",
+  });
+  return { status: r.status, text: `${r.stdout}\n${r.stderr}` };
+}
+
+const LINK = /\S*#\/invite\/\S+/;
+
+function adminLink(s: Server): string {
+  const r = cli(s, "admin");
+  expect(r.status).toBe(0);
+  return r.text.match(LINK)![0];
+}
+
+function userLink(s: Server): string {
+  return cli(s, "invite").text.match(LINK)![0];
+}
+
+const tokenOf = (link: string) => link.split("/").pop()!;
+
+async function createAdmin(
+  s: Server,
+  page: Page,
+  username = uniqueName("boss"),
+  password = STRONG,
+): Promise<{ username: string; password: string }> {
+  await page.goto(adminLink(s));
+  await page.getByLabel("Username").fill(username);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Create administrator" }).click();
+  await expect(page.getByTestId("admin-screen")).toBeVisible();
+  return { username, password };
+}
+
+/** Creates an invite on the administration screen and returns its link. */
+async function createInvite(page: Page): Promise<string> {
+  await page.getByTestId("invite-create").click();
+  const shown = page.getByTestId("invite-link");
+  await expect(shown).toBeVisible();
+  const text = (await shown.innerText()) || (await shown.inputValue());
+  return text.match(LINK)![0];
+}
+
+async function fileText(dir: string): Promise<string> {
+  return readdirSync(dir)
+    .map((f) => {
+      try {
+        return readFileSync(join(dir, f)).toString("latin1");
+      } catch {
+        return "";
+      }
+    })
+    .join("\n");
+}
+
+test.describe("administration", () => {
+  test("administration / First administrator / Link on the machine", async ({
+    page,
+  }) => {
+    await withServer(async (s) => {
+      const r = cli(s, "admin");
+      expect(r.status).toBe(0);
+      const link = r.text.match(LINK)?.[0];
+      expect(link).toBeTruthy();
+      await page.goto(link!);
+      await expect(page.getByLabel("Username")).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Create administrator" }),
+      ).toBeVisible();
+    });
+  });
+
+  test("administration / First administrator / Administrator already exists", async ({
+    page,
+  }) => {
+    await withServer(async (s) => {
+      await createAdmin(s, page);
+      const r = cli(s, "admin");
+      expect(r.status).not.toBe(0);
+      expect(r.text).not.toMatch(LINK);
+      expect(r.text).toMatch(/administrator exists/i);
+    });
+  });
+
+  test("administration / First administrator / No way over the network", async () => {
+    await withServer(async (s) => {
+      const attempts: [string, string, unknown][] = [
+        ["POST", "/api/invites", { admin: true }],
+        ["POST", "/api/invites", { role: "admin" }],
+        ["POST", "/api/admin/invite", {}],
+        ["POST", "/api/admin", {}],
+        ["POST", "/api/invite", { admin: true }],
+      ];
+      for (const [method, path, data] of attempts) {
+        const res = await fetch(`${s.base}${path}`, {
+          method,
+          headers: JSON_HEADERS,
+          body: JSON.stringify(data),
+        });
+        expect(res.status).toBeGreaterThanOrEqual(400);
+        expect(res.status).not.toBe(500);
+      }
+      // No invite was made: a first link can still be created on the machine,
+      // and the database holds no invite before that.
+      const r = cli(s, "admin");
+      expect(r.status).toBe(0);
+    });
+  });
+
+  test("administration / Creating an administrator account / Administrator created", async ({
+    page,
+  }) => {
+    await withServer(async (s) => {
+      await page.goto(adminLink(s));
+      await page.getByLabel("Username").fill(uniqueName("boss"));
+      await page.getByLabel("Password", { exact: true }).fill(STRONG);
+      await expect(page.getByLabel("Main currency")).toHaveCount(0);
+      await expect(
+        page.getByLabel(
+          "I understand that a lost password cannot be recovered",
+        ),
+      ).toHaveCount(0);
+      await page.getByRole("button", { name: "Create administrator" }).click();
+      await expect(page.getByTestId("admin-screen")).toBeVisible();
+    });
+  });
+
+  test("administration / Creating an administrator account / Weak password", async ({
+    page,
+  }) => {
+    await withServer(async (s) => {
+      const link = adminLink(s);
+      await page.goto(link);
+      await page.getByLabel("Username").fill(uniqueName("boss"));
+      await page
+        .getByLabel("Password", { exact: true })
+        .fill("passwordpassword");
+      await page.getByRole("button", { name: "Create administrator" }).click();
+      await expect(page.getByRole("alert")).toContainText(/too easy to guess/i);
+      await expect(page.getByTestId("admin-screen")).toHaveCount(0);
+      // No account was created: the same link still creates one.
+      await page.getByLabel("Password", { exact: true }).fill(STRONG);
+      await page.getByRole("button", { name: "Create administrator" }).click();
+      await expect(page.getByTestId("admin-screen")).toBeVisible();
+    });
+  });
+
+  test("administration / Creating an administrator account / Used link", async ({
+    page,
+    browser,
+  }) => {
+    await withServer(async (s) => {
+      const link = adminLink(s);
+      await page.goto(link);
+      await page.getByLabel("Username").fill(uniqueName("boss"));
+      await page.getByLabel("Password", { exact: true }).fill(STRONG);
+      await page.getByRole("button", { name: "Create administrator" }).click();
+      await expect(page.getByTestId("admin-screen")).toBeVisible();
+      const other = await freshPage(browser, s.base);
+      await other.goto(link);
+      await expect(other.getByText(/not valid/i)).toBeVisible();
+      await expect(
+        other.getByRole("button", { name: "Create administrator" }),
+      ).toHaveCount(0);
+      await other.context().close();
+    });
+  });
+
+  test("administration / Administrators hold no vault / Administration screen", async ({
+    page,
+  }) => {
+    await withServer(async (s) => {
+      const { username, password } = await createAdmin(s, page);
+      await lock(page);
+      await signIn(page, username, password);
+      await expect(page.getByTestId("admin-screen")).toBeVisible();
+      await expect(page.getByTestId("holding")).toHaveCount(0);
+      await expect(page.getByTestId("net-worth")).toHaveCount(0);
+      await expect(page.getByText(/vault/i)).toHaveCount(0);
+    });
+  });
+
+  test("administration / Administrators hold no vault / Records refused", async ({
+    page,
+  }) => {
+    await withServer(async (s) => {
+      await createAdmin(s, page);
+      const get = await page.request.get(`${s.base}/api/records`);
+      expect(get.status()).toBe(403);
+      const put = await page.request.put(`${s.base}/api/records/rec-1`, {
+        headers: JSON_HEADERS,
+        data: { version: 1, payload: "x" },
+      });
+      expect(put.status()).toBe(403);
+      const del = await page.request.delete(`${s.base}/api/records/rec-1`, {
+        headers: JSON_HEADERS,
+      });
+      expect(del.status()).toBe(403);
+    });
+  });
+
+  test("administration / Administrators sign in like users / Wrong password", async ({
+    page,
+    browser,
+  }) => {
+    await withServer(async (s) => {
+      await createAdmin(s, page, "boss");
+      await lock(page);
+      const userPage = await freshPage(browser, s.base);
+      await createVault(userPage, { username: "anna", link: userLink(s) });
+      await lock(userPage);
+      await userPage.context().close();
+
+      const message = async (name: string) => {
+        const p = await freshPage(browser, s.base);
+        await p.goto(s.base);
+        await signIn(p, name, "a completely different long password");
+        const alert = p.getByRole("alert");
+        await expect(alert).toBeVisible();
+        const text = (await alert.innerText()).trim();
+        await p.context().close();
+        return text;
+      };
+      const boss = await message("boss");
+      const anna = await message("anna");
+      expect(boss.length).toBeGreaterThan(0);
+      expect(boss).toBe(anna);
+
+      const shape = async (res: Response) => {
+        let keys: string[];
+        try {
+          keys = Object.keys((await res.json()) as object).sort();
+        } catch {
+          keys = ["<not json>"];
+        }
+        return { status: res.status, keys };
+      };
+      const login = async (u: string) =>
+        shape(
+          await fetch(`${s.base}/api/login`, {
+            method: "POST",
+            headers: JSON_HEADERS,
+            body: JSON.stringify({
+              username: u,
+              auth_key: randomBytes(32).toString("base64"),
+            }),
+          }),
+        );
+      const wrongBoss = await login("boss");
+      const wrongAnna = await login("anna");
+      expect(wrongBoss).toEqual(wrongAnna);
+      expect(wrongBoss.status).toBeGreaterThanOrEqual(400);
+    });
+  });
+
+  test("administration / Administrators sign in like users / Locked after leaving", async ({
+    page,
+    browser,
+  }) => {
+    await withServer(async (s) => {
+      const userPage = await freshPage(browser, s.base);
+      await createVault(userPage, { username: "anna", link: userLink(s) });
+      await userPage.context().close();
+      await createAdmin(s, page, "boss");
+      await lock(page);
+      await expect(page.getByTestId("admin-screen")).toHaveCount(0);
+      const html = await page.content();
+      const text = await page.evaluate(() => document.body.innerText);
+      for (const name of ["anna"]) {
+        expect(html).not.toContain(name);
+        expect(text).not.toContain(name);
+      }
+    });
+  });
+
+  test("administration / Inviting a user / Invite created", async ({
+    page,
+    browser,
+  }) => {
+    await withServer(async (s) => {
+      await createAdmin(s, page);
+      const link = await createInvite(page);
+      const other = await freshPage(browser, s.base);
+      await other.goto(link);
+      await expect(other.getByLabel("Main currency")).toBeVisible();
+      await expect(
+        other.getByRole("button", { name: "Create vault" }),
+      ).toBeVisible();
+      await other.context().close();
+    });
+  });
+
+  test("administration / Inviting a user / Not an administrator", async ({
+    page,
+  }) => {
+    await withServer(async (s) => {
+      await createVault(page, { link: userLink(s) });
+      const list = await page.request.get(`${s.base}/api/invites`);
+      expect(list.status()).toBe(403);
+      const create = await page.request.post(`${s.base}/api/invites`, {
+        headers: JSON_HEADERS,
+        data: {},
+      });
+      expect(create.status()).toBe(403);
+    });
+  });
+
+  test("administration / Open invites / List", async ({ page, browser }) => {
+    await withServer(async (s) => {
+      const { username, password } = await createAdmin(s, page);
+      const used = await createInvite(page);
+      await createInvite(page);
+      const other = await freshPage(browser, s.base);
+      await createVault(other, { link: used });
+      await other.context().close();
+      await lock(page);
+      await signIn(page, username, password);
+      await expect(page.getByTestId("admin-screen")).toBeVisible();
+      const rows = page.getByTestId("invite-row");
+      await expect(rows).toHaveCount(1);
+      await expect(rows.first()).toContainText(/\d/);
+    });
+  });
+
+  test("administration / Open invites / Call back", async ({
+    page,
+    browser,
+  }) => {
+    await withServer(async (s) => {
+      await createAdmin(s, page);
+      const link = await createInvite(page);
+      await expect(page.getByTestId("invite-row")).toHaveCount(1);
+      await page
+        .getByTestId("invite-row")
+        .first()
+        .getByTestId("invite-revoke")
+        .click();
+      await expect(page.getByTestId("invite-row")).toHaveCount(0);
+      const other = await freshPage(browser, s.base);
+      await other.goto(link);
+      await expect(other.getByText(/not valid/i)).toBeVisible();
+      await expect(
+        other.getByRole("button", { name: "Create vault" }),
+      ).toHaveCount(0);
+      await other.context().close();
+    });
+  });
+
+  test("administration / Invites cannot be read from the server / Link fragment", async ({
+    page,
+    browser,
+  }) => {
+    await withServer(async (s) => {
+      const sent: string[] = [];
+      const watch = (p: Page) =>
+        p.on("request", (r) => {
+          if (r.url().startsWith(s.base))
+            sent.push(
+              r.url(),
+              JSON.stringify(r.headers()),
+              r.postDataBuffer()?.toString("latin1") ?? "",
+            );
+        });
+      await createAdmin(s, page);
+      const link = await createInvite(page);
+      const token = tokenOf(link);
+      const other = await freshPage(browser, s.base);
+      watch(other);
+      await other.goto(link);
+      await expect(other.getByLabel("Username")).toBeVisible();
+      expect(sent.join("\n")).not.toContain(token);
+      expect(s.output()).not.toContain(token);
+      await other.context().close();
+    });
+  });
+
+  test("administration / Invites cannot be read from the server / Database", async ({
+    page,
+  }) => {
+    await withServer(async (s) => {
+      await createAdmin(s, page);
+      const token = tokenOf(await createInvite(page));
+      const db = await fileText(s.dir);
+      expect(db.length).toBeGreaterThan(0);
+      expect(db).not.toContain(token);
+    });
+  });
+});
