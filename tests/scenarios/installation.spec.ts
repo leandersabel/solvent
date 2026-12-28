@@ -138,10 +138,11 @@ test.describe("installation: container image", () => {
   }
 
   /** Runs a shell script in a fresh container of the image, as its user. */
-  function inImage(script: string) {
+  function inImage(script: string, user?: string) {
     return sh("docker", [
       "run",
       "--rm",
+      ...(user ? ["--user", user] : []),
       "--entrypoint",
       "sh",
       IMAGE,
@@ -199,6 +200,7 @@ test.describe("installation: container image", () => {
     const r = inImage(
       "find / \\( -path /proc -o -path /sys -o -path /dev \\) -prune -o " +
         "-type f \\( -perm -4000 -o -perm -2000 \\) -print",
+      "0",
     );
     expect(r.status, r.err).toBe(0);
     expect(r.out.trim()).toBe("");
