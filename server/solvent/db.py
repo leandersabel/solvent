@@ -7,7 +7,10 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS invites (
   token_hash TEXT PRIMARY KEY,
   expires_at INTEGER NOT NULL,
-  used_at INTEGER
+  used_at INTEGER,
+  kind TEXT NOT NULL DEFAULT 'user',
+  id TEXT,
+  created_at INTEGER
 );
 CREATE TABLE IF NOT EXISTS accounts (
   id TEXT PRIMARY KEY,
@@ -15,7 +18,8 @@ CREATE TABLE IF NOT EXISTS accounts (
   salt TEXT NOT NULL,
   auth_hash TEXT NOT NULL,
   wrapped_key TEXT NOT NULL,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  role TEXT NOT NULL DEFAULT 'user'
 );
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
@@ -53,4 +57,19 @@ def connect(path: str) -> sqlite3.Connection:
     conn.execute("PRAGMA secure_delete = ON")
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA)
+    upgrade(conn)
     return conn
+
+
+def upgrade(conn: sqlite3.Connection) -> None:
+    """Adds the columns that databases made by older versions lack."""
+    for table, column, ddl in (
+        ("accounts", "role", "role TEXT NOT NULL DEFAULT 'user'"),
+        ("invites", "kind", "kind TEXT NOT NULL DEFAULT 'user'"),
+        ("invites", "id", "id TEXT"),
+        ("invites", "created_at", "created_at INTEGER"),
+    ):
+        have = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+        if column not in have:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {ddl}")
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS invites_by_id ON invites (id)")

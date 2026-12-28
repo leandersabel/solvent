@@ -34,23 +34,42 @@ export interface StoredRecord {
   data: string;
 }
 
+export interface OpenInvite {
+  id: string;
+  expires_at: number;
+}
+
 export const api = {
   salt: (username: string) =>
     call<{ salt: string }>(
       "GET",
       `/api/salt?username=${encodeURIComponent(username)}`,
     ),
-  inviteValid: (token: string) =>
-    call<{ valid: boolean }>("POST", "/api/invite/check", { token }).then(
-      (r) => r.valid,
+  /** The kind of a valid invite, or null when it is not valid. */
+  inviteKind: (token: string) =>
+    call<{ valid: boolean; kind: "user" | "admin" | null }>(
+      "POST",
+      "/api/invite/check",
+      { token },
+    ).then((r) => (r.valid ? r.kind : null)),
+  invites: () =>
+    call<{ invites: OpenInvite[] }>("GET", "/api/invites").then(
+      (r) => r.invites,
     ),
+  createInvite: () =>
+    call<{ id: string; token: string }>("POST", "/api/invites", {}),
+  revokeInvite: (id: string) => call<object>("DELETE", `/api/invites/${id}`),
   register: (body: unknown) =>
     call<{ account_id: string }>("POST", "/api/register", body),
   login: (username: string, auth_key: string) =>
-    call<{ account_id: string; wrapped_key: string }>("POST", "/api/login", {
-      username,
-      auth_key,
-    }),
+    call<{ account_id: string; wrapped_key: string; role: "user" | "admin" }>(
+      "POST",
+      "/api/login",
+      {
+        username,
+        auth_key,
+      },
+    ),
   logout: () => call<object>("POST", "/api/logout", {}),
   records: () =>
     call<{ records: StoredRecord[] }>("GET", "/api/records").then(

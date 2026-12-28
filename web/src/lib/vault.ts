@@ -84,16 +84,37 @@ export async function createVault(
   return { accountId, key, currency, holdings: [] };
 }
 
+/** Creates an administrator account. It has no vault, so nothing is derived beyond the sign-in. */
+export async function createAdmin(
+  token: string,
+  username: string,
+  password: string,
+): Promise<void> {
+  const accountId = newId();
+  const salt = randomBytes(16);
+  const keys = await deriveKeys(await loadArgon2id(), password, salt);
+  await api.register({
+    username,
+    token,
+    account_id: accountId,
+    salt: toB64(salt),
+    auth_key: keys.auth,
+  });
+}
+
+/** Opens a user's vault. For an administrator it returns "admin" and keeps no key. */
 export async function openVault(
   username: string,
   password: string,
-): Promise<Vault> {
+): Promise<Vault | "admin"> {
   const { salt } = await api.salt(username);
   const keys = await deriveKeys(await loadArgon2id(), password, fromB64(salt));
-  const { account_id: accountId, wrapped_key } = await api.login(
-    username,
-    keys.auth,
-  );
+  const {
+    account_id: accountId,
+    wrapped_key,
+    role,
+  } = await api.login(username, keys.auth);
+  if (role === "admin") return "admin";
   const key = await unwrapDataKey(keys.master, accountId, wrapped_key);
   const stored = await api.records();
   let currency = "";

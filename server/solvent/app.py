@@ -153,6 +153,19 @@ def create_app() -> Flask:
         ).fetchone()
         return str(row["account_id"]) if row else None
 
+    def current_role(account_id: str) -> str:
+        row = conn.execute("SELECT role FROM accounts WHERE id = ?", (account_id,)).fetchone()
+        return str(row["role"]) if row else "user"
+
+    def vault_owner() -> tuple[str | None, tuple[Response, int] | None]:
+        """The signed-in account, or the refusal for none or for an administrator."""
+        account = current_account()
+        if account is None:
+            return None, error("unauthorized", 401)
+        if current_role(account) == "admin":
+            return None, error("no_vault", 403)
+        return account, None
+
     def start_session(resp: Response, account_id: str) -> None:
         token = secrets.token_urlsafe(32)
         conn.execute(
@@ -200,7 +213,8 @@ def create_app() -> Flask:
     def invite_check() -> Response:
         data = body() or {}
         token = data.get("token")
-        return jsonify({"valid": isinstance(token, str) and invites.is_valid(conn, token)})
+        kind = invites.kind_of(conn, token) if isinstance(token, str) else None
+        return jsonify({"valid": kind is not None, "kind": kind})
 
     @app.post("/api/register")
     def register() -> tuple[Response, int] | Response:
@@ -214,6 +228,13 @@ def create_app() -> Flask:
         auth_key = _b64_exact(data.get("auth_key"), 32)
         wrapped = data.get("wrapped_key")
         records = data.get("records")
+        kind = invites.kind_of(conn, token) if isinstance(token, str) else None
+        if kind == "admin":
+            # An administrator has no vault, so no data key and no records.
+            wrapped = wrapped if wrapped is not None else ""
+            records = records if records is not None else []
+            if wrapped != "" or records != []:
+                return error("invalid", 400)
         if not (
             isinstance(username, str)
             and 1 <= len(username.strip()) <= 64
@@ -231,6 +252,9 @@ def create_app() -> Flask:
         checked = [valid_record(r) for r in records]
         if any(r is None for r in checked):
             return error("invalid", 400)
+        role = "admin" if kind == "admin" else "user"
+        if role == "user" and not wrapped:
+            return error("invalid", 400)
         name = username.strip().lower()
         auth_hash = hasher.hash(base64.b64encode(auth_key).decode())
         conn.execute("BEGIN IMMEDIATE")
@@ -242,9 +266,9 @@ def create_app() -> Flask:
                 conn.execute("ROLLBACK")
                 return error("invalid_invite", 403)
             conn.execute(
-                "INSERT INTO accounts (id, username, salt, auth_hash, wrapped_key, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                (account_id, name, data["salt"], auth_hash, wrapped, int(time.time())),
+                "INSERT INTO accounts (id, username, salt, auth_hash, wrapped_key, created_at, role) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (account_id, name, data["salt"], auth_hash, wrapped, int(time.time()), role),
             )
             for r in checked:
                 assert r is not None
@@ -257,7 +281,7 @@ def create_app() -> Flask:
         except sqlite3.IntegrityError:
             conn.execute("ROLLBACK")
             return error("username_taken", 409)
-        resp = jsonify({"account_id": account_id})
+        resp = jsonify({"account_id": account_id, "role": role})
         start_session(resp, account_id)
         return resp
 
@@ -276,7 +300,7 @@ def create_app() -> Flask:
         if wait is not None:
             return too_many(wait)
         row = conn.execute(
-            "SELECT id, auth_hash, wrapped_key FROM accounts WHERE username = ?", (name,)
+            "SELECT id, auth_hash, wrapped_key, role FROM accounts WHERE username = ?", (name,)
         ).fetchone()
         candidate = base64.b64encode(auth_key).decode()
         checked = verify(row["auth_hash"] if row else decoy, candidate)
@@ -292,7 +316,9 @@ def create_app() -> Flask:
         if not checked or row is None:
             limiter.fail(name, address)
             return error("invalid_credentials", 401)
-        resp = jsonify({"account_id": row["id"], "wrapped_key": row["wrapped_key"]})
+        resp = jsonify(
+            {"account_id": row["id"], "wrapped_key": row["wrapped_key"], "role": row["role"]}
+        )
         start_session(resp, row["id"])
         return resp
 
@@ -305,11 +331,43 @@ def create_app() -> Flask:
         resp.delete_cookie(COOKIE, path="/")
         return resp
 
-    @app.get("/api/records")
-    def list_records() -> tuple[Response, int] | Response:
+    def administrator() -> tuple[Response, int] | None:
         account = current_account()
         if account is None:
             return error("unauthorized", 401)
+        if current_role(account) != "admin":
+            return error("forbidden", 403)
+        return None
+
+    @app.get("/api/invites")
+    def list_invites() -> tuple[Response, int] | Response:
+        refused = administrator()
+        if refused:
+            return refused
+        return jsonify({"invites": invites.open_invites(conn)})
+
+    @app.post("/api/invites")
+    def create_invite() -> tuple[Response, int] | Response:
+        refused = administrator()
+        if refused:
+            return refused
+        token, invite_id = invites.create(conn)
+        return jsonify({"id": invite_id, "token": token})
+
+    @app.delete("/api/invites/<invite_id>")
+    def revoke_invite(invite_id: str) -> tuple[Response, int] | Response:
+        refused = administrator()
+        if refused:
+            return refused
+        if not invites.revoke(conn, invite_id):
+            return error("not_found", 404)
+        return jsonify({})
+
+    @app.get("/api/records")
+    def list_records() -> tuple[Response, int] | Response:
+        account, refused = vault_owner()
+        if refused or account is None:
+            return refused or error("unauthorized", 401)
         rows = conn.execute(
             "SELECT id, type, version, schema_version, data FROM records WHERE account_id = ?",
             (account,),
@@ -318,9 +376,9 @@ def create_app() -> Flask:
 
     @app.put("/api/records/<record_id>")
     def put_record(record_id: str) -> tuple[Response, int] | Response:
-        account = current_account()
-        if account is None:
-            return error("unauthorized", 401)
+        account, refused = vault_owner()
+        if refused or account is None:
+            return refused or error("unauthorized", 401)
         data = body()
         rec = valid_record(data)
         if rec is None or rec["id"] != record_id:
@@ -350,9 +408,9 @@ def create_app() -> Flask:
 
     @app.delete("/api/records/<record_id>")
     def delete_record(record_id: str) -> tuple[Response, int] | Response:
-        account = current_account()
-        if account is None:
-            return error("unauthorized", 401)
+        account, refused = vault_owner()
+        if refused or account is None:
+            return refused or error("unauthorized", 401)
         if not ID_PATTERN.match(record_id):
             return error("invalid", 400)
         conn.execute("DELETE FROM records WHERE account_id = ? AND id = ?", (account, record_id))
