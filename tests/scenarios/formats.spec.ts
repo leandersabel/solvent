@@ -1,14 +1,18 @@
 import { expect, test } from "./fixtures";
 import {
   addHolding,
+  addHoldingIn,
   chooseFormats,
   createVault,
   holdingRow,
   isoDate,
   isoMonthsAgo,
   lock,
+  mockRates,
   openAccount,
   openHistory,
+  openUpdate,
+  pastSaturday,
   signIn,
   updateAll,
 } from "./helpers";
@@ -42,6 +46,28 @@ test.describe("net-worth", () => {
     const row = holdingRow(page, "Savings");
     await expect(row).toContainText("03/07/2026");
     await expect(row).not.toContainText("2026-03-07");
+  });
+
+  test("net-worth / Order of dates / Day of a rate", async ({ page }) => {
+    const { saturday, friday } = pastSaturday();
+    await mockRates(page, {
+      CHF: { per_eur: "0.9", day: friday },
+      USD: { per_eur: "1", day: friday },
+    });
+    await createVault(page);
+    await addHoldingIn(page, "Dollars", "100", "USD", "0.9", isoDate(-60));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await chooseFormats(page, { order: "Day-month-year" });
+    const form = await openUpdate(page);
+    await form.getByLabel("Date").fill(saturday);
+    const row = form.getByTestId("rate-row");
+    await expect(row.getByLabel("Rate USD", { exact: true })).toHaveValue(
+      "0.9",
+    );
+    const [y, m, d] = friday.split("-");
+    const text = await row.innerText();
+    expect(text).toContain(`Rate of ${d}.${m}.${y}`);
+    expect(text).not.toContain(friday);
   });
 
   test("net-worth / Thousands mark / Default mark", async ({ page }) => {
@@ -157,9 +183,7 @@ test.describe("net-worth", () => {
     const history = await openHistory(page, "Savings");
     const values = history.getByTestId("value");
     await expect(values).toHaveCount(2);
-    for (let i = 0; i < 2; i++) {
-      await expect(values.nth(i).getByTestId("age")).toHaveCount(1);
-      await expect(values.nth(i).getByTestId("age")).not.toHaveText("");
-    }
+    await expect(values.nth(0).getByTestId("age")).toHaveText(/today/i);
+    await expect(values.nth(1).getByTestId("age")).toHaveText(/1 month ago/i);
   });
 });
