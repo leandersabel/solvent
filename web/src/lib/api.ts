@@ -37,6 +37,13 @@ export interface StoredRecord {
 export interface OpenInvite {
   id: string;
   expires_at: number;
+  kind: "user" | "admin";
+}
+
+export interface AccountRow {
+  id: string;
+  username: string;
+  role: "user" | "admin";
 }
 
 export const api = {
@@ -56,8 +63,13 @@ export const api = {
     call<{ invites: OpenInvite[] }>("GET", "/api/invites").then(
       (r) => r.invites,
     ),
-  createInvite: () =>
-    call<{ id: string; token: string }>("POST", "/api/invites", {}),
+  createInvite: (kind: "user" | "admin" = "user") =>
+    call<{ id: string; token: string }>("POST", "/api/invites", { kind }),
+  accounts: () =>
+    call<{ accounts: AccountRow[] }>("GET", "/api/accounts").then(
+      (r) => r.accounts,
+    ),
+  removeAccount: (id: string) => call<object>("DELETE", `/api/accounts/${id}`),
   revokeInvite: (id: string) => call<object>("DELETE", `/api/invites/${id}`),
   register: (body: unknown) =>
     call<{ account_id: string }>("POST", "/api/register", body),

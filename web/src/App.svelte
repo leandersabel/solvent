@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { ApiError, api, type OpenInvite } from "./lib/api";
+  import { ApiError, api, type OpenInvite, type AccountRow } from "./lib/api";
   import { format, formatUnits, parseValue, toUnits } from "./lib/money";
   import { passwordProblem } from "./lib/password";
   import {
@@ -44,6 +44,8 @@
 
   let openInvites = $state<OpenInvite[]>([]);
   let newLink = $state("");
+  let accounts = $state<AccountRow[]>([]);
+  let removing = $state<string | null>(null);
 
   let name = $state("");
   let value = $state("");
@@ -181,23 +183,46 @@
     password = "";
     newLink = "";
     openInvites = await api.invites();
+    accounts = await api.accounts();
+    removing = null;
     view = "admin";
   }
 
   async function lockAdmin() {
     openInvites = [];
+    accounts = [];
+    removing = null;
     newLink = "";
     username = password = "";
     view = "signin";
     await lock();
   }
 
-  async function createInvite() {
+  async function createInvite(kind: "user" | "admin" = "user") {
     await mutate(async () => {
-      const made = await api.createInvite();
+      const made = await api.createInvite(kind);
       newLink = `${location.origin}/#/invite/${made.token}`;
       openInvites = await api.invites();
     });
+  }
+
+  async function removeAccount(id: string) {
+    busy = true;
+    problems = [];
+    try {
+      await api.removeAccount(id);
+      removing = null;
+      accounts = await api.accounts();
+    } catch (e) {
+      removing = null;
+      problems = [
+        e instanceof ApiError && e.code === "last_administrator"
+          ? "The last administrator cannot be removed."
+          : "It was not removed. Check the connection and try again.",
+      ];
+    } finally {
+      busy = false;
+    }
   }
 
   async function callBack(id: string) {
@@ -389,7 +414,8 @@
     <section class="card" data-testid="admin-screen">
       <div class="bar"><button class="quiet" onclick={lockAdmin}>Lock</button></div>
       <h1>Administration</h1>
-      <button class="main" data-testid="invite-create" onclick={createInvite} disabled={busy}>Create invite</button>
+      <button class="main" data-testid="invite-create" onclick={() => createInvite("user")} disabled={busy}>Create invite</button>
+      <button class="main" data-testid="invite-create-admin" onclick={() => createInvite("admin")} disabled={busy}>Create administrator invite</button>
       {#if newLink}
         <p>Link, shown only now:</p>
         <p data-testid="invite-link" class="link">{newLink}</p>
@@ -401,8 +427,23 @@
       <ul>
         {#each openInvites as inv (inv.id)}
           <li data-testid="invite-row">
-            Expires {new Date(inv.expires_at * 1000).toLocaleString()}
+            {inv.kind === "admin" ? "Administrator" : "User"} invite. Expires {new Date(inv.expires_at * 1000).toLocaleString()}
             <button class="quiet dark" data-testid="invite-revoke" onclick={() => callBack(inv.id)} disabled={busy}>Call back</button>
+          </li>
+        {/each}
+      </ul>
+      <h2>Accounts</h2>
+      <ul>
+        {#each accounts as acc (acc.id)}
+          <li data-testid="account-row">
+            {acc.username} ({acc.role === "admin" ? "administrator" : "user"})
+            {#if removing === acc.id}
+              <span>Removing destroys this account's vault for good.</span>
+              <button class="quiet dark" onclick={() => removeAccount(acc.id)} disabled={busy}>Confirm remove</button>
+              <button class="quiet dark" onclick={() => (removing = null)}>Cancel</button>
+            {:else}
+              <button class="quiet dark" data-testid="account-remove" onclick={() => (removing = acc.id)} disabled={busy}>Remove</button>
+            {/if}
           </li>
         {/each}
       </ul>

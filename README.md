@@ -18,7 +18,7 @@ docker run -d --name solvent -e SOLVENT_SECRET=choose-a-long-random-string \
 docker exec solvent solvent admin
 ```
 
-The second command prints the invite link of the first administrator, and only while no administrator exists. Open it to create the administrator account. An administrator holds no vault. They create invite links for users on the administration screen, see the open ones and call one back. `docker exec solvent solvent invite` prints a user invite link on the machine. Serve Solvent over HTTPS, because the session cookie is `Secure`.
+The second command prints the invite link of the first administrator, and only while no administrator exists. Open it to create the administrator account. An administrator holds no vault. They create invite links for users and for other administrators on the administration screen, see the open ones and call one back, and remove any account after confirming that this destroys its vault. The last administrator cannot be removed. `docker exec solvent solvent invite` prints a user invite link on the machine. Serve Solvent over HTTPS, because the session cookie is `Secure`.
 
 ## Layout
 

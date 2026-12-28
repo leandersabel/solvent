@@ -37,17 +37,15 @@ def kind_of(conn: sqlite3.Connection, token: str) -> str | None:
 
 def open_invites(conn: sqlite3.Connection) -> list[dict[str, object]]:
     rows = conn.execute(
-        "SELECT id, expires_at FROM invites WHERE kind = 'user' AND used_at IS NULL "
+        "SELECT id, expires_at, kind FROM invites WHERE used_at IS NULL "
         "AND expires_at > ? AND id IS NOT NULL ORDER BY created_at",
         (int(time.time()),),
     ).fetchall()
-    return [{"id": r["id"], "expires_at": r["expires_at"]} for r in rows]
+    return [{"id": r["id"], "expires_at": r["expires_at"], "kind": r["kind"]} for r in rows]
 
 
 def revoke(conn: sqlite3.Connection, invite_id: str) -> bool:
-    cur = conn.execute(
-        "DELETE FROM invites WHERE id = ? AND kind = 'user' AND used_at IS NULL", (invite_id,)
-    )
+    cur = conn.execute("DELETE FROM invites WHERE id = ? AND used_at IS NULL", (invite_id,))
     return cur.rowcount == 1
 
 

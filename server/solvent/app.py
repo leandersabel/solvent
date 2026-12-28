@@ -351,8 +351,41 @@ def create_app() -> Flask:
         refused = administrator()
         if refused:
             return refused
-        token, invite_id = invites.create(conn)
+        data = body() or {}
+        kind = data.get("kind", "user")
+        if kind not in ("user", "admin"):
+            return error("invalid", 400)
+        token, invite_id = invites.create(conn, kind=kind)
         return jsonify({"id": invite_id, "token": token})
+
+    @app.get("/api/accounts")
+    def list_accounts() -> tuple[Response, int] | Response:
+        refused = administrator()
+        if refused:
+            return refused
+        rows = conn.execute("SELECT id, username, role FROM accounts ORDER BY created_at, username")
+        return jsonify({"accounts": [dict(r) for r in rows]})
+
+    @app.delete("/api/accounts/<account_id>")
+    def remove_account(account_id: str) -> tuple[Response, int] | Response:
+        refused = administrator()
+        if refused:
+            return refused
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT role FROM accounts WHERE id = ?", (account_id,)).fetchone()
+        if row is None:
+            conn.execute("ROLLBACK")
+            return error("not_found", 404)
+        if row["role"] == "admin":
+            admins = conn.execute("SELECT COUNT(*) FROM accounts WHERE role = 'admin'").fetchone()[
+                0
+            ]
+            if admins <= 1:
+                conn.execute("ROLLBACK")
+                return error("last_administrator", 409)
+        conn.execute("DELETE FROM accounts WHERE id = ?", (account_id,))
+        conn.execute("COMMIT")
+        return jsonify({})
 
     @app.delete("/api/invites/<invite_id>")
     def revoke_invite(invite_id: str) -> tuple[Response, int] | Response:
