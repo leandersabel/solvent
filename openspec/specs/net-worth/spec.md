@@ -48,6 +48,11 @@ Every screen SHALL be usable on a screen 360 pixels wide without panning sideway
 - **WHEN** a person creates a vault, adds a holding, locks the vault and opens it again
 - **THEN** every step succeeds and no screen is wider than the display
 
+#### Scenario: Date and age of a holding on a phone
+- **GIVEN** a screen 390 pixels wide and a vault with the holding "Checking" that has a value
+- **WHEN** the main screen is shown
+- **THEN** the date and the age of the holding's value do not overlap each other, the name or the value
+
 ### Requirement: Totals in the main currency
 Solvent SHALL count every holding converted into the main currency with the rate for the date of its last value, in the net worth, the assets and the debts.
 
