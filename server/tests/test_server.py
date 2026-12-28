@@ -123,3 +123,45 @@ def test_password_change_rewraps_and_ends_other_sessions_and_deletion_cascades(
     assert client.delete("/api/account", json={"auth_key": new}, headers=hdr).status_code == 200
     for table in ("accounts", "records", "sessions"):
         assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
+
+
+def test_replacing_records_is_all_or_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import hashlib
+    import time
+
+    client, conn = _client(tmp_path, monkeypatch)
+    conn.execute(
+        "INSERT INTO accounts (id, username, salt, auth_hash, wrapped_key, created_at, role) "
+        "VALUES ('u1', 'u1', 's', 'h', 'w', 1, 'user')"
+    )
+    conn.execute(
+        "INSERT INTO sessions (token_hash, account_id, expires_at) VALUES (?, 'u1', ?)",
+        (hashlib.sha256(b"here").hexdigest(), int(time.time()) + 999),
+    )
+    conn.execute(
+        "INSERT INTO records (account_id, id, type, version, schema_version, data) "
+        "VALUES ('u1', 'old12345', 'holding', 3, 1, 'x')"
+    )
+    hdr = {"X-Solvent-Request": "1"}
+    assert client.put("/api/records", json={"records": []}, headers=hdr).status_code == 401
+    client.set_cookie("solvent_session", "here")
+
+    def rec(rid: str, kind: str = "settings") -> dict[str, object]:
+        return {"id": rid, "type": kind, "version": 1, "schema_version": 1, "data": "d"}
+
+    bad = [rec("new12345"), {**rec("new23456", "holding"), "version": 0}]
+    assert client.put("/api/records", json={"records": bad}, headers=hdr).status_code == 400
+    no_settings = [rec("new12345", "holding")]
+    assert client.put("/api/records", json={"records": no_settings}, headers=hdr).status_code == 400
+    twice = [rec("new12345"), rec("new12345", "holding")]
+    assert client.put("/api/records", json={"records": twice}, headers=hdr).status_code == 400
+
+    def ids() -> list[str]:
+        return [r[0] for r in conn.execute("SELECT id FROM records")]
+
+    assert ids() == ["old12345"]
+    good = [rec("new12345"), rec("new23456", "holding")]
+    assert client.put("/api/records", json={"records": good}, headers=hdr).status_code == 200
+    assert sorted(ids()) == ["new12345", "new23456"]
