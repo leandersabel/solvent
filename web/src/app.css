@@ -18,3 +18,26 @@ html {
 body {
   margin: 0;
 }
+
+.period {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-top: 1rem;
+}
+.period button.on {
+  text-decoration: underline;
+  font-weight: 600;
+}
+.range {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+}
+.change {
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+  margin: 0.25rem 0 0;
+}

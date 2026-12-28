@@ -572,3 +572,79 @@ export function isoMonthsAgo(months: number): string {
   d.setMonth(d.getMonth() - months);
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
+
+/*
+ * UI conventions the scenario tests rely on for the period and the change.
+ *
+ * - The main screen has the buttons "12 months", "5 years", "Everything" and
+ *   "Custom range" to choose the period. "Custom range" shows fields labelled
+ *   "From" and "To" (ISO date inputs) that apply on change.
+ * - The element with testid "period" states the dates the period covers, start
+ *   and end, in the chosen date order.
+ * - The element with testid "change" shows the change of the net worth over the
+ *   period as signed whole units with the currency, such as "+800 CHF" or
+ *   "-600 CHF".
+ * - The element with testid "start-net-worth" shows the net worth at the start
+ *   of the period, in whole units.
+ * - Archiving a holding records the current day of the browser, so the tests
+ *   set the browser clock to archive on an earlier day.
+ */
+
+/** Chooses one of the named periods: "12 months", "5 years" or "Everything". */
+export async function choosePeriod(
+  page: Page,
+  name: "12 months" | "5 years" | "Everything",
+): Promise<void> {
+  await page.getByRole("button", { name, exact: true }).click();
+}
+
+/** Chooses a custom range from `from` to `to`, both yyyy-mm-dd. */
+export async function chooseRange(
+  page: Page,
+  from: string,
+  to: string,
+): Promise<void> {
+  await page.getByRole("button", { name: "Custom range", exact: true }).click();
+  await page.getByLabel("From", { exact: true }).fill(from);
+  await page.getByLabel("To", { exact: true }).fill(to);
+}
+
+/** The change shown for the period, as a signed whole number such as "+800". */
+export async function changeFigure(page: Page): Promise<string | undefined> {
+  const text = norm(await page.getByTestId("change").innerText());
+  return text.match(/[+-]\d+/)?.[0];
+}
+
+/** Records new values of holdings on a date and waits until the form closes. */
+export async function recordValues(
+  page: Page,
+  values: Record<string, string>,
+  date?: string,
+  rates: Record<string, string> = {},
+): Promise<void> {
+  const form = await openUpdate(page);
+  if (date) await form.getByLabel("Date").fill(date);
+  for (const [name, rate] of Object.entries(rates)) {
+    await form.getByLabel(`Rate ${name}`, { exact: true }).fill(rate);
+  }
+  for (const [name, value] of Object.entries(values)) {
+    await form.getByLabel(name, { exact: true }).fill(value);
+  }
+  await form.getByRole("button", { name: "Save values" }).click();
+  await expect(form).toHaveCount(0);
+}
+
+/** Archives a holding as of the day `iso`, by setting the browser clock for the click. */
+export async function archiveOn(
+  page: Page,
+  name: string,
+  iso: string,
+): Promise<void> {
+  const now = new Date();
+  await page.clock.setFixedTime(new Date(`${iso}T12:00:00`));
+  const history = await openHistory(page, name);
+  await history.getByRole("button", { name: "Archive" }).click();
+  if (await page.getByTestId("history").isVisible()) await closeHistory(page);
+  await page.clock.setFixedTime(now);
+  await expect(page.getByTestId("archived-holding")).toContainText(name);
+}
