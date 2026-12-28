@@ -198,16 +198,14 @@ export async function recordValues(
   entries: { holding: Holding; value: string }[],
   date: string,
 ): Promise<void> {
-  const saved: { holding: Holding; value: Value }[] = [];
   for (const { holding, value } of entries) {
     const same = holding.values.find((v) => v.date === date);
     const next: Value = same
       ? { ...same, value, version: same.version + 1 }
       : { id: newId(), date, value, version: 1 };
     await putValue(vault, holding.id, next);
-    saved.push({ holding, value: next });
+    setValue(holding, next);
   }
-  for (const { holding, value } of saved) setValue(holding, value);
 }
 
 function setValue(holding: Holding, value: Value): void {
