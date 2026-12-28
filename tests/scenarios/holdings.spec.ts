@@ -290,6 +290,7 @@ test.describe("holdings", () => {
       "1100",
     );
     await closeHistory(page);
+    await expect(holdingRow(page, "Savings")).toContainText(/1\D?100/);
     expect(norm(await holdingRow(page, "Savings").innerText())).toContain(
       "1100",
     );
@@ -311,6 +312,7 @@ test.describe("holdings", () => {
       .click();
     await expect(rows).toHaveCount(1);
     await closeHistory(page);
+    await expect(holdingRow(page, "Savings")).toContainText("800");
     const text = await holdingRow(page, "Savings").innerText();
     expect(norm(text)).toContain("800");
     expect(norm(text)).not.toContain("1000");
@@ -355,6 +357,8 @@ test.describe("holdings", () => {
     await history.getByRole("button", { name: "Save name" }).click();
     await closeHistory(page);
     await expect(page.getByTestId("holding")).toHaveCount(1);
+    await expect(page.getByTestId("holding")).toContainText("Emergency fund");
+    await expect(page.getByTestId("holding")).not.toContainText("Savings");
     const text = await page.getByTestId("holding").innerText();
     expect(text).toContain("Emergency fund");
     expect(text).not.toContain("Savings");
