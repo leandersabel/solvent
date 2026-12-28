@@ -103,6 +103,8 @@ export const api = {
     call<{ records: StoredRecord[] }>("GET", "/api/records").then(
       (r) => r.records,
     ),
+  replaceRecords: (records: StoredRecord[]) =>
+    call<object>("PUT", "/api/records", { records }),
   put: (rec: StoredRecord) =>
     call<object>("PUT", `/api/records/${rec.id}`, rec),
   remove: (id: string) => call<object>("DELETE", `/api/records/${id}`),

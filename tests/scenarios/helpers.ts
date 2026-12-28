@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { Browser, Locator, Page } from "@playwright/test";
 import { STRONG, expect, invite } from "./fixtures";
 
@@ -724,4 +725,92 @@ export async function setupLiquidity(
     await expect(page.getByTestId("holding")).toHaveCount(before + 1);
     if (h.category) await fileHolding(page, h.name, "Liquidity", h.category);
   }
+}
+
+/*
+ * UI conventions the scenario tests rely on for backups.
+ *
+ * - The account screen (testid "account") has a button "Download backup". Clicking
+ *   it makes the browser download one file named "solvent-backup-<date>.json".
+ *   The file is JSON with a top-level number field "format" (the format version).
+ * - The account screen has a restore form with a file input labelled
+ *   "Backup file", a password field labelled "Backup password" and a button
+ *   "Restore backup". The restore takes as long as the key derivation needs.
+ * - A successful restore shows an element with role status containing
+ *   "Backup restored" in the account screen. The main screen shows the restored
+ *   vault once the account screen is closed with its button "Close".
+ * - Failures show role alert: a wrong password contains "does not open", a
+ *   damaged file contains "cannot be restored", a file that is no backup
+ *   contains "not a backup", and a newer file contains "newer version".
+ * - The sign-in screen has no file input and no text "restore".
+ * - The API: PUT /api/records with JSON {"records": [...]} replaces all records
+ *   of the account; it needs the header X-Solvent-Request: 1 and the session
+ *   cookie, and answers 401 without the cookie.
+ */
+
+export interface Backup {
+  file: Buffer;
+  password: string;
+}
+
+/** Downloads a backup from the account screen and returns the file's bytes. */
+export async function downloadBackup(page: Page): Promise<Buffer> {
+  const account = await openAccount(page);
+  const download = page.waitForEvent("download");
+  await account.getByRole("button", { name: "Download backup" }).click();
+  const path = await (await download).path();
+  await account.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(page.getByTestId("account")).toHaveCount(0);
+  return readFileSync(path);
+}
+
+/** Makes a vault in a browser of its own with the holdings, and returns its backup. */
+export async function makeBackup(
+  browser: Browser,
+  baseURL: string | undefined,
+  holdings: Record<string, string>,
+  opts: { currency?: string } = {},
+): Promise<Backup> {
+  const page = await freshPage(browser, baseURL);
+  const { password } = await createVault(page, opts);
+  for (const [name, value] of Object.entries(holdings)) {
+    const before = await page.getByTestId("holding").count();
+    await addHolding(page, name, value);
+    await expect(page.getByTestId("holding")).toHaveCount(before + 1);
+  }
+  const file = await downloadBackup(page);
+  await page.context().close();
+  return { file, password };
+}
+
+/** Fills the restore form on the account screen (opening it if needed) and submits it. */
+export async function restoreBackup(
+  page: Page,
+  file: Buffer | string,
+  password: string,
+): Promise<Locator> {
+  const account = page.getByTestId("account");
+  if (!(await account.isVisible())) await openAccount(page);
+  await account.getByLabel("Backup file", { exact: true }).setInputFiles({
+    name: "solvent-backup.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(file),
+  });
+  await account.getByLabel("Backup password", { exact: true }).fill(password);
+  await account.getByRole("button", { name: "Restore backup" }).click();
+  return account;
+}
+
+/** Closes the account screen. */
+export async function closeAccount(page: Page): Promise<void> {
+  await page
+    .getByTestId("account")
+    .getByRole("button", { name: "Close", exact: true })
+    .click();
+  await expect(page.getByTestId("account")).toHaveCount(0);
+}
+
+/** The names of the active holdings in the list. */
+export async function holdingNames(page: Page): Promise<string[]> {
+  return page.getByTestId("holding").allInnerTexts();
 }

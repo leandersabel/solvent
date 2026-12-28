@@ -60,6 +60,7 @@ def _hash(token: str) -> str:
 
 def create_app() -> Flask:
     app = Flask(__name__, static_folder=None)
+    app.config["MAX_CONTENT_LENGTH"] = 2 * MAX_ACCOUNT_BYTES
     # Access lines carry the client address, so drop them even if the server is told to write them.
     logging.getLogger("gunicorn.access").disabled = True
     secret = os.environ.get("SOLVENT_SECRET", "")
@@ -514,6 +515,42 @@ def create_app() -> Flask:
             (account,),
         ).fetchall()
         return jsonify({"records": [dict(r) for r in rows]})
+
+    @app.put("/api/records")
+    def replace_records() -> tuple[Response, int] | Response:
+        """Replaces every record of the account at once, or none."""
+        account, refused = vault_owner()
+        if refused or account is None:
+            return refused or error("unauthorized", 401)
+        data = body()
+        records = data.get("records") if data else None
+        if not isinstance(records, list) or len(records) > MAX_RECORDS:
+            return error("invalid", 400)
+        checked = [valid_record(r) for r in records]
+        if any(r is None for r in checked):
+            return error("invalid", 400)
+        good: list[Json] = [r for r in checked if r is not None]
+        ids = {r["id"] for r in good}
+        if len(ids) != len(good) or not any(r["type"] == "settings" for r in good):
+            return error("invalid", 400)
+        if sum(len(r["data"].encode()) for r in good) > MAX_ACCOUNT_BYTES:
+            return error("too_large", 413)
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            conn.execute("DELETE FROM records WHERE account_id = ?", (account,))
+            conn.executemany(
+                "INSERT INTO records (account_id, id, type, version, schema_version, data) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                [
+                    (account, r["id"], r["type"], r["version"], r["schema_version"], r["data"])
+                    for r in good
+                ],
+            )
+            conn.execute("COMMIT")
+        except sqlite3.Error:
+            conn.execute("ROLLBACK")
+            return error("invalid", 400)
+        return jsonify({})
 
     @app.put("/api/records/<record_id>")
     def put_record(record_id: str) -> tuple[Response, int] | Response:

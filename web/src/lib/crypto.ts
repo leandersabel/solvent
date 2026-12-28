@@ -131,13 +131,19 @@ export interface RecordMeta {
   type: string;
   id: string;
   version: number;
+  /** The schema the record was sealed with. The current one when missing. */
+  schemaVersion?: number;
 }
 
 function recordAad(m: RecordMeta): Uint8Array<ArrayBuffer> {
   return enc.encode(
-    [m.accountId, m.type, m.id, String(SCHEMA_VERSION), String(m.version)].join(
-      "\x1f",
-    ),
+    [
+      m.accountId,
+      m.type,
+      m.id,
+      String(m.schemaVersion ?? SCHEMA_VERSION),
+      String(m.version),
+    ].join("\x1f"),
   );
 }
 
