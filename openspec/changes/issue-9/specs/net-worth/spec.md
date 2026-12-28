@@ -18,6 +18,11 @@ Solvent SHALL let the user choose whether dates are written day-month-year, mont
 - **WHEN** the user chooses month-day-year
 - **THEN** the date of that value reads 03/07/2026
 
+#### Scenario: Day of a rate
+- **GIVEN** a vault with a holding in USD and the date order day-month-year
+- **WHEN** the user updates all holdings for a Saturday and the rate proposed is that of the Friday before, 2026-03-06
+- **THEN** the note on the rate names the day as 06.03.2026
+
 ### Requirement: Thousands mark
 Solvent SHALL let the user choose no thousands mark, an apostrophe, a comma, a point or a space, for display only. Numbers SHALL be written without a mark until the user chooses.
 

@@ -44,7 +44,7 @@
     type Vault,
     saveFormats,
     type Formats,
-} from "./lib/vault";
+  } from "./lib/vault";
 
   const IDLE_MS = 5 * 60 * 1000;
   const USE_EVENTS = ["keydown", "pointerdown", "touchstart", "scroll", "input"];
@@ -813,7 +813,7 @@
         <span class="date">market rate {mkt.rate}</span>
         <button type="button" class="quiet dark" onclick={use}>Use market rate</button>
       {:else if mkt && rec === undefined && current === mkt.rate}
-        <span class="date">Rate of {mkt.day}</span>
+        <span class="date">Rate of {formatDate(mkt.day, vault?.formats.dateOrder ?? "ymd")}</span>
       {/if}
     {/snippet}
     <header class="field">
