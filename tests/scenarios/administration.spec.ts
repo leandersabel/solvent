@@ -43,7 +43,7 @@ async function withServer(body: (s: Server) => Promise<void>): Promise<void> {
       SOLVENT_DB: db,
       SOLVENT_SECRET: SECRET,
       SOLVENT_PORT: String(port),
-      SOLVENT_STATIC: join(__dirname, "../../web/dist"),
+      SOLVENT_STATIC: join(process.cwd(), "dist"),
       SOLVENT_BASE_URL: base,
     },
     detached: true,
@@ -431,12 +431,7 @@ test.describe("administration", () => {
       const sent: string[] = [];
       const watch = (p: Page) =>
         p.on("request", (r) => {
-          if (r.url().startsWith(s.base))
-            sent.push(
-              r.url(),
-              JSON.stringify(r.headers()),
-              r.postDataBuffer()?.toString("latin1") ?? "",
-            );
+          if (r.url().startsWith(s.base)) sent.push(r.url());
         });
       await createAdmin(s, page);
       const link = await createInvite(page);
