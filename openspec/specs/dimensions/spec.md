@@ -1,0 +1,118 @@
+# dimensions Specification
+
+## Purpose
+
+Holds the dimensions a user defines to file holdings along, and where each holding is filed.
+
+## Requirements
+
+### Requirement: Defining dimensions
+Solvent SHALL let the user add, rename and delete dimensions, each with categories the user names, and MUST keep them across locking and signing in.
+
+#### Scenario: Dimension added
+- **GIVEN** an open vault
+- **WHEN** the user adds the dimension "Liquidity" with the categories "Cash" and "Locked"
+- **THEN** the dimensions show "Liquidity" with "Cash" and "Locked"
+
+#### Scenario: Dimension renamed
+- **GIVEN** a dimension "Liquidity" with the category "Cash"
+- **WHEN** the user renames it to "Access"
+- **THEN** the dimensions show "Access" with "Cash" and no "Liquidity"
+
+#### Scenario: Category added, renamed and deleted
+- **GIVEN** a dimension "Liquidity" with the category "Cash"
+- **WHEN** the user adds the category "Locked", renames "Cash" to "Instant" and deletes "Locked"
+- **THEN** "Liquidity" shows the category "Instant" only
+
+#### Scenario: Dimension deleted
+- **GIVEN** the dimensions "Liquidity" and "Region"
+- **WHEN** the user deletes "Liquidity" and confirms
+- **THEN** the dimensions show "Region" only, also after signing in again
+
+#### Scenario: Dimension delete not confirmed
+- **GIVEN** a dimension "Liquidity"
+- **WHEN** the user asks to delete "Liquidity" and does not confirm
+- **THEN** "Liquidity" remains
+
+#### Scenario: Dimensions kept
+- **GIVEN** a dimension "Liquidity" with the categories "Cash" and "Locked"
+- **WHEN** the user signs in from another browser
+- **THEN** the dimensions show "Liquidity" with "Cash" and "Locked"
+
+#### Scenario: Missing name
+- **WHEN** the user tries to add a dimension or a category without a name
+- **THEN** nothing is added and Solvent asks for a name
+
+#### Scenario: Name already used
+- **GIVEN** a dimension "Liquidity" with the category "Cash"
+- **WHEN** the user tries to add another dimension "Liquidity", or another category "Cash" to it
+- **THEN** nothing is added and Solvent says the name is already used
+
+#### Scenario: Saving fails
+- **GIVEN** an open vault while the server cannot be reached
+- **WHEN** the user adds a dimension
+- **THEN** Solvent says it was not saved and the dimensions do not show it
+
+### Requirement: Filing holdings
+Solvent SHALL let the user file a holding in one category of each dimension, change it and take it out again, and MUST show where each holding is filed in the list of holdings.
+
+#### Scenario: Holding filed
+- **GIVEN** a dimension "Liquidity" with the categories "Cash" and "Locked", and the holding "Savings" worth 1000
+- **WHEN** the user files "Savings" in "Cash" under "Liquidity"
+- **THEN** the row of "Savings" in the list of holdings shows "Liquidity" and "Cash"
+
+#### Scenario: Filing changed
+- **GIVEN** the holding "Savings" filed in "Cash" under "Liquidity"
+- **WHEN** the user files it in "Locked" instead
+- **THEN** the row of "Savings" shows "Locked" and no "Cash"
+
+#### Scenario: Filing removed
+- **GIVEN** the holding "Savings" filed in "Cash" under "Liquidity"
+- **WHEN** the user takes it out of "Liquidity"
+- **THEN** the row of "Savings" shows no "Liquidity" and no "Cash"
+
+#### Scenario: Filing kept
+- **GIVEN** the holding "Savings" filed in "Cash" under "Liquidity"
+- **WHEN** the user signs in from another browser
+- **THEN** the row of "Savings" shows "Liquidity" and "Cash"
+
+#### Scenario: Archived holding
+- **GIVEN** the holding "Savings" filed in "Cash" under "Liquidity"
+- **WHEN** the user archives "Savings"
+- **THEN** the history of "Savings" still shows it filed in "Cash" under "Liquidity"
+
+#### Scenario: Saving fails
+- **GIVEN** an open vault while the server cannot be reached
+- **WHEN** the user files a holding
+- **THEN** Solvent says it was not saved and the holding stays as it was
+
+### Requirement: Changing dimensions under filed holdings
+Solvent SHALL treat a holding as not filed along a dimension once its category or the dimension is deleted, and MUST keep its filing in the other dimensions and its values.
+
+#### Scenario: Category deleted
+- **GIVEN** the holding "Savings" worth 1000 filed in "Cash" under "Liquidity" and in "Home" under "Region"
+- **WHEN** the user deletes the category "Cash"
+- **THEN** the row of "Savings" shows no "Cash", still shows "Home", and its value is 1000
+
+#### Scenario: Dimension deleted
+- **GIVEN** the holding "Savings" worth 1000 filed in "Cash" under "Liquidity" and in "Home" under "Region"
+- **WHEN** the user deletes the dimension "Liquidity" and confirms
+- **THEN** the row of "Savings" shows no "Liquidity" and no "Cash", still shows "Home", and its value is 1000
+
+#### Scenario: Category renamed
+- **GIVEN** the holding "Savings" filed in "Cash" under "Liquidity"
+- **WHEN** the user renames the category "Cash" to "Instant"
+- **THEN** the row of "Savings" shows "Instant"
+
+### Requirement: Dimensions are optional
+Solvent SHALL work fully without dimensions and with holdings that are not filed.
+
+#### Scenario: No dimensions
+- **GIVEN** an open vault without dimensions
+- **WHEN** the user adds the holding "Savings" worth 1000 and updates all holdings
+- **THEN** the net worth, the list of holdings and the update form work as usual and nothing asks for a dimension
+
+#### Scenario: Holding left unfiled
+- **GIVEN** a dimension "Liquidity" with the category "Cash" and the holdings "Savings" and "Cash box"
+- **WHEN** the user files "Savings" in "Cash"
+- **THEN** "Cash box" shows no filing and nothing flags it as missing

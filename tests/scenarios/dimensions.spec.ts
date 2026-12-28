@@ -1,0 +1,437 @@
+import { expect, test } from "./fixtures";
+import {
+  addCategory,
+  addDimension,
+  addHolding,
+  closeDimensions,
+  closeHistory,
+  createVault,
+  defineDimensions,
+  dimensionEl,
+  fileHolding,
+  freshPage,
+  holdingRow,
+  lock,
+  openDimensions,
+  openHistory,
+  openUpdate,
+  signIn,
+} from "./helpers";
+
+test.describe("dimensions", () => {
+  test("dimensions / Defining dimensions / Dimension added", async ({
+    page,
+  }) => {
+    await createVault(page);
+    const section = await openDimensions(page);
+    await addDimension(page, "Liquidity", ["Cash", "Locked"]);
+    await expect(section.getByTestId("dimension")).toHaveCount(1);
+    const dim = dimensionEl(page, "Liquidity");
+    await expect(dim).toContainText("Liquidity");
+    await expect(dim.getByTestId("category")).toHaveCount(2);
+    await expect(dim.getByTestId("category").nth(0)).toContainText("Cash");
+    await expect(dim.getByTestId("category").nth(1)).toContainText("Locked");
+  });
+
+  test("dimensions / Defining dimensions / Dimension renamed", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await openDimensions(page);
+    await addDimension(page, "Liquidity", ["Cash"]);
+    const dim = dimensionEl(page, "Liquidity");
+    await dim.getByRole("button", { name: "Rename dimension" }).click();
+    await dim.getByLabel("Name", { exact: true }).fill("Access");
+    await dim.getByRole("button", { name: "Save name" }).click();
+    const section = page.getByTestId("dimensions");
+    await expect(section.getByTestId("dimension")).toHaveCount(1);
+    const renamed = dimensionEl(page, "Access");
+    await expect(renamed).toHaveCount(1);
+    await expect(renamed.getByTestId("category")).toHaveCount(1);
+    await expect(renamed).toContainText("Cash");
+    await expect(section).not.toContainText("Liquidity");
+  });
+
+  test("dimensions / Defining dimensions / Category added, renamed and deleted", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await openDimensions(page);
+    await addDimension(page, "Liquidity", ["Cash"]);
+    const dim = dimensionEl(page, "Liquidity");
+    await addCategory(page, "Liquidity", "Locked");
+    await expect(dim.getByTestId("category")).toHaveCount(2);
+    const cash = dim.getByTestId("category").filter({ hasText: "Cash" });
+    await cash.getByRole("button", { name: "Rename category" }).click();
+    await cash.getByLabel("Name", { exact: true }).fill("Instant");
+    await cash.getByRole("button", { name: "Save name" }).click();
+    await expect(
+      dim.getByTestId("category").filter({ hasText: "Instant" }),
+    ).toHaveCount(1);
+    await dim
+      .getByTestId("category")
+      .filter({ hasText: "Locked" })
+      .getByRole("button", { name: "Delete category" })
+      .click();
+    await expect(dim.getByTestId("category")).toHaveCount(1);
+    await expect(dim.getByTestId("category")).toContainText("Instant");
+    await expect(dim).not.toContainText("Cash");
+    await expect(dim).not.toContainText("Locked");
+  });
+
+  test("dimensions / Defining dimensions / Dimension deleted", async ({
+    page,
+  }) => {
+    const { username, password } = await createVault(page);
+    await openDimensions(page);
+    await addDimension(page, "Liquidity", ["Cash"]);
+    await addDimension(page, "Region", ["Home"]);
+    const section = page.getByTestId("dimensions");
+    await dimensionEl(page, "Liquidity")
+      .getByRole("button", { name: "Delete dimension" })
+      .click();
+    await dimensionEl(page, "Liquidity")
+      .getByRole("button", { name: "Confirm delete" })
+      .click();
+    await expect(section.getByTestId("dimension")).toHaveCount(1);
+    await expect(section.getByTestId("dimension")).toContainText("Region");
+    await expect(section).not.toContainText("Liquidity");
+    await closeDimensions(page);
+    await lock(page);
+    await signIn(page, username, password);
+    await openDimensions(page);
+    await expect(section.getByTestId("dimension")).toHaveCount(1);
+    await expect(section.getByTestId("dimension")).toContainText("Region");
+    await expect(section).not.toContainText("Liquidity");
+  });
+
+  test("dimensions / Defining dimensions / Dimension delete not confirmed", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await openDimensions(page);
+    await addDimension(page, "Liquidity", ["Cash"]);
+    const dim = dimensionEl(page, "Liquidity");
+    await dim.getByRole("button", { name: "Delete dimension" }).click();
+    await expect(
+      dim.getByRole("button", { name: "Confirm delete" }),
+    ).toBeVisible();
+    await dim.getByRole("button", { name: "Cancel" }).click();
+    await expect(
+      dim.getByRole("button", { name: "Confirm delete" }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByTestId("dimensions").getByTestId("dimension"),
+    ).toHaveCount(1);
+    await expect(dim).toContainText("Liquidity");
+    await expect(dim).toContainText("Cash");
+  });
+
+  test("dimensions / Defining dimensions / Dimensions kept", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    const { username, password } = await createVault(page);
+    await openDimensions(page);
+    await addDimension(page, "Liquidity", ["Cash", "Locked"]);
+    await closeDimensions(page);
+    await lock(page);
+
+    const other = await freshPage(browser, baseURL);
+    await other.goto("/");
+    await signIn(other, username, password);
+    const section = await openDimensions(other);
+    await expect(section.getByTestId("dimension")).toHaveCount(1);
+    const dim = dimensionEl(other, "Liquidity");
+    await expect(dim.getByTestId("category")).toHaveCount(2);
+    await expect(dim).toContainText("Cash");
+    await expect(dim).toContainText("Locked");
+    await other.context().close();
+  });
+
+  test("dimensions / Defining dimensions / Missing name", async ({ page }) => {
+    await createVault(page);
+    const section = await openDimensions(page);
+    const form = section.getByRole("form", { name: "Add dimension" });
+    await form.getByRole("button", { name: "Add dimension" }).click();
+    await expect(section.getByRole("alert").first()).toContainText(/name/i);
+    await expect(section.getByTestId("dimension")).toHaveCount(0);
+
+    await addDimension(page, "Liquidity");
+    const dim = dimensionEl(page, "Liquidity");
+    await dim.getByRole("button", { name: "Add category" }).click();
+    await expect(section.getByRole("alert").first()).toContainText(/name/i);
+    await expect(dim.getByTestId("category")).toHaveCount(0);
+    await expect(section.getByTestId("dimension")).toHaveCount(1);
+  });
+
+  test("dimensions / Defining dimensions / Name already used", async ({
+    page,
+  }) => {
+    await createVault(page);
+    const section = await openDimensions(page);
+    await addDimension(page, "Liquidity", ["Cash"]);
+    const form = section.getByRole("form", { name: "Add dimension" });
+    await form.getByLabel("Name", { exact: true }).fill("Liquidity");
+    await form.getByRole("button", { name: "Add dimension" }).click();
+    await expect(section.getByRole("alert").first()).toContainText(
+      /already used/i,
+    );
+    await expect(section.getByTestId("dimension")).toHaveCount(1);
+
+    await addCategory(page, "Liquidity", "Cash");
+    await expect(section.getByRole("alert").first()).toContainText(
+      /already used/i,
+    );
+    await expect(
+      dimensionEl(page, "Liquidity").getByTestId("category"),
+    ).toHaveCount(1);
+  });
+
+  test("dimensions / Defining dimensions / Saving fails", async ({ page }) => {
+    await createVault(page);
+    const section = await openDimensions(page);
+    await page.route(/\/api\/records/, (route) => route.abort());
+    const form = section.getByRole("form", { name: "Add dimension" });
+    await form.getByLabel("Name", { exact: true }).fill("Liquidity");
+    await form.getByRole("button", { name: "Add dimension" }).click();
+    await expect(section.getByRole("alert").first()).toContainText(
+      /not saved/i,
+    );
+    await expect(section.getByTestId("dimension")).toHaveCount(0);
+    await expect(section).not.toContainText("Liquidity");
+  });
+
+  test("dimensions / Filing holdings / Holding filed", async ({ page }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await defineDimensions(page, { Liquidity: ["Cash", "Locked"] });
+    const history = await openHistory(page, "Savings");
+    const select = history
+      .getByTestId("filing")
+      .getByLabel("Liquidity", { exact: true });
+    await expect(select.locator("option")).toHaveText([
+      "Not filed",
+      "Cash",
+      "Locked",
+    ]);
+    await select.selectOption({ label: "Cash" });
+    await closeHistory(page);
+    const row = holdingRow(page, "Savings");
+    await expect(row).toContainText("Liquidity");
+    await expect(row).toContainText("Cash");
+    await expect(row).not.toContainText("Locked");
+  });
+
+  test("dimensions / Filing holdings / Filing changed", async ({ page }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await defineDimensions(page, { Liquidity: ["Cash", "Locked"] });
+    await fileHolding(page, "Savings", "Liquidity", "Cash");
+    await expect(holdingRow(page, "Savings")).toContainText("Cash");
+    await fileHolding(page, "Savings", "Liquidity", "Locked");
+    const row = holdingRow(page, "Savings");
+    await expect(row).toContainText("Locked");
+    await expect(row).not.toContainText("Cash");
+  });
+
+  test("dimensions / Filing holdings / Filing removed", async ({ page }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await defineDimensions(page, { Liquidity: ["Cash", "Locked"] });
+    await fileHolding(page, "Savings", "Liquidity", "Cash");
+    await expect(holdingRow(page, "Savings")).toContainText("Cash");
+    await fileHolding(page, "Savings", "Liquidity", "Not filed");
+    const row = holdingRow(page, "Savings");
+    await expect(row).not.toContainText("Liquidity");
+    await expect(row).not.toContainText("Cash");
+  });
+
+  test("dimensions / Filing holdings / Filing kept", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    const { username, password } = await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await defineDimensions(page, { Liquidity: ["Cash", "Locked"] });
+    await fileHolding(page, "Savings", "Liquidity", "Cash");
+    await expect(holdingRow(page, "Savings")).toContainText("Cash");
+    await lock(page);
+
+    const other = await freshPage(browser, baseURL);
+    await other.goto("/");
+    await signIn(other, username, password);
+    const row = holdingRow(other, "Savings");
+    await expect(row).toContainText("Liquidity");
+    await expect(row).toContainText("Cash");
+    await other.context().close();
+  });
+
+  test("dimensions / Filing holdings / Archived holding", async ({ page }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await defineDimensions(page, { Liquidity: ["Cash", "Locked"] });
+    await fileHolding(page, "Savings", "Liquidity", "Cash");
+    const history = await openHistory(page, "Savings");
+    await history.getByRole("button", { name: "Archive" }).click();
+    if (await page.getByTestId("history").isVisible()) await closeHistory(page);
+    await expect(page.getByTestId("holding")).toHaveCount(0);
+    await expect(page.getByTestId("archived-holding")).toHaveCount(1);
+    const archived = await openHistory(page, "Savings");
+    const select = archived
+      .getByTestId("filing")
+      .getByLabel("Liquidity", { exact: true });
+    await expect(select.locator("option:checked")).toHaveText("Cash");
+  });
+
+  test("dimensions / Filing holdings / Saving fails", async ({ page }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await defineDimensions(page, { Liquidity: ["Cash", "Locked"] });
+    const history = await openHistory(page, "Savings");
+    const select = history
+      .getByTestId("filing")
+      .getByLabel("Liquidity", { exact: true });
+    await page.route(/\/api\/records/, (route) => route.abort());
+    await select.selectOption({ label: "Cash" });
+    await expect(page.getByRole("alert").first()).toContainText(/not saved/i);
+    await expect(select.locator("option:checked")).toHaveText("Not filed");
+    await closeHistory(page);
+    const row = holdingRow(page, "Savings");
+    await expect(row).not.toContainText("Liquidity");
+    await expect(row).not.toContainText("Cash");
+  });
+
+  const filedTwice = async (page: import("@playwright/test").Page) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await defineDimensions(page, {
+      Liquidity: ["Cash", "Locked"],
+      Region: ["Home"],
+    });
+    await fileHolding(page, "Savings", "Liquidity", "Cash");
+    await fileHolding(page, "Savings", "Region", "Home");
+    const row = holdingRow(page, "Savings");
+    await expect(row).toContainText("Cash");
+    await expect(row).toContainText("Home");
+  };
+
+  test("dimensions / Changing dimensions under filed holdings / Category deleted", async ({
+    page,
+  }) => {
+    await filedTwice(page);
+    await openDimensions(page);
+    await dimensionEl(page, "Liquidity")
+      .getByTestId("category")
+      .filter({ hasText: "Cash" })
+      .getByRole("button", { name: "Delete category" })
+      .click();
+    await expect(
+      dimensionEl(page, "Liquidity")
+        .getByTestId("category")
+        .filter({ hasText: "Cash" }),
+    ).toHaveCount(0);
+    await closeDimensions(page);
+    const row = holdingRow(page, "Savings");
+    await expect(row).not.toContainText("Cash");
+    await expect(row).toContainText("Home");
+    await expect(row).toContainText(/1\D?000/);
+  });
+
+  test("dimensions / Changing dimensions under filed holdings / Dimension deleted", async ({
+    page,
+  }) => {
+    await filedTwice(page);
+    await openDimensions(page);
+    const dim = dimensionEl(page, "Liquidity");
+    await dim.getByRole("button", { name: "Delete dimension" }).click();
+    await dim.getByRole("button", { name: "Confirm delete" }).click();
+    await expect(
+      page.getByTestId("dimensions").getByTestId("dimension"),
+    ).toHaveCount(1);
+    await closeDimensions(page);
+    const row = holdingRow(page, "Savings");
+    await expect(row).not.toContainText("Liquidity");
+    await expect(row).not.toContainText("Cash");
+    await expect(row).toContainText("Home");
+    await expect(row).toContainText(/1\D?000/);
+  });
+
+  test("dimensions / Changing dimensions under filed holdings / Category renamed", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await defineDimensions(page, { Liquidity: ["Cash"] });
+    await fileHolding(page, "Savings", "Liquidity", "Cash");
+    await expect(holdingRow(page, "Savings")).toContainText("Cash");
+    await openDimensions(page);
+    const cash = dimensionEl(page, "Liquidity")
+      .getByTestId("category")
+      .filter({ hasText: "Cash" });
+    await cash.getByRole("button", { name: "Rename category" }).click();
+    await cash.getByLabel("Name", { exact: true }).fill("Instant");
+    await cash.getByRole("button", { name: "Save name" }).click();
+    await expect(
+      dimensionEl(page, "Liquidity")
+        .getByTestId("category")
+        .filter({ hasText: "Instant" }),
+    ).toHaveCount(1);
+    await closeDimensions(page);
+    const row = holdingRow(page, "Savings");
+    await expect(row).toContainText("Instant");
+    await expect(row).not.toContainText("Cash");
+  });
+
+  test("dimensions / Dimensions are optional / No dimensions", async ({
+    page,
+  }) => {
+    await createVault(page);
+    const noPrompt = /dimension|categor/i;
+    // The add form asks for no dimension or category.
+    await expect(page.getByLabel(noPrompt)).toHaveCount(0);
+    await addHolding(page, "Savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await expect(page.getByLabel(noPrompt)).toHaveCount(0);
+    const form = await openUpdate(page);
+    const updateRow = form.getByTestId("update-row").filter({
+      hasText: "Savings",
+    });
+    await expect(updateRow).toContainText(/1\D?000/);
+    await expect(form.getByLabel(noPrompt)).toHaveCount(0);
+    await form.getByLabel("Savings", { exact: true }).fill("1200");
+    await form.getByRole("button", { name: "Save values" }).click();
+    await expect(holdingRow(page, "Savings")).toContainText(/1\D?200/);
+    await expect(page.getByTestId("net-worth")).toContainText(/1\D?200/);
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    // No row shows a filing and nothing asks for one.
+    await expect(page.getByTestId("dimensions")).toHaveCount(0);
+    await expect(page.getByLabel(noPrompt)).toHaveCount(0);
+    await expect(page.getByTestId("holding")).not.toContainText(noPrompt);
+  });
+
+  test("dimensions / Dimensions are optional / Holding left unfiled", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await addHolding(page, "Cash box", "50");
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    await defineDimensions(page, { Liquidity: ["Cash"] });
+    await fileHolding(page, "Savings", "Liquidity", "Cash");
+    await expect(holdingRow(page, "Savings")).toContainText("Liquidity");
+    const text = (await holdingRow(page, "Cash box").innerText()).replace(
+      "Cash box",
+      "",
+    );
+    expect(text).not.toContain("Liquidity");
+    expect(text).not.toContain("Cash");
+    expect(text).not.toMatch(/missing|unfiled|not filed|no category|required/i);
+    await expect(page.getByRole("alert")).toHaveCount(0);
+  });
+});

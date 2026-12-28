@@ -424,3 +424,111 @@ export function pastSaturday(): { saturday: string; friday: string } {
   while (new Date(isoDate(days) + "T12:00:00").getDay() !== 6) days -= 1;
   return { saturday: isoDate(days), friday: isoDate(days - 1) };
 }
+
+/*
+ * UI conventions the scenario tests rely on for dimensions.
+ *
+ * - A button "Dimensions" on the main screen opens a section (testid
+ *   "dimensions") with a button "Close". In it a form with the accessible name
+ *   "Add dimension" has a field labelled "Name" and a button "Add dimension".
+ *   Errors and failures appear in an element with role alert.
+ * - Each dimension is an element with testid "dimension" showing its name. In
+ *   it: buttons "Rename dimension" (shows a field labelled "Name" and a button
+ *   "Save name") and "Delete dimension" (shows the buttons "Confirm delete" and
+ *   "Cancel"); a field labelled "Category name" and a button "Add category";
+ *   each category is an element with testid "category" showing its name, with
+ *   the buttons "Rename category" (field "Name" and button "Save name" inside
+ *   that category) and "Delete category" (immediate, no confirmation).
+ * - The history of a holding (testid "history") holds an element with testid
+ *   "filing" with one select per dimension, labelled with the dimension's name,
+ *   with the option "Not filed" and one option per category. Choosing an option
+ *   saves at once. After a failed save the select shows the old choice again and
+ *   an alert appears.
+ * - Rows of the list of holdings (testid "holding") show for each filed
+ *   dimension its name and the category name as text; unfiled dimensions are
+ *   not shown. The history of an archived holding shows the filing the same way.
+ */
+
+/** Opens the dimensions section from the open vault. */
+export async function openDimensions(page: Page): Promise<Locator> {
+  await page.getByRole("button", { name: "Dimensions", exact: true }).click();
+  const section = page.getByTestId("dimensions");
+  await expect(section).toBeVisible();
+  return section;
+}
+
+/** Closes the dimensions section. */
+export async function closeDimensions(page: Page): Promise<void> {
+  await page
+    .getByTestId("dimensions")
+    .getByRole("button", { name: "Close", exact: true })
+    .click();
+  await expect(page.getByTestId("dimensions")).toHaveCount(0);
+}
+
+/** The element of a dimension in the open dimensions section. */
+export function dimensionEl(page: Page, name: string): Locator {
+  return page
+    .getByTestId("dimensions")
+    .getByTestId("dimension")
+    .filter({ hasText: name });
+}
+
+/** Adds a category to a dimension in the open dimensions section. */
+export async function addCategory(
+  page: Page,
+  dimension: string,
+  category: string,
+): Promise<void> {
+  const dim = dimensionEl(page, dimension);
+  await dim.getByLabel("Category name", { exact: true }).fill(category);
+  await dim.getByRole("button", { name: "Add category" }).click();
+}
+
+/** Adds a dimension with categories in the open dimensions section. */
+export async function addDimension(
+  page: Page,
+  name: string,
+  categories: string[] = [],
+): Promise<void> {
+  const section = page.getByTestId("dimensions");
+  const form = section.getByRole("form", { name: "Add dimension" });
+  await form.getByLabel("Name", { exact: true }).fill(name);
+  await form.getByRole("button", { name: "Add dimension" }).click();
+  await expect(dimensionEl(page, name)).toHaveCount(1);
+  for (const category of categories) {
+    await addCategory(page, name, category);
+    await expect(
+      dimensionEl(page, name).getByTestId("category").filter({
+        hasText: category,
+      }),
+    ).toHaveCount(1);
+  }
+}
+
+/** Opens the dimensions, defines them, and closes the section again. */
+export async function defineDimensions(
+  page: Page,
+  dimensions: Record<string, string[]>,
+): Promise<void> {
+  await openDimensions(page);
+  for (const [name, categories] of Object.entries(dimensions)) {
+    await addDimension(page, name, categories);
+  }
+  await closeDimensions(page);
+}
+
+/** Files a holding in a category (or "Not filed") through its history. */
+export async function fileHolding(
+  page: Page,
+  holding: string,
+  dimension: string,
+  category: string,
+): Promise<void> {
+  const history = await openHistory(page, holding);
+  await history
+    .getByTestId("filing")
+    .getByLabel(dimension, { exact: true })
+    .selectOption({ label: category });
+  await closeHistory(page);
+}
