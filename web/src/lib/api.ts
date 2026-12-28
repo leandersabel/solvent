@@ -82,6 +82,15 @@ export const api = {
         auth_key,
       },
     ),
+  account: () =>
+    call<{ username: string; salt: string; wrapped_key: string }>(
+      "GET",
+      "/api/account",
+    ),
+  changePassword: (body: unknown) =>
+    call<object>("POST", "/api/account/password", body),
+  deleteAccount: (auth_key: string) =>
+    call<object>("DELETE", "/api/account", { auth_key }),
   logout: () => call<object>("POST", "/api/logout", {}),
   records: () =>
     call<{ records: StoredRecord[] }>("GET", "/api/records").then(

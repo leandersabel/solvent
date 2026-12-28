@@ -5,6 +5,8 @@
   import { passwordProblem } from "./lib/password";
   import {
     addHolding,
+    changePassword,
+    deleteAccount,
     archiveHolding,
     correctValue,
     createAdmin,
@@ -60,6 +62,12 @@
   let renaming = $state(false);
   let newName = $state("");
   let confirmDelete = $state(false);
+  let account = $state(false);
+  let currentPw = $state("");
+  let newPw = $state("");
+  let changed = $state(false);
+  let deletingAccount = $state(false);
+  let deletePw = $state("");
 
   const active = $derived((vault?.holdings ?? []).filter((h) => !h.archived));
   const archived = $derived((vault?.holdings ?? []).filter((h) => h.archived));
@@ -73,6 +81,10 @@
     correcting = null;
     renaming = false;
     confirmDelete = false;
+    account = false;
+    currentPw = newPw = deletePw = "";
+    changed = false;
+    deletingAccount = false;
     problems = [];
   }
 
@@ -370,6 +382,59 @@
     });
   }
 
+  async function savePassword(event: SubmitEvent) {
+    event.preventDefault();
+    const current = vault;
+    if (!current) return;
+    changed = false;
+    const weak = passwordProblem(newPw);
+    if (weak) {
+      problems = [weak];
+      return;
+    }
+    busy = true;
+    problems = [];
+    try {
+      await changePassword(current, currentPw, newPw);
+      currentPw = newPw = "";
+      changed = true;
+    } catch (e) {
+      problems = [
+        e instanceof ApiError && e.code === "wrong_password"
+          ? "The current password is wrong."
+          : e instanceof ApiError && e.status === 429
+            ? "Too many attempts. Try again later."
+            : "The password was not changed. Check the connection and try again.",
+      ];
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function removeOwnAccount(event: SubmitEvent) {
+    event.preventDefault();
+    busy = true;
+    problems = [];
+    try {
+      await deleteAccount(deletePw);
+      vault = null;
+      name = value = "";
+      password = username = "";
+      resetScreens();
+      view = "signin";
+    } catch (e) {
+      problems = [
+        e instanceof ApiError && e.code === "wrong_password"
+          ? "The password is wrong."
+          : e instanceof ApiError && e.status === 429
+            ? "Too many attempts. Try again later."
+            : "The account was not deleted. Check the connection and try again.",
+      ];
+    } finally {
+      busy = false;
+    }
+  }
+
   function escape(event: KeyboardEvent) {
     if (event.key === "Escape") confirmDelete = false;
   }
@@ -484,7 +549,10 @@
     </section>
   {:else if vault}
     <header class="field">
-      <div class="bar"><button class="quiet" onclick={lockVault}>Lock</button></div>
+      <div class="bar">
+        <button class="quiet" onclick={() => { resetScreens(); account = true; }}>Account</button>
+        <button class="quiet" onclick={lockVault}>Lock</button>
+      </div>
       <p class="label">Net worth</p>
       <p class="net" data-testid="net-worth">
         <span class="cur">{vault.currency}</span>
@@ -507,7 +575,38 @@
         </div>
       </dl>
     </header>
-    {#if selected}
+    {#if account}
+      <section class="holdings" data-testid="account">
+        <h2>Account</h2>
+        <form onsubmit={savePassword} novalidate>
+          <label>Current password <input type="password" autocomplete="current-password" bind:value={currentPw} /></label>
+          <label>New password <input type="password" autocomplete="new-password" bind:value={newPw} /></label>
+          <button class="main" disabled={busy}>Change password</button>
+        </form>
+        {#if changed}
+          <p role="status">Password changed.</p>
+        {/if}
+        {#if deletingAccount}
+          <form onsubmit={removeOwnAccount} novalidate>
+            <p>Deleting the account destroys the vault and everything in it for good.</p>
+            <label>Password <input type="password" autocomplete="current-password" bind:value={deletePw} /></label>
+            <span class="acts">
+              <button class="quiet dark" disabled={busy}>Confirm delete account</button>
+              <button type="button" class="quiet dark" onclick={() => { deletingAccount = false; deletePw = ""; problems = []; }}>Cancel</button>
+            </span>
+          </form>
+        {/if}
+        {#if problems.length}
+          <p role="alert">{problems.join(" ")}</p>
+        {/if}
+        <p class="acts">
+          {#if !deletingAccount}
+            <button class="quiet dark" onclick={() => { deletingAccount = true; problems = []; changed = false; }}>Delete account</button>
+          {/if}
+          <button class="quiet dark" onclick={resetScreens}>Close</button>
+        </p>
+      </section>
+    {:else if selected}
       <section class="holdings" data-testid="history">
         <h2>{selected.name}</h2>
         {#if selected.archived}<p class="note">Archived</p>{/if}
@@ -688,6 +787,7 @@
   }
   .bar {
     display: flex;
+    gap: 0.5rem;
     justify-content: flex-end;
   }
   button.quiet {
