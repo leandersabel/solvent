@@ -44,7 +44,7 @@ test.describe("net-worth", () => {
     await expect(page.getByTestId("holding")).toHaveCount(1);
     await recordValues(page, { Savings: "1000" }, isoMonthsAgo(13));
     await recordValues(page, { Savings: "1800" });
-    expect(await changeFigure(page)).toBe("+500");
+    expect(await changeFigure(page)).toBe("+800");
     await choosePeriod(page, "5 years");
     await expect(page.getByTestId("change")).toContainText("CHF");
     await expect.poll(() => changeFigure(page)).toBe("+1300");
