@@ -1,3 +1,5 @@
+import type { Market } from "./rates";
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -91,6 +93,11 @@ export const api = {
     call<object>("POST", "/api/account/password", body),
   deleteAccount: (auth_key: string) =>
     call<object>("DELETE", "/api/account", { auth_key }),
+  /** Market rates of a date. The date is all the server is told. */
+  rates: (date: string) =>
+    call<{ rates: Market }>("GET", `/api/rates?date=${date}`).then(
+      (r) => r.rates,
+    ),
   logout: () => call<object>("POST", "/api/logout", {}),
   records: () =>
     call<{ records: StoredRecord[] }>("GET", "/api/records").then(

@@ -9,5 +9,5 @@
 
 ## 3. Browser
 
-- [ ] 3.1 Units, rate records and exact conversion in `lib/`, with unit tests
-- [ ] 3.2 Unit choice and rate fields in the add, update-all and correct forms; units, converted values and rates in the lists, history and totals
+- [x] 3.1 Units, rate records and exact conversion in `lib/`, with unit tests
+- [x] 3.2 Unit choice and rate fields in the add, update-all and correct forms; units, converted values and rates in the lists, history and totals
