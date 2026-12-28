@@ -53,6 +53,71 @@ export function showsDate(text: string, iso: string): boolean {
   return candidates.some((c) => hay.includes(norm(c)));
 }
 
+/*
+ * UI conventions the scenario tests rely on for updating and managing holdings.
+ *
+ * - Button "Update all holdings" opens a form with the accessible name
+ *   "Update all holdings" (role form). In it: a "Date" field (starts as today),
+ *   one row per active holding (testid "update-row") showing the holding's last
+ *   value and its date, one input labelled exactly by the holding's name, and a
+ *   button "Save values". Errors and failures appear in an element with role alert.
+ * - Opening a holding's history: a button named exactly after the holding. The
+ *   history (testid "history") holds one row per recorded value (testid "value")
+ *   with its value and date, plus buttons "Rename", "Archive", "Delete" and "Close".
+ *   Each value row has buttons "Correct" and "Remove".
+ * - "Correct" shows a field labelled "Value" (holding the value as entered) and a
+ *   button "Save correction". "Rename" shows a field labelled "Name" and a button
+ *   "Save name". Both fields are inside the history.
+ * - "Delete" asks for confirmation with a button "Confirm delete"; Escape cancels.
+ * - Active holdings are rows with testid "holding"; archived ones are rows with
+ *   testid "archived-holding", and a button named after the holding opens its history.
+ */
+
+/** The row of an active holding in the list. */
+export function holdingRow(page: Page, name: string): Locator {
+  return page.getByTestId("holding").filter({ hasText: name });
+}
+
+/** Opens the update-all form. */
+export async function openUpdate(page: Page): Promise<Locator> {
+  await page.getByRole("button", { name: "Update all holdings" }).click();
+  const form = page.getByRole("form", { name: "Update all holdings" });
+  await expect(form).toBeVisible();
+  return form;
+}
+
+/** Updates all holdings in one pass: opens the form, fills the values and saves. */
+export async function updateAll(
+  page: Page,
+  values: Record<string, string>,
+  date?: string,
+): Promise<Locator> {
+  const form = await openUpdate(page);
+  if (date) await form.getByLabel("Date").fill(date);
+  for (const [name, value] of Object.entries(values)) {
+    await form.getByLabel(name, { exact: true }).fill(value);
+  }
+  await form.getByRole("button", { name: "Save values" }).click();
+  return form;
+}
+
+/** Opens the history of a holding, active or archived. */
+export async function openHistory(page: Page, name: string): Promise<Locator> {
+  await page.getByRole("button", { name, exact: true }).click();
+  const history = page.getByTestId("history");
+  await expect(history).toBeVisible();
+  return history;
+}
+
+/** Closes an open history. */
+export async function closeHistory(page: Page): Promise<void> {
+  await page
+    .getByTestId("history")
+    .getByRole("button", { name: "Close" })
+    .click();
+  await expect(page.getByTestId("history")).toHaveCount(0);
+}
+
 /** Creates a vault through the UI from a fresh invite link and leaves it open. */
 export async function createVault(
   page: Page,
@@ -111,7 +176,7 @@ export async function signIn(
 }
 
 export async function lock(page: Page): Promise<void> {
-  await page.getByRole("button", { name: "Lock" }).click();
+  await page.getByRole("button", { name: "Lock", exact: true }).click();
   await expect(page.getByRole("button", { name: "Open vault" })).toBeVisible();
 }
 

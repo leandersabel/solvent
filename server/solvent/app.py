@@ -348,6 +348,16 @@ def create_app() -> Flask:
         conn.execute("COMMIT")
         return jsonify({})
 
+    @app.delete("/api/records/<record_id>")
+    def delete_record(record_id: str) -> tuple[Response, int] | Response:
+        account = current_account()
+        if account is None:
+            return error("unauthorized", 401)
+        if not ID_PATTERN.match(record_id):
+            return error("invalid", 400)
+        conn.execute("DELETE FROM records WHERE account_id = ? AND id = ?", (account, record_id))
+        return jsonify({})
+
     @app.get("/", defaults={"path": "index.html"})
     @app.get("/<path:path>")
     def serve_static(path: str) -> Response:

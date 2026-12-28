@@ -15,7 +15,7 @@ export function parseValue(text: string): string | null {
     .split(".");
   if (frac.length > DECIMALS || whole.length > 15) return null;
   const w = whole.replace(/^0+(?=\d)/, "") || "0";
-  const f = frac.replace(/0+$/, "");
+  const f = frac;
   const zero = /^0*$/.test(w + f);
   return `${neg && !zero ? "-" : ""}${w}${f ? "." + f : ""}`;
 }
