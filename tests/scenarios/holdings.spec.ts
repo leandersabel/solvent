@@ -163,16 +163,60 @@ test.describe("holdings", () => {
     );
   });
 
-  test("holdings / Updating all holdings / Saving fails", async ({ page }) => {
-    await createVault(page);
+  test("holdings / Updating all holdings / Saving fails", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    const { username, password } = await createVault(page);
     await addHolding(page, "Savings", "1000");
     await expect(page.getByTestId("holding")).toHaveCount(1);
-    await page.route(/\/api\/records/, (route) => route.abort());
-    const form = await updateAll(page, { Savings: "1300" });
+    await addHolding(page, "Mortgage", "-500000");
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    // The server is unreachable from the second save on: the first value of
+    // the pass is stored, the second is not.
+    let puts = 0;
+    await page.route(/\/api\/records/, (route) => {
+      if (route.request().method() !== "PUT") return route.continue();
+      puts += 1;
+      return puts === 1 ? route.continue() : route.abort();
+    });
+    const form = await updateAll(page, {
+      Savings: "1300",
+      Mortgage: "-480000",
+    });
     await expect(page.getByRole("alert")).toContainText(/not saved/i);
     await expect(form.getByLabel("Savings", { exact: true })).toHaveValue(
       "1300",
     );
+    await expect(form.getByLabel("Mortgage", { exact: true })).toHaveValue(
+      "-480000",
+    );
+    // The server works again and the user retries with other numbers.
+    await page.unroute(/\/api\/records/);
+    await form.getByLabel("Savings", { exact: true }).fill("1400");
+    await form.getByLabel("Mortgage", { exact: true }).fill("-470000");
+    await form.getByRole("button", { name: "Save values" }).click();
+    await expect(holdingRow(page, "Savings")).toContainText(/1\D?400/);
+    await expect(holdingRow(page, "Mortgage")).toContainText(/470\D?000/);
+    // What the server holds: one value per holding for that date.
+    const other = await freshPage(browser, baseURL);
+    await other.goto("/");
+    await signIn(other, username, password);
+    await expect(other.getByTestId("holding")).toHaveCount(2);
+    for (const [name, now] of [
+      ["Savings", "1400"],
+      ["Mortgage", "-470000"],
+    ]) {
+      const history = await openHistory(other, name);
+      const rows = history.getByTestId("value");
+      await expect(rows).toHaveCount(1);
+      const text = norm(await rows.innerText());
+      expect(text).toContain(now);
+      expect(showsDate(text, isoDate())).toBe(true);
+      await closeHistory(other);
+    }
+    await other.context().close();
   });
 
   test("holdings / Untouched holdings / Holding left empty", async ({
