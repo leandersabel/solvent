@@ -1,6 +1,16 @@
+import type { Page } from "@playwright/test";
 import { STRONG, expect, invite, test } from "./fixtures";
 import {
   addHolding,
+  archiveOn,
+  changeFigure,
+  chooseFormats,
+  choosePeriod,
+  chooseRange,
+  isoDate,
+  isoMonthsAgo,
+  recordValues,
+  showsDate,
   addHoldingIn,
   mockRates,
   createVault,
@@ -14,6 +24,133 @@ import {
 } from "./helpers";
 
 test.describe("net-worth", () => {
+  const net = (page: Page) => figure(page.getByTestId("net-worth"));
+
+  test("net-worth / Choice of period / Default period", async ({ page }) => {
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "Savings", "1000", isoMonthsAgo(13));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await recordValues(page, { Savings: "1800" });
+    await expect(page.getByTestId("change")).toContainText("CHF");
+    expect(await changeFigure(page)).toBe("+800");
+    const period = await page.getByTestId("period").innerText();
+    expect(showsDate(period, isoMonthsAgo(12))).toBe(true);
+    expect(showsDate(period, isoDate())).toBe(true);
+  });
+
+  test("net-worth / Choice of period / Longer period", async ({ page }) => {
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "Savings", "500", isoDate(0, -3));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await recordValues(page, { Savings: "1000" }, isoMonthsAgo(13));
+    await recordValues(page, { Savings: "1800" });
+    expect(await changeFigure(page)).toBe("+500");
+    await choosePeriod(page, "5 years");
+    await expect(page.getByTestId("change")).toContainText("CHF");
+    await expect.poll(() => changeFigure(page)).toBe("+1300");
+  });
+
+  test("net-worth / Choice of period / Everything", async ({ page }) => {
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "Savings", "500", isoDate(0, -7));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await recordValues(page, { Savings: "1800" });
+    await choosePeriod(page, "Everything");
+    await expect(page.getByTestId("change")).toContainText("CHF");
+    await expect.poll(() => changeFigure(page)).toBe("+1300");
+    const period = await page.getByTestId("period").innerText();
+    expect(showsDate(period, isoDate(0, -7))).toBe(true);
+  });
+
+  test("net-worth / Choice of period / Custom range", async ({ page }) => {
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "Savings", "500", isoDate(0, -3));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await recordValues(page, { Savings: "1000" }, isoDate(0, -2));
+    await recordValues(page, { Savings: "1800" });
+    await chooseRange(page, isoMonthsAgo(30), isoMonthsAgo(6));
+    await expect(page.getByTestId("change")).toContainText("CHF");
+    await expect.poll(() => changeFigure(page)).toBe("+500");
+    expect(await net(page)).toBe("1800");
+  });
+
+  test("net-worth / Choice of period / Dates of the period", async ({
+    page,
+  }) => {
+    await createVault(page, { currency: "CHF" });
+    await chooseFormats(page, { order: "Day-month-year" });
+    const dmy = (iso: string) => iso.split("-").reverse().join(".");
+    const period = page.getByTestId("period");
+    await expect(period).toContainText(dmy(isoMonthsAgo(12)));
+    await expect(period).toContainText(dmy(isoDate()));
+    const text = await period.innerText();
+    expect(text).not.toContain(isoMonthsAgo(12));
+    expect(text.indexOf(dmy(isoMonthsAgo(12)))).toBeLessThan(
+      text.indexOf(dmy(isoDate())),
+    );
+  });
+
+  test("net-worth / Net worth on a date / Start before the first value", async ({
+    page,
+  }) => {
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "Savings", "1000", isoMonthsAgo(3));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await recordValues(page, { Savings: "1500" });
+    await expect(page.getByTestId("change")).toContainText("CHF");
+    expect(await changeFigure(page)).toBe("+500");
+    const period = await page.getByTestId("period").innerText();
+    expect(showsDate(period, isoMonthsAgo(3))).toBe(true);
+    expect(showsDate(period, isoMonthsAgo(12))).toBe(false);
+  });
+
+  test("net-worth / Net worth on a date / Holding in another currency", async ({
+    page,
+  }) => {
+    await mockRates(page, { CHF: "1", USD: "1" });
+    await createVault(page, { currency: "CHF" });
+    await addHoldingIn(page, "Cash", "100", "USD", "0.9", isoMonthsAgo(13));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await recordValues(page, { Cash: "100" }, undefined, { USD: "1" });
+    await expect(page.getByTestId("change")).toContainText("CHF");
+    expect(await changeFigure(page)).toBe("+10");
+  });
+
+  test("net-worth / Net worth on a date / Archived holding", async ({
+    page,
+  }) => {
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "Savings", "1000", isoMonthsAgo(13));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await addHolding(page, "Old", "300", isoMonthsAgo(13));
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    await archiveOn(page, "Old", isoMonthsAgo(6));
+    await expect(page.getByTestId("change")).toContainText("CHF");
+    await expect.poll(() => changeFigure(page)).toBe("-300");
+  });
+
+  test("net-worth / Change over a period / Fall in net worth", async ({
+    page,
+  }) => {
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "Savings", "1000", isoMonthsAgo(13));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await recordValues(page, { Savings: "400" });
+    await expect(page.getByTestId("change")).toContainText("CHF");
+    expect(await changeFigure(page)).toBe("-600");
+  });
+
+  test("net-worth / Change over a period / Change from the figures as shown", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "0.40", isoMonthsAgo(13));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await recordValues(page, { Savings: "0.60" });
+    expect(await figure(page.getByTestId("start-net-worth"))).toBe("0");
+    expect(await net(page)).toBe("1");
+    expect(await changeFigure(page)).toBe("+1");
+  });
   test("net-worth / Net worth on the main screen / Assets and debts", async ({
     page,
   }) => {
