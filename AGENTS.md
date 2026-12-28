@@ -52,7 +52,7 @@ An issue is one piece of work, from the first idea to the merge. Work on GitHub 
 | `question` | Waits for an answer from the product owner |
 | `help wanted` | Waits for the product owner because an agent is stuck |
 
-Anyone may open an issue. Only one with `ready` exists for you. Add `ready` yourself only to a bug you found and to an enhancement that `product.md` already covers, never to an issue someone else opened.
+Anyone may open an issue. Only one with `ready` exists for you. When you open a bug, or an enhancement that `product.md` already covers, always give it `ready` as well, because nothing happens to it otherwise. Never add `ready` to any other issue or to one someone else opened.
 
 - **Description.** It holds the present: what is wanted, the details the product owner settled, and your plan in plain language once you have one, with a link to the branch. Rewrite it when something changes. List as work only what has a result someone can see. A technical choice guides that work and is never a task of its own. Exact scenarios and build steps live in the OpenSpec change on the branch `change/issue-<number>`.
 - **Comments.** They are conversation. Move what the product owner decides into the description and the delta.
@@ -138,7 +138,7 @@ Workflows in `.github/workflows/` start you on GitHub. Never change `.github/`. 
   If you change nothing, the workflow posts your closing message on the issue and adds `help wanted`. So close with a message the product owner can understand.
 
   A session ends after 50 minutes or as soon as you end your turn, and a new one continues from what is pushed. So wait for tests and subagents to finish before you end your turn, and push the branch after every commit, including those of subagents. When the change is verified and archived, open a pull request with `gh pr create` whose body closes the issue, or only refers to it while slices are left, turn on auto-merge with `gh pr merge --auto --merge <branch>` and stop.
-- **QA.** Start the build you are given, from its files in `dist/`, as described under Project, and use it as a person would, on a computer and at phone width. Compare what it does with the living spec and `product.md`, with most time on what changed recently and on what the scenario tests do not reach. Open a bug for each break that no approved issue covers, and put screenshots into `qa/`. Change no code. End with a short summary of what you tested and found.
+- **QA.** Start the build you are given, from its files in `dist/`, as described under Project, and use it as a person would, on a computer and at phone width. Compare what it does with the living spec and `product.md`, with most time on what changed recently and on what the scenario tests do not reach. Open a bug with the labels `bug` and `ready` for each break that no approved issue covers, and put screenshots into `qa/`. Change no code. End with a short summary of what you tested and found.
 - **Candidate.** For the version you are given, write the release notes and the report into `release/notes.md` and the evidence files into `release/`, without subfolders.
 
 ## Rules
