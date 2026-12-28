@@ -913,8 +913,8 @@
     </section>
   {:else if vault}
     {#snippet when(date: string)}
-      <span class="date">{formatDate(date, vault?.formats.dateOrder ?? "ymd")}</span>
-      <span class="date" data-testid="age">{age(date, today())}</span>
+      <span class="when"><span class="date">{formatDate(date, vault?.formats.dateOrder ?? "ymd")}</span>
+      <span class="date" data-testid="age">{age(date, today())}</span></span>
     {/snippet}
     {#snippet rateNote(rec: string | undefined, mkt: { rate: string; day: string } | null, current: string, use: () => void)}
       {#if mkt && rec !== undefined && mkt.rate !== rec}
@@ -1441,6 +1441,11 @@
     font-size: 0.8rem;
     color: #4d7782;
   }
+  .when {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 0.5rem;
+  }
   .fig {
     text-align: right;
     min-width: 6ch;
@@ -1488,7 +1493,7 @@
     li {
       grid-template-columns: 1fr auto;
     }
-    .date {
+    .when {
       grid-row: 2;
       grid-column: 1;
     }

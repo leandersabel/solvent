@@ -286,6 +286,41 @@ test.describe("net-worth", () => {
     await expect(page.getByTestId("holding")).toHaveCount(1);
     expect(await hasNoHorizontalOverflow(page)).toBe(true);
   });
+  test("net-worth / Works on a phone / Date and age of a holding on a phone", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 740 });
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "Checking", "250");
+    const row = page.getByTestId("holding");
+    await expect(row).toHaveCount(1);
+
+    const boxes = [];
+    for (const part of [
+      row.getByRole("button", { name: "Checking" }),
+      row.getByText(/^\d{4}-\d{2}-\d{2}$/),
+      row.getByTestId("age"),
+      row.getByText("250", { exact: true }),
+    ]) {
+      await expect(part).toBeVisible();
+      const box = await part.boundingBox();
+      expect(box).not.toBeNull();
+      boxes.push(box!);
+    }
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i];
+        const b = boxes[j];
+        const apart =
+          a.x + a.width <= b.x ||
+          b.x + b.width <= a.x ||
+          a.y + a.height <= b.y ||
+          b.y + b.height <= a.y;
+        expect(apart, `parts ${i} and ${j} overlap`).toBe(true);
+      }
+    }
+  });
+
   test("net-worth / Totals in the main currency / Holding in another currency", async ({
     page,
   }) => {
