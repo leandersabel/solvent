@@ -15,10 +15,10 @@ Build the image with `docker build -t solvent .` and start it with a secret and 
 ```sh
 docker run -d --name solvent -e SOLVENT_SECRET=choose-a-long-random-string \
   -e SOLVENT_BASE_URL=https://solvent.example.com -v solvent:/data -p 8000:8000 solvent
-docker exec solvent solvent invite
+docker exec solvent solvent admin
 ```
 
-The second command prints an invite link. Serve Solvent over HTTPS, because the session cookie is `Secure`.
+The second command prints the invite link of the first administrator, and only while no administrator exists. Open it to create the administrator account. An administrator holds no vault. They create invite links for users on the administration screen, see the open ones and call one back. `docker exec solvent solvent invite` prints a user invite link on the machine. Serve Solvent over HTTPS, because the session cookie is `Secure`.
 
 ## Layout
 

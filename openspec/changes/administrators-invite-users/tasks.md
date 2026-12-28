@@ -8,8 +8,8 @@
 
 ## 2. Browser
 
-- [ ] 2.1 Create an administrator from an administrator invite link, sign in as one, and show the administration screen with create, list and call back of invites; verify with the scenario tests of this change.
+- [x] 2.1 Create an administrator from an administrator invite link, sign in as one, and show the administration screen with create, list and call back of invites; verify with the scenario tests of this change.
 
 ## 3. Documentation
 
-- [ ] 3.1 Describe `solvent admin` and the administration screen in README.md; verify the commands run as written.
+- [x] 3.1 Describe `solvent admin` and the administration screen in README.md; verify the commands run as written.

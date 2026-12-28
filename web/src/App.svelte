@@ -1,12 +1,13 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { ApiError, api } from "./lib/api";
+  import { ApiError, api, type OpenInvite } from "./lib/api";
   import { format, formatUnits, parseValue, toUnits } from "./lib/money";
   import { passwordProblem } from "./lib/password";
   import {
     addHolding,
     archiveHolding,
     correctValue,
+    createAdmin,
     createVault,
     deleteHolding,
     lastValue,
@@ -29,7 +30,7 @@
 
   const CURRENCIES = ["CHF", "EUR", "USD", "GBP", "JPY", "CAD", "AUD", "SEK", "NOK", "DKK"];
 
-  type View = "loading" | "invalid" | "create" | "signin" | "vault";
+  type View = "loading" | "invalid" | "create" | "create-admin" | "signin" | "vault" | "admin";
   let view = $state<View>("loading");
   let token = "";
   let vault = $state<Vault | null>(null);
@@ -40,6 +41,9 @@
   let password = $state("");
   let currency = $state("CHF");
   let understood = $state(false);
+
+  let openInvites = $state<OpenInvite[]>([]);
+  let newLink = $state("");
 
   let name = $state("");
   let value = $state("");
@@ -84,7 +88,8 @@
     }
     token = match[1]!;
     history.replaceState(null, "", location.pathname);
-    view = (await api.inviteValid(token).catch(() => false)) ? "create" : "invalid";
+    const kind = await api.inviteKind(token).catch(() => null);
+    view = kind === "user" ? "create" : kind === "admin" ? "create-admin" : "invalid";
   });
 
   function restartIdle() {
@@ -146,11 +151,59 @@
     });
   }
 
+  async function createAdministrator(event: SubmitEvent) {
+    event.preventDefault();
+    const found: string[] = [];
+    if (!username.trim()) found.push("Enter a username.");
+    const weak = passwordProblem(password);
+    if (weak) found.push(weak);
+    problems = found;
+    if (found.length) return;
+    await guarded(async () => {
+      await createAdmin(token, username.trim(), password);
+      await showAdmin();
+    });
+  }
+
   async function signIn(event: SubmitEvent) {
     event.preventDefault();
     await guarded(async () => {
-      vault = await openVault(username.trim(), password);
-      await show();
+      const opened = await openVault(username.trim(), password);
+      if (opened === "admin") await showAdmin();
+      else {
+        vault = opened;
+        await show();
+      }
+    });
+  }
+
+  async function showAdmin() {
+    password = "";
+    newLink = "";
+    openInvites = await api.invites();
+    view = "admin";
+  }
+
+  async function lockAdmin() {
+    openInvites = [];
+    newLink = "";
+    username = password = "";
+    view = "signin";
+    await lock();
+  }
+
+  async function createInvite() {
+    await mutate(async () => {
+      const made = await api.createInvite();
+      newLink = `${location.origin}/#/invite/${made.token}`;
+      openInvites = await api.invites();
+    });
+  }
+
+  async function callBack(id: string) {
+    await mutate(async () => {
+      await api.revokeInvite(id);
+      openInvites = await api.invites();
     });
   }
 
@@ -319,6 +372,40 @@
     <section class="card">
       <h1>Solvent</h1>
       <p role="alert">This link is not valid.</p>
+    </section>
+  {:else if view === "create-admin"}
+    <section class="card">
+      <h1>Solvent</h1>
+      <form onsubmit={createAdministrator} novalidate>
+        <label>Username <input name="username" autocomplete="username" bind:value={username} /></label>
+        <label>Password <input type="password" name="password" autocomplete="new-password" bind:value={password} /></label>
+        {#if problems.length}
+          <p role="alert">{problems.join(" ")}</p>
+        {/if}
+        <button class="main" disabled={busy}>Create administrator</button>
+      </form>
+    </section>
+  {:else if view === "admin"}
+    <section class="card" data-testid="admin-screen">
+      <div class="bar"><button class="quiet" onclick={lockAdmin}>Lock</button></div>
+      <h1>Administration</h1>
+      <button class="main" data-testid="invite-create" onclick={createInvite} disabled={busy}>Create invite</button>
+      {#if newLink}
+        <p>Link, shown only now:</p>
+        <p data-testid="invite-link" class="link">{newLink}</p>
+      {/if}
+      {#if problems.length}
+        <p role="alert">{problems.join(" ")}</p>
+      {/if}
+      <h2>Open invites</h2>
+      <ul>
+        {#each openInvites as inv (inv.id)}
+          <li data-testid="invite-row">
+            Expires {new Date(inv.expires_at * 1000).toLocaleString()}
+            <button class="quiet dark" data-testid="invite-revoke" onclick={() => callBack(inv.id)} disabled={busy}>Call back</button>
+          </li>
+        {/each}
+      </ul>
     </section>
   {:else if view === "create" || view === "signin"}
     <section class="card">
