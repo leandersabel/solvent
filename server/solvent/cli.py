@@ -50,5 +50,6 @@ def main() -> None:
         port=int(os.environ.get("SOLVENT_PORT", "8000")),
         threads=4,
         ident=None,
-        clear_untrusted_proxy_headers=True,
+        # Solvent reads X-Forwarded-For itself, and only for as many proxies as it is told to trust.
+        clear_untrusted_proxy_headers=False,
     )
