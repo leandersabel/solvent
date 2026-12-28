@@ -1,7 +1,7 @@
 name: next
 on:
   workflow_run:
-    workflows: [check, main, qa, backlog]
+    workflows: [check, main, qa, backlog, intent]
     types: [completed]
 permissions: {}
 jobs:
@@ -9,8 +9,9 @@ jobs:
     if: >-
       github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.conclusion != 'skipped' &&
-      ((github.event.workflow_run.name != 'check' && github.event.workflow_run.head_branch == 'main') ||
-      (github.event.workflow_run.name == 'check' && github.event.workflow_run.conclusion == 'failure' &&
+      ((contains(fromJSON('["main", "qa", "backlog"]'), github.event.workflow_run.name) && github.event.workflow_run.head_branch == 'main') ||
+      (github.event.workflow_run.name == 'intent' && github.event.workflow_run.conclusion != 'success') ||
+      (github.event.workflow_run.name == 'check' && github.event.workflow_run.conclusion != 'success' &&
       startsWith(github.event.workflow_run.head_branch, 'change/')))
     runs-on: ubuntu-latest
     permissions:
