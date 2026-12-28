@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { ApiError, api, type OpenInvite, type AccountRow } from "./lib/api";
+  import { changeOver, monthsBack, netWorthOn, periodDates, type PeriodKind } from "./lib/period";
   import { format, formatUnits, parseRate, parseValue } from "./lib/money";
   import { age, formatDate } from "./lib/display";
   import { marketRate, type Market } from "./lib/rates";
@@ -695,6 +696,15 @@
     if (event.key === "Escape") confirmDelete = false;
   }
 
+  let periodKind = $state<PeriodKind>("12m");
+  let rangeFrom = $state(monthsBack(today(), 12));
+  let rangeTo = $state(today());
+  const period = $derived(
+    vault ? periodDates(vault, periodKind, today(), rangeFrom, rangeTo) : null,
+  );
+  const startNet = $derived(vault && period ? netWorthOn(vault, period.start) : 0n);
+  const change = $derived(vault && period ? changeOver(vault, period) : 0n);
+
   const totals = $derived.by(() => {
     let assets = 0n;
     let debts = 0n;
@@ -843,6 +853,26 @@
           </dd>
         </div>
       </dl>
+      {#if period}
+        <div class="period" role="group" aria-label="Period">
+          {#each [["12m", "12 months"], ["5y", "5 years"], ["all", "Everything"], ["custom", "Custom range"]] as [k, label] (k)}
+            <button class="quiet" class:on={periodKind === k} aria-pressed={periodKind === k} onclick={() => (periodKind = k as PeriodKind)}>{label}</button>
+          {/each}
+        </div>
+        {#if periodKind === "custom"}
+          <div class="range">
+            <label>From <input type="date" bind:value={rangeFrom} max={today()} /></label>
+            <label>To <input type="date" bind:value={rangeTo} max={today()} /></label>
+          </div>
+        {/if}
+        <p class="label" data-testid="period">{formatDate(period.start, vault.formats.dateOrder)} – {formatDate(period.end, vault.formats.dateOrder)}</p>
+        <p class="label">Net worth at the start: <span data-testid="start-net-worth">{formatUnits(startNet, vault.formats.thousands)}</span></p>
+        <p class="change" data-testid="change">
+          <span class="label">Change</span>
+          <span class="fig">{change < 0n ? "-" : "+"}{formatUnits(change < 0n ? -change : change, vault.formats.thousands)}</span>
+          <span class="cur">{vault.currency}</span>
+        </p>
+      {/if}
     </header>
     {#if account}
       <section class="holdings" data-testid="account">
