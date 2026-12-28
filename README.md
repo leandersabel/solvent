@@ -10,15 +10,20 @@ A self-hosted net worth tracker. Each person keeps their own vault, encrypted so
 
 ## Running it
 
-Build the image with `docker build -t solvent .` and start it with a secret and a volume for the database:
+The secret is the only setting. Choose a long random string and keep it: Solvent refuses to start without `SOLVENT_SECRET` and says so. Everything else has a default.
+
+With Docker:
 
 ```sh
-docker run -d --name solvent -e SOLVENT_SECRET=choose-a-long-random-string \
-  -e SOLVENT_BASE_URL=https://solvent.example.com -v solvent:/data -p 8000:8000 solvent
+docker run -d --name solvent -e SOLVENT_SECRET=choose-a-long-random-string -v solvent:/data -p 8000:8000 ghcr.io/leandersabel/solvent:stable
 docker exec solvent solvent admin
 ```
 
-The second command prints the invite link of the first administrator, and only while no administrator exists. Open it to create the administrator account. An administrator holds no vault. They create invite links for users and for other administrators on the administration screen, see the open ones and call one back, and remove any account after confirming that this destroys its vault. The last administrator cannot be removed. `docker exec solvent solvent invite` prints a user invite link on the machine. Serve Solvent over HTTPS, because the session cookie is `Secure`.
+On TrueNAS: Apps, Discover Apps, Custom App, Install via YAML. Paste `truenas/app.yaml`, set `SOLVENT_SECRET`, and install. Then open the app's Shell screen and run `solvent admin`.
+
+`solvent admin` prints the invite link of the first administrator, and only while no administrator exists. Set `SOLVENT_BASE_URL` (for example `https://solvent.example.com`) to have the link start with the address people use. Open it to create the administrator account. An administrator holds no vault. They create invite links for users and for other administrators on the administration screen, see the open ones and call one back, and remove any account after confirming that this destroys its vault. The last administrator cannot be removed. `solvent invite` prints a user invite link on the machine. Serve Solvent over HTTPS, because the session cookie is `Secure`.
+
+The container runs as a numeric user that is not root, holds no setuid file, keeps everything but `/data` read-only to that user, and runs one server process with threads, with no container option needed.
 
 ## Layout
 

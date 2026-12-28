@@ -17,6 +17,7 @@ if not log.handlers:
     _handler.setFormatter(logging.Formatter("%(levelname)s solvent: %(message)s"))
     log.addHandler(_handler)
     log.setLevel(logging.INFO)
+    log.propagate = False
 
 USER = "user"
 ADDRESS = "address"

@@ -4,7 +4,6 @@ import base64
 import binascii
 import hashlib
 import hmac
-import logging
 import os
 import re
 import secrets
@@ -61,8 +60,6 @@ def _hash(token: str) -> str:
 def create_app() -> Flask:
     app = Flask(__name__, static_folder=None)
     app.config["MAX_CONTENT_LENGTH"] = 2 * MAX_ACCOUNT_BYTES
-    # Access lines carry the client address, so drop them even if the server is told to write them.
-    logging.getLogger("gunicorn.access").disabled = True
     secret = os.environ.get("SOLVENT_SECRET", "")
     if not secret:
         raise RuntimeError("SOLVENT_SECRET must be set")
