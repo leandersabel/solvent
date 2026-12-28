@@ -209,6 +209,14 @@ export async function openVault(
   } = await api.login(username, keys.auth);
   if (role === "admin") return "admin";
   const key = await unwrapDataKey(keys.master, accountId, wrapped_key);
+  return loadVault(accountId, key);
+}
+
+/** Reads and opens all records of the signed-in account. */
+export async function loadVault(
+  accountId: string,
+  key: CryptoKey,
+): Promise<Vault> {
   const stored = await api.records();
   let currency = "";
   let formats = DEFAULT_FORMATS;

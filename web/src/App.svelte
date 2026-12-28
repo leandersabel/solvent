@@ -9,6 +9,7 @@
   import { marketRate, type Market } from "./lib/rates";
   import { CURRENCIES, METALS, NAMED, hasMarket, unitCode, unitLabel } from "./lib/units";
   import { passwordProblem } from "./lib/password";
+  import { RestoreError, makeBackup, restoreBackup } from "./lib/backup";
   import {
     addCategory,
     addDimension,
@@ -105,6 +106,9 @@
   let currentPw = $state("");
   let newPw = $state("");
   let changed = $state(false);
+  let restored = $state(false);
+  let backupFile = $state<File | null>(null);
+  let backupPw = $state("");
   let deletingAccount = $state(false);
   let deletePw = $state("");
 
@@ -215,8 +219,67 @@
     catNames = {};
     currentPw = newPw = deletePw = "";
     changed = false;
+    restored = false;
+    backupFile = null;
+    backupPw = "";
     deletingAccount = false;
     problems = [];
+  }
+
+  async function downloadBackup() {
+    if (!vault) return;
+    busy = true;
+    problems = [];
+    restored = changed = false;
+    try {
+      const file = await makeBackup(vault);
+      const url = URL.createObjectURL(
+        new Blob([JSON.stringify(file)], { type: "application/json" }),
+      );
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `solvent-backup-${today()}.json`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      problems = ["The backup could not be made. Check the connection and try again."];
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function restoreFromFile(event: SubmitEvent) {
+    event.preventDefault();
+    if (!vault) return;
+    problems = [];
+    restored = changed = false;
+    if (!backupFile) {
+      problems = ["Choose the backup file to restore."];
+      return;
+    }
+    busy = true;
+    try {
+      vault = await restoreBackup(vault, await backupFile.text(), backupPw);
+      forgetMarkets();
+      backupFile = null;
+      backupPw = "";
+      restored = true;
+    } catch (e) {
+      const failure = e instanceof RestoreError ? e.failure : null;
+      problems = [
+        failure === "not_a_backup"
+          ? "This file is not a backup."
+          : failure === "newer_version"
+            ? "This backup comes from a newer version of Solvent. Update Solvent to restore it."
+            : failure === "wrong_password"
+              ? "This password does not open the backup."
+              : failure === "damaged"
+                ? "The backup is damaged and cannot be restored."
+                : "The backup was not restored. Check the connection and try again.",
+      ];
+    } finally {
+      busy = false;
+    }
   }
 
   function today(): string {
@@ -975,8 +1038,19 @@
             <option value=" ">Space</option>
           </select>
         </label>
+        <h3>Backup</h3>
+        <p><button class="quiet dark" onclick={downloadBackup} disabled={busy}>Download backup</button></p>
+        <form onsubmit={restoreFromFile} novalidate>
+          <p>Restoring replaces everything in this vault with the backup. Nothing is merged.</p>
+          <label>Backup file <input type="file" accept=".json,application/json" onchange={(e) => (backupFile = e.currentTarget.files?.[0] ?? null)} /></label>
+          <label>Backup password <input type="password" autocomplete="off" bind:value={backupPw} /></label>
+          <button class="main" disabled={busy}>Restore backup</button>
+        </form>
         {#if changed}
           <p role="status">Password changed.</p>
+        {/if}
+        {#if restored}
+          <p role="status">Backup restored.</p>
         {/if}
         {#if deletingAccount}
           <form onsubmit={removeOwnAccount} novalidate>
