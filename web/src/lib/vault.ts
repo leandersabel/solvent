@@ -37,9 +37,30 @@ export interface Holding {
   unit?: string;
   /** The date from which the holding counts as zero. */
   archived?: string;
+  /** The category the holding is filed in, by dimension id. */
+  filed?: Record<string, string>;
   version: number;
   /** Newest date first. */
   values: Value[];
+}
+
+export interface Category {
+  id: string;
+  name: string;
+}
+
+/** A way of filing holdings, with named categories. */
+export interface Dimension {
+  id: string;
+  name: string;
+  categories: Category[];
+  version: number;
+}
+
+/** The category a holding is filed in along a dimension. A deleted category counts as not filed. */
+export function categoryOf(h: Holding, d: Dimension): Category | undefined {
+  const id = h.filed?.[d.id];
+  return id ? d.categories.find((c) => c.id === id) : undefined;
 }
 
 /** The last value of a holding, if it has one. */
@@ -54,6 +75,7 @@ export interface Vault {
   currency: string;
   holdings: Holding[];
   rates: Rate[];
+  dimensions: Dimension[];
 }
 
 /** The unit of a holding. */
@@ -82,6 +104,11 @@ interface HoldingData {
   name: string;
   unit?: string;
   archived?: string;
+  filed?: Record<string, string>;
+}
+interface DimensionData {
+  name: string;
+  categories: Category[];
 }
 interface RateData {
   unit: string;
@@ -123,7 +150,7 @@ export async function createVault(
     wrapped_key: wrapped,
     records: [settings],
   });
-  return { accountId, key, currency, holdings: [], rates: [] };
+  return { accountId, key, currency, holdings: [], rates: [], dimensions: [] };
 }
 
 /** Creates an administrator account. It has no vault, so nothing is derived beyond the sign-in. */
@@ -162,6 +189,7 @@ export async function openVault(
   let currency = "";
   const found = new Map<string, { data: HoldingData; version: number }>();
   const rates: Rate[] = [];
+  const dimensions: Dimension[] = [];
   const values: (ValueData & { id: string; version: number })[] = [];
   for (const rec of stored) {
     const meta = {
@@ -175,6 +203,12 @@ export async function openVault(
     else if (rec.type === "holding")
       found.set(rec.id, {
         data: await openRecord<HoldingData>(key, meta, rec.data),
+        version: rec.version,
+      });
+    else if (rec.type === "dimension")
+      dimensions.push({
+        ...(await openRecord<DimensionData>(key, meta, rec.data)),
+        id: rec.id,
         version: rec.version,
       });
     else if (rec.type === "rate")
@@ -195,6 +229,7 @@ export async function openVault(
     name: h.data.name,
     archived: h.data.archived,
     unit: h.data.unit,
+    filed: h.data.filed,
     version: h.version,
     values: [],
   }));
@@ -208,7 +243,7 @@ export async function openVault(
     });
   }
   for (const h of holdings) h.values.sort(byDateDesc);
-  return { accountId, key, currency, holdings, rates };
+  return { accountId, key, currency, holdings, rates, dimensions };
 }
 
 function byDateDesc(a: Value, b: Value): number {
@@ -240,6 +275,7 @@ async function putHolding(vault: Vault, h: Holding): Promise<void> {
   const data: HoldingData = { name: h.name };
   if (h.unit) data.unit = h.unit;
   if (h.archived) data.archived = h.archived;
+  if (h.filed && Object.keys(h.filed).length) data.filed = h.filed;
   await api.put(
     await sealRecord(vault.key, meta(vault, "holding", h.id, h.version), data),
   );
@@ -358,6 +394,104 @@ export async function archiveHolding(
 export async function deleteHolding(holding: Holding): Promise<void> {
   for (const v of holding.values) await api.remove(v.id);
   await api.remove(holding.id);
+}
+
+async function putDimension(vault: Vault, d: Dimension): Promise<void> {
+  await api.put(
+    await sealRecord(vault.key, meta(vault, "dimension", d.id, d.version), {
+      name: d.name,
+      categories: d.categories,
+    } satisfies DimensionData),
+  );
+}
+
+/** Applies a change to a copy of a dimension, saves it and only then replaces it in the vault. */
+async function changeDimension(
+  vault: Vault,
+  d: Dimension,
+  change: (next: Dimension) => void,
+): Promise<void> {
+  const next: Dimension = {
+    ...d,
+    categories: d.categories.map((c) => ({ ...c })),
+    version: d.version + 1,
+  };
+  change(next);
+  await putDimension(vault, next);
+  vault.dimensions = vault.dimensions.map((x) => (x.id === d.id ? next : x));
+}
+
+export async function addDimension(
+  vault: Vault,
+  name: string,
+): Promise<Dimension> {
+  const d: Dimension = { id: newId(), name, categories: [], version: 1 };
+  await putDimension(vault, d);
+  vault.dimensions = [...vault.dimensions, d];
+  return d;
+}
+
+export function renameDimension(
+  vault: Vault,
+  d: Dimension,
+  name: string,
+): Promise<void> {
+  return changeDimension(vault, d, (n) => (n.name = name));
+}
+
+export async function deleteDimension(
+  vault: Vault,
+  d: Dimension,
+): Promise<void> {
+  await api.remove(d.id);
+  vault.dimensions = vault.dimensions.filter((x) => x.id !== d.id);
+}
+
+export function addCategory(
+  vault: Vault,
+  d: Dimension,
+  name: string,
+): Promise<void> {
+  return changeDimension(vault, d, (n) =>
+    n.categories.push({ id: newId(), name }),
+  );
+}
+
+export function renameCategory(
+  vault: Vault,
+  d: Dimension,
+  c: Category,
+  name: string,
+): Promise<void> {
+  return changeDimension(vault, d, (n) => {
+    const x = n.categories.find((k) => k.id === c.id);
+    if (x) x.name = name;
+  });
+}
+
+export function deleteCategory(
+  vault: Vault,
+  d: Dimension,
+  c: Category,
+): Promise<void> {
+  return changeDimension(vault, d, (n) => {
+    n.categories = n.categories.filter((k) => k.id !== c.id);
+  });
+}
+
+/** Files a holding in a category of a dimension, or takes it out when `categoryId` is empty. */
+export async function fileHolding(
+  vault: Vault,
+  holding: Holding,
+  dimension: Dimension,
+  categoryId: string,
+): Promise<void> {
+  const filed = { ...holding.filed };
+  if (categoryId) filed[dimension.id] = categoryId;
+  else delete filed[dimension.id];
+  await putHolding(vault, { ...holding, filed, version: holding.version + 1 });
+  holding.filed = filed;
+  holding.version += 1;
 }
 
 /** Changes the password. The same data key is wrapped again, so no record changes. */

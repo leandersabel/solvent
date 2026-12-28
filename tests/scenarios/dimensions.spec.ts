@@ -390,20 +390,28 @@ test.describe("dimensions", () => {
     page,
   }) => {
     await createVault(page);
+    const noPrompt = /dimension|categor/i;
+    // The add form asks for no dimension or category.
+    await expect(page.getByLabel(noPrompt)).toHaveCount(0);
     await addHolding(page, "Savings", "1000");
     await expect(page.getByTestId("holding")).toHaveCount(1);
+    await expect(page.getByLabel(noPrompt)).toHaveCount(0);
     const form = await openUpdate(page);
-    await expect(form.getByLabel("Savings", { exact: true })).toHaveValue(
-      /1\D?000/,
-    );
+    const updateRow = form.getByTestId("update-row").filter({
+      hasText: "Savings",
+    });
+    await expect(updateRow).toContainText(/1\D?000/);
+    await expect(form.getByLabel(noPrompt)).toHaveCount(0);
     await form.getByLabel("Savings", { exact: true }).fill("1200");
     await form.getByRole("button", { name: "Save values" }).click();
     await expect(holdingRow(page, "Savings")).toContainText(/1\D?200/);
     await expect(page.getByTestId("net-worth")).toContainText(/1\D?200/);
     await expect(page.getByRole("alert")).toHaveCount(0);
     await expect(page.getByTestId("holding")).toHaveCount(1);
+    // No row shows a filing and nothing asks for one.
     await expect(page.getByTestId("dimensions")).toHaveCount(0);
-    await expect(page.getByText(/dimension|categor/i)).toHaveCount(0);
+    await expect(page.getByLabel(noPrompt)).toHaveCount(0);
+    await expect(page.getByTestId("holding")).not.toContainText(noPrompt);
   });
 
   test("dimensions / Dimensions are optional / Holding left unfiled", async ({

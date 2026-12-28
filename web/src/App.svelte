@@ -7,6 +7,16 @@
   import { CURRENCIES, METALS, NAMED, hasMarket, unitCode, unitLabel } from "./lib/units";
   import { passwordProblem } from "./lib/password";
   import {
+    addCategory,
+    addDimension,
+    categoryOf,
+    deleteCategory,
+    deleteDimension,
+    fileHolding,
+    renameCategory,
+    renameDimension,
+    type Category,
+    type Dimension,
     addHolding,
     changePassword,
     deleteAccount,
@@ -80,6 +90,13 @@
   let newName = $state("");
   let confirmDelete = $state(false);
   let account = $state(false);
+  let dimensionsOpen = $state(false);
+  let dimName = $state("");
+  let catNames = $state<Record<string, string>>({});
+  let renamingDim = $state<string | null>(null);
+  let renamingCat = $state<string | null>(null);
+  let editName = $state("");
+  let deletingDim = $state<string | null>(null);
   let currentPw = $state("");
   let newPw = $state("");
   let changed = $state(false);
@@ -187,6 +204,10 @@
     renaming = false;
     confirmDelete = false;
     account = false;
+    dimensionsOpen = false;
+    renamingDim = renamingCat = deletingDim = null;
+    dimName = editName = "";
+    catNames = {};
     currentPw = newPw = deletePw = "";
     changed = false;
     deletingAccount = false;
@@ -514,6 +535,97 @@
     });
   }
 
+  /** Whether a name is already taken among the given names, ignoring case. */
+  function taken(name: string, names: string[], except?: string): boolean {
+    const n = name.trim().toLowerCase();
+    return names.some((x) => x !== except && x.trim().toLowerCase() === n);
+  }
+
+  function nameProblem(name: string, names: string[], except?: string): string | null {
+    if (!name.trim()) return "Enter a name.";
+    if (taken(name, names, except)) return "That name is already used.";
+    return null;
+  }
+
+  async function addDim(event: SubmitEvent) {
+    event.preventDefault();
+    const current = vault;
+    if (!current) return;
+    const problem = nameProblem(dimName, current.dimensions.map((d) => d.name));
+    if (problem) {
+      problems = [problem];
+      return;
+    }
+    await mutate(async () => {
+      await addDimension(current, dimName.trim());
+      dimName = "";
+    });
+  }
+
+  async function saveDimName(d: Dimension) {
+    const current = vault;
+    if (!current) return;
+    const problem = nameProblem(editName, current.dimensions.map((x) => x.name), d.name);
+    if (problem) {
+      problems = [problem];
+      return;
+    }
+    await mutate(async () => {
+      await renameDimension(current, d, editName.trim());
+      renamingDim = null;
+    });
+  }
+
+  async function removeDim(d: Dimension) {
+    const current = vault;
+    if (!current) return;
+    await mutate(async () => {
+      await deleteDimension(current, d);
+      deletingDim = null;
+    });
+  }
+
+  async function addCat(d: Dimension) {
+    const current = vault;
+    if (!current) return;
+    const name = catNames[d.id] ?? "";
+    const problem = nameProblem(name, d.categories.map((c) => c.name));
+    if (problem) {
+      problems = [problem];
+      return;
+    }
+    await mutate(async () => {
+      await addCategory(current, d, name.trim());
+      catNames[d.id] = "";
+    });
+  }
+
+  async function saveCatName(d: Dimension, c: Category) {
+    const current = vault;
+    if (!current) return;
+    const problem = nameProblem(editName, d.categories.map((x) => x.name), c.name);
+    if (problem) {
+      problems = [problem];
+      return;
+    }
+    await mutate(async () => {
+      await renameCategory(current, d, c, editName.trim());
+      renamingCat = null;
+    });
+  }
+
+  async function removeCat(d: Dimension, c: Category) {
+    const current = vault;
+    if (!current) return;
+    await mutate(() => deleteCategory(current, d, c));
+  }
+
+  async function file(h: Holding, d: Dimension, categoryId: string) {
+    const current = vault;
+    if (!current) return;
+    await mutate(() => fileHolding(current, h, d, categoryId));
+  }
+
   async function savePassword(event: SubmitEvent) {
     event.preventDefault();
     const current = vault;
@@ -692,6 +804,7 @@
     <header class="field">
       <div class="bar">
         <button class="quiet" onclick={() => { resetScreens(); account = true; }}>Account</button>
+        <button class="quiet" onclick={() => { resetScreens(); dimensionsOpen = true; }}>Dimensions</button>
         <button class="quiet" onclick={lockVault}>Lock</button>
       </div>
       <p class="label">Net worth</p>
@@ -747,10 +860,78 @@
           <button class="quiet dark" onclick={resetScreens}>Close</button>
         </p>
       </section>
+    {:else if dimensionsOpen}
+      <section class="holdings" data-testid="dimensions">
+        <h2>Dimensions</h2>
+        <ul>
+          {#each vault.dimensions as d (d.id)}
+            <li class="block" data-testid="dimension">
+              <strong class="name">{d.name}</strong>
+              {#if renamingDim === d.id}
+                <label>Name <input autocomplete="off" bind:value={editName} /></label>
+                <button class="quiet dark" onclick={() => saveDimName(d)} disabled={busy}>Save name</button>
+              {/if}
+              <ul>
+                {#each d.categories as c (c.id)}
+                  <li class="block" data-testid="category">
+                    <span class="name">{c.name}</span>
+                    {#if renamingCat === c.id}
+                      <label>Name <input autocomplete="off" bind:value={editName} /></label>
+                      <button class="quiet dark" onclick={() => saveCatName(d, c)} disabled={busy}>Save name</button>
+                    {/if}
+                    <span class="acts">
+                      <button class="quiet dark" onclick={() => { problems = []; renamingDim = null; renamingCat = c.id; editName = c.name; }}>Rename category</button>
+                      <button class="quiet dark" onclick={() => removeCat(d, c)} disabled={busy}>Delete category</button>
+                    </span>
+                  </li>
+                {/each}
+              </ul>
+              <label>Category name <input autocomplete="off" bind:value={catNames[d.id]} /></label>
+              <button class="quiet dark" onclick={() => addCat(d)} disabled={busy}>Add category</button>
+              {#if deletingDim === d.id}
+                <p>Delete {d.name}? Holdings stay and are no longer filed in it.</p>
+                <button class="quiet dark" onclick={() => removeDim(d)} disabled={busy}>Confirm delete</button>
+                <button class="quiet dark" onclick={() => (deletingDim = null)}>Cancel</button>
+              {/if}
+              <span class="acts">
+                <button class="quiet dark" onclick={() => { problems = []; renamingCat = null; renamingDim = d.id; editName = d.name; }}>Rename dimension</button>
+                <button class="quiet dark" onclick={() => { problems = []; deletingDim = d.id; }}>Delete dimension</button>
+              </span>
+            </li>
+          {/each}
+        </ul>
+        <form onsubmit={addDim} aria-label="Add dimension" novalidate>
+          <label>Name <input autocomplete="off" bind:value={dimName} /></label>
+          <button class="main" disabled={busy}>Add dimension</button>
+        </form>
+        {#if problems.length}
+          <p role="alert">{problems.join(" ")}</p>
+        {/if}
+        <p class="acts">
+          <button class="quiet dark" onclick={resetScreens}>Close</button>
+        </p>
+      </section>
     {:else if selected}
       <section class="holdings" data-testid="history">
         <h2>{selected.name}</h2>
         {#if selected.archived}<p class="note">Archived</p>{/if}
+        {#if vault.dimensions.length}
+          <div data-testid="filing">
+            {#each vault.dimensions as d (d.id)}
+              <label><span>{d.name}</span>
+                <select
+                  aria-label={d.name}
+                  value={categoryOf(selected, d)?.id ?? ""}
+                  onchange={(e) => { const el = e.currentTarget; void file(selected, d, el.value).then(() => { el.value = categoryOf(selected, d)?.id ?? ""; }); }}
+                  disabled={busy}
+                >
+                  <option value="">Not filed</option>
+                  {#each d.categories as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
+                </select>
+              </label>
+            {/each}
+          </div>
+        {/if}
         <ul>
           {#each selected.values as v (v.id)}
             <li data-testid="value" class="value">
@@ -810,6 +991,9 @@
                 <span class="date">{lastValue(h)?.date}</span>
                 <span class="fig">{format(lastValue(h)?.value ?? "0")}{#if unitOf(vault, h) !== vault.currency}<span class="unit">&nbsp;{unitLabel(unitOf(vault, h))}</span>{/if}</span>
               {/if}
+              {#each vault.dimensions as d (d.id)}
+                {#if categoryOf(h, d)}<span class="date filing">{d.name}: {categoryOf(h, d)?.name}</span>{/if}
+              {/each}
             </li>
           {/each}
         </ul>
@@ -1030,6 +1214,12 @@
     padding: 0.6rem 0;
     border-bottom: 1px solid var(--line);
     align-items: baseline;
+  }
+  li.block {
+    display: block;
+  }
+  .filing {
+    grid-column: 1 / -1;
   }
   .name {
     min-width: 0;
