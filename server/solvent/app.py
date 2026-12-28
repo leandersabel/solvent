@@ -331,6 +331,95 @@ def create_app() -> Flask:
         resp.delete_cookie(COOKIE, path="/")
         return resp
 
+    def prove_password(account: str, data: Json) -> tuple[Response, int] | None:
+        """Checks the current password of a signed-in user under the sign-in limits."""
+        auth_key = _b64_exact(data.get("auth_key"), 32)
+        if auth_key is None:
+            return error("invalid", 400)
+        row = conn.execute(
+            "SELECT username, auth_hash FROM accounts WHERE id = ?", (account,)
+        ).fetchone()
+        if row is None:
+            return error("unauthorized", 401)
+        name = str(row["username"])
+        address = limits.client_address(
+            request.remote_addr, request.headers.get("X-Forwarded-For"), settings.proxy_hops
+        )
+        wait = limiter.retry_after(name, address)
+        if wait is not None:
+            return too_many(wait)
+        checked = verify(row["auth_hash"], base64.b64encode(auth_key).decode())
+        if checked is None:
+            resp, status = error("busy", 503)
+            resp.headers["Retry-After"] = "10"
+            return resp, status
+        wait = limiter.retry_after(name, address)
+        if wait is not None:
+            return too_many(wait)
+        if not checked:
+            limiter.fail(name, address)
+            return error("wrong_password", 403)
+        return None
+
+    @app.get("/api/account")
+    def own_account() -> tuple[Response, int] | Response:
+        account, refused = vault_owner()
+        if refused or account is None:
+            return refused or error("unauthorized", 401)
+        row = conn.execute(
+            "SELECT username, salt, wrapped_key FROM accounts WHERE id = ?", (account,)
+        ).fetchone()
+        return jsonify(
+            {"username": row["username"], "salt": row["salt"], "wrapped_key": row["wrapped_key"]}
+        )
+
+    @app.post("/api/account/password")
+    def change_password() -> tuple[Response, int] | Response:
+        account, refused = vault_owner()
+        if refused or account is None:
+            return refused or error("unauthorized", 401)
+        data = body()
+        new_key = _b64_exact(data.get("new_auth_key"), 32) if data else None
+        new_salt = _b64_exact(data.get("new_salt"), 16) if data else None
+        wrapped = data.get("wrapped_key") if data else None
+        if (
+            data is None
+            or new_key is None
+            or new_salt is None
+            or not isinstance(wrapped, str)
+            or not wrapped
+            or len(wrapped) > 1024
+        ):
+            return error("invalid", 400)
+        refused = prove_password(account, data)
+        if refused:
+            return refused
+        auth_hash = hasher.hash(base64.b64encode(new_key).decode())
+        current = _hash(request.cookies.get(COOKIE, ""))
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute(
+            "UPDATE accounts SET salt = ?, auth_hash = ?, wrapped_key = ? WHERE id = ?",
+            (data["new_salt"], auth_hash, wrapped, account),
+        )
+        conn.execute(
+            "DELETE FROM sessions WHERE account_id = ? AND token_hash != ?", (account, current)
+        )
+        conn.execute("COMMIT")
+        return jsonify({})
+
+    @app.delete("/api/account")
+    def delete_account() -> tuple[Response, int] | Response:
+        account, refused = vault_owner()
+        if refused or account is None:
+            return refused or error("unauthorized", 401)
+        refused = prove_password(account, body() or {})
+        if refused:
+            return refused
+        conn.execute("DELETE FROM accounts WHERE id = ?", (account,))
+        resp = jsonify({})
+        resp.delete_cookie(COOKIE, path="/")
+        return resp
+
     def administrator() -> tuple[Response, int] | None:
         account = current_account()
         if account is None:

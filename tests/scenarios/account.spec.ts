@@ -1,0 +1,395 @@
+import { execFileSync, spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { STRONG, expect, test } from "./fixtures";
+import {
+  addHolding,
+  createVault,
+  freshPage,
+  lock,
+  openAccount,
+  signIn,
+} from "./helpers";
+
+const NEW = "violet anchor hums beyond eleven calm rivers";
+const WRONG = "this is definitely not the password 12345";
+const JSON_HEADERS = {
+  "Content-Type": "application/json",
+  "X-Solvent-Request": "1",
+};
+const SECRET = "account-secret";
+
+type Server = { base: string; db: string };
+type Account = { username: string; authKey: string; cookie: string };
+
+let nextPort = 8860;
+
+/** Starts a server of its own, so that limits and database checks touch nothing else. */
+async function withServer(body: (s: Server) => Promise<void>): Promise<void> {
+  const port = nextPort++;
+  const dir = mkdtempSync(join(tmpdir(), "solvent-account-"));
+  const base = `http://localhost:${port}`;
+  const db = join(dir, "solvent.db");
+  const child = spawn(
+    "uv",
+    ["run", "--project", "../server", "solvent", "serve"],
+    {
+      env: {
+        ...process.env,
+        PYTHONUNBUFFERED: "1",
+        SOLVENT_DB: db,
+        SOLVENT_SECRET: SECRET,
+        SOLVENT_PORT: String(port),
+        SOLVENT_STATIC: join(process.cwd(), "dist"),
+        SOLVENT_BASE_URL: base,
+      },
+      detached: true,
+    },
+  );
+  try {
+    let up = false;
+    for (let i = 0; i < 120 && !up; i++) {
+      try {
+        await fetch(`${base}/api/salt?username=x`);
+        up = true;
+      } catch {
+        await new Promise((r) => setTimeout(r, 500));
+      }
+    }
+    expect(up).toBe(true);
+    await body({ base, db });
+  } finally {
+    process.kill(-child.pid!, "SIGTERM");
+  }
+}
+
+function inviteToken(s: Server): string {
+  const link = execFileSync(
+    "uv",
+    ["run", "--project", "../server", "solvent", "invite"],
+    {
+      env: {
+        ...process.env,
+        SOLVENT_DB: s.db,
+        SOLVENT_SECRET: SECRET,
+        SOLVENT_BASE_URL: s.base,
+      },
+      encoding: "utf8",
+    },
+  ).trim();
+  return link.split("/").pop()!;
+}
+
+async function login(s: Server, username: string, authKey: string) {
+  return fetch(`${s.base}/api/login`, {
+    method: "POST",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ username, auth_key: authKey }),
+  });
+}
+
+/** Registers an account with a known key and signs it in. */
+async function newAccount(s: Server): Promise<Account> {
+  const username = `acc${randomBytes(6).toString("hex")}`;
+  const authKey = randomBytes(32).toString("base64");
+  const res = await fetch(`${s.base}/api/register`, {
+    method: "POST",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({
+      username,
+      token: inviteToken(s),
+      account_id: `acc-${randomBytes(8).toString("hex")}`,
+      salt: randomBytes(16).toString("base64"),
+      auth_key: authKey,
+      wrapped_key: "wrapped",
+      records: [],
+    }),
+  });
+  expect(res.status).toBe(200);
+  const signedIn = await login(s, username, authKey);
+  expect(signedIn.status).toBe(200);
+  const cookie = signedIn.headers.getSetCookie()[0].split(";")[0];
+  return { username, authKey, cookie };
+}
+
+const wrongKey = () => randomBytes(32).toString("base64");
+
+function changePassword(s: Server, a: Account, authKey: string) {
+  return fetch(`${s.base}/api/account/password`, {
+    method: "POST",
+    headers: { ...JSON_HEADERS, Cookie: a.cookie },
+    body: JSON.stringify({
+      auth_key: authKey,
+      new_auth_key: randomBytes(32).toString("base64"),
+      new_salt: randomBytes(16).toString("base64"),
+      wrapped_key: "wrapped-again",
+    }),
+  });
+}
+
+function deleteAccount(s: Server, a: Account, authKey: string) {
+  return fetch(`${s.base}/api/account`, {
+    method: "DELETE",
+    headers: { ...JSON_HEADERS, Cookie: a.cookie },
+    body: JSON.stringify({ auth_key: authKey }),
+  });
+}
+
+/** Runs Python against the server's database and prints what it returns. */
+function sql(s: Server, code: string, ...argv: unknown[]): string {
+  return execFileSync(
+    "python3",
+    [
+      "-c",
+      `import sqlite3,sys,json\nargs=json.loads(sys.argv[1])\nc=sqlite3.connect(${JSON.stringify(s.db)},timeout=30)\n${code}\nc.commit()`,
+      JSON.stringify(argv),
+    ],
+    { encoding: "utf8" },
+  ).trim();
+}
+
+/** Moves every recorded attempt and refusal `seconds` into the past. */
+function age(s: Server, seconds: number) {
+  sql(
+    s,
+    `c.execute("update failures set at = at - ?", (args[0],))\nc.execute("update locks set until = until - ?", (args[0],))`,
+    seconds,
+  );
+}
+
+test.describe("vault-access account", () => {
+  test.setTimeout(180_000);
+
+  test("vault-access / Changing the password / Password changed", async ({
+    page,
+  }) => {
+    const { username, password } = await createVault(page);
+    await addHolding(page, "Zurich savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    const account = await openAccount(page);
+    await account.getByLabel("Current password").fill(password);
+    await account.getByLabel("New password").fill(NEW);
+    await account.getByRole("button", { name: "Change password" }).click();
+    await expect(page.getByRole("status")).toContainText("Password changed");
+    await account.getByRole("button", { name: "Close" }).click();
+    await expect(page.getByTestId("net-worth")).toBeVisible();
+    await lock(page);
+    await signIn(page, username, NEW);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await expect(page.getByTestId("holding")).toContainText("Zurich savings");
+    await lock(page);
+    await signIn(page, username, password);
+    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(page.getByTestId("net-worth")).toHaveCount(0);
+  });
+
+  test("vault-access / Changing the password / Wrong current password", async ({
+    page,
+  }) => {
+    const { username, password } = await createVault(page);
+    const account = await openAccount(page);
+    await account.getByLabel("Current password").fill(WRONG);
+    await account.getByLabel("New password").fill(NEW);
+    await account.getByRole("button", { name: "Change password" }).click();
+    await expect(page.getByRole("alert")).toContainText(
+      "current password is wrong",
+    );
+    await account.getByRole("button", { name: "Close" }).click();
+    await lock(page);
+    await signIn(page, username, password);
+    await expect(page.getByTestId("net-worth")).toBeVisible();
+  });
+
+  test("vault-access / Changing the password / Weak new password", async ({
+    page,
+  }) => {
+    const { username, password } = await createVault(page);
+    const account = await openAccount(page);
+    await account.getByLabel("Current password").fill(password);
+    await account.getByLabel("New password").fill("passwordpassword");
+    await account.getByRole("button", { name: "Change password" }).click();
+    await expect(page.getByRole("alert")).toContainText("too easy to guess");
+    await account.getByRole("button", { name: "Close" }).click();
+    await lock(page);
+    await signIn(page, username, "passwordpassword");
+    await expect(page.getByTestId("net-worth")).toHaveCount(0);
+    await signIn(page, username, password);
+    await expect(page.getByTestId("net-worth")).toBeVisible();
+  });
+
+  test("vault-access / Changing the password / Other sign-ins end", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    const { username, password } = await createVault(page);
+    const other = await freshPage(browser, baseURL);
+    await other.goto("/");
+    await signIn(other, username, password);
+    await expect(other.getByTestId("net-worth")).toBeVisible();
+    expect((await other.request.get("/api/records")).status()).toBe(200);
+
+    const account = await openAccount(page);
+    await account.getByLabel("Current password").fill(password);
+    await account.getByLabel("New password").fill(NEW);
+    await account.getByRole("button", { name: "Change password" }).click();
+    await expect(page.getByRole("status")).toContainText("Password changed");
+
+    expect((await other.request.get("/api/records")).status()).toBe(401);
+    expect((await page.request.get("/api/records")).status()).toBe(200);
+    await other.context().close();
+  });
+
+  test("vault-access / Changing the password / Wrong current passwords are limited", async () => {
+    await withServer(async (s) => {
+      const a = await newAccount(s);
+      for (let i = 0; i < 10; i++)
+        expect((await changePassword(s, a, wrongKey())).status).toBe(403);
+      expect((await changePassword(s, a, a.authKey)).status).toBe(429);
+      age(s, 901);
+      expect((await login(s, a.username, a.authKey)).status).toBe(200);
+    });
+  });
+
+  test("vault-access / Changing the password / Passwords stay in the browser", async ({
+    page,
+  }) => {
+    const sent: string[] = [];
+    page.on("request", (r) => {
+      sent.push(
+        r.url(),
+        JSON.stringify(r.headers()),
+        r.postDataBuffer()?.toString("latin1") ?? "",
+      );
+    });
+    const { password } = await createVault(page);
+    const account = await openAccount(page);
+    await account.getByLabel("Current password").fill(password);
+    await account.getByLabel("New password").fill(NEW);
+    await account.getByRole("button", { name: "Change password" }).click();
+    await expect(page.getByRole("status")).toContainText("Password changed");
+    const all = sent.join("\n");
+    for (const secret of [password, NEW]) {
+      expect(all).not.toContain(secret);
+      expect(all).not.toContain(encodeURIComponent(secret));
+    }
+  });
+
+  test("vault-access / Deleting the account / Account deleted", async ({
+    page,
+  }) => {
+    await withServer(async (s) => {
+      const username = `del${randomBytes(6).toString("hex")}`;
+      await createVault(page, {
+        username,
+        password: STRONG,
+        link: `${s.base}/#/invite/${inviteToken(s)}`,
+      });
+      await addHolding(page, "Zurich savings", "1000");
+      await expect(page.getByTestId("holding")).toHaveCount(1);
+      expect(
+        sql(
+          s,
+          `print(c.execute("select count(*) from records").fetchone()[0])`,
+        ),
+      ).not.toBe("0");
+      const account = await openAccount(page);
+      await account.getByRole("button", { name: "Delete account" }).click();
+      await account.getByLabel("Password", { exact: true }).fill(STRONG);
+      await account
+        .getByRole("button", { name: "Confirm delete account" })
+        .click();
+      await expect(
+        page.getByRole("button", { name: "Open vault" }),
+      ).toBeVisible();
+      await signIn(page, username, STRONG);
+      await expect(page.getByRole("alert")).toBeVisible();
+      await expect(page.getByTestId("net-worth")).toHaveCount(0);
+      expect(
+        sql(
+          s,
+          `print(c.execute("select (select count(*) from accounts where username=?), (select count(*) from records), (select count(*) from sessions)", (args[0],)).fetchone())`,
+          username,
+        ),
+      ).toBe("(0, 0, 0)");
+    });
+  });
+
+  test("vault-access / Deleting the account / Not confirmed", async ({
+    page,
+  }) => {
+    const { username, password } = await createVault(page);
+    const account = await openAccount(page);
+    await account.getByRole("button", { name: "Delete account" }).click();
+    await account.getByRole("button", { name: "Cancel" }).click();
+    await account.getByRole("button", { name: "Close" }).click();
+    await expect(page.getByTestId("net-worth")).toBeVisible();
+    await lock(page);
+    await signIn(page, username, password);
+    await expect(page.getByTestId("net-worth")).toBeVisible();
+  });
+
+  test("vault-access / Deleting the account / Wrong password", async ({
+    page,
+  }) => {
+    const { username, password } = await createVault(page);
+    await addHolding(page, "Zurich savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    const account = await openAccount(page);
+    await account.getByRole("button", { name: "Delete account" }).click();
+    await account.getByLabel("Password", { exact: true }).fill(WRONG);
+    await account
+      .getByRole("button", { name: "Confirm delete account" })
+      .click();
+    await expect(page.getByRole("alert")).toContainText("password is wrong");
+    await account.getByRole("button", { name: "Cancel" }).click();
+    await account.getByRole("button", { name: "Close" }).click();
+    await lock(page);
+    await signIn(page, username, password);
+    await expect(page.getByTestId("holding")).toContainText("Zurich savings");
+  });
+
+  test("vault-access / Deleting the account / Other sign-ins end", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    const { username, password } = await createVault(page);
+    const other = await freshPage(browser, baseURL);
+    await other.goto("/");
+    await signIn(other, username, password);
+    await expect(other.getByTestId("net-worth")).toBeVisible();
+    expect((await other.request.get("/api/records")).status()).toBe(200);
+
+    const account = await openAccount(page);
+    await account.getByRole("button", { name: "Delete account" }).click();
+    await account.getByLabel("Password", { exact: true }).fill(password);
+    await account
+      .getByRole("button", { name: "Confirm delete account" })
+      .click();
+    await expect(
+      page.getByRole("button", { name: "Open vault" }),
+    ).toBeVisible();
+
+    expect((await other.request.get("/api/records")).status()).toBe(401);
+    await other.context().close();
+  });
+
+  test("vault-access / Deleting the account / Wrong passwords are limited", async () => {
+    await withServer(async (s) => {
+      const a = await newAccount(s);
+      for (let i = 0; i < 10; i++)
+        expect((await deleteAccount(s, a, wrongKey())).status).toBe(403);
+      expect((await deleteAccount(s, a, a.authKey)).status).toBe(429);
+      expect(
+        sql(
+          s,
+          `print(c.execute("select count(*) from accounts where username=?", (args[0],)).fetchone()[0])`,
+          a.username,
+        ),
+      ).toBe("1");
+    });
+  });
+});

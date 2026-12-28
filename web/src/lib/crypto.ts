@@ -184,3 +184,38 @@ export async function openRecord<T>(
   );
   return JSON.parse(dec.decode(plain)) as T;
 }
+
+/** Wraps the same data key under a new master key. The data key is only briefly exportable. */
+export async function rewrapDataKey(
+  oldMaster: CryptoKey,
+  newMaster: CryptoKey,
+  accountId: string,
+  wrapped: string,
+): Promise<string> {
+  const bytes = fromB64(wrapped);
+  const key = await subtle().unwrapKey(
+    "raw",
+    bytes.slice(12),
+    oldMaster,
+    {
+      name: "AES-GCM",
+      iv: bytes.slice(0, 12),
+      additionalData: wrapAad(accountId),
+    },
+    { name: "AES-GCM", length: 256 },
+    true,
+    ["encrypt", "decrypt"],
+  );
+  const iv = randomBytes(12);
+  const out = new Uint8Array(
+    await subtle().wrapKey("raw", key, newMaster, {
+      name: "AES-GCM",
+      iv,
+      additionalData: wrapAad(accountId),
+    }),
+  );
+  const joined = new Uint8Array(12 + out.length);
+  joined.set(iv);
+  joined.set(out, 12);
+  return toB64(joined);
+}

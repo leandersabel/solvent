@@ -285,3 +285,30 @@ export async function browserStorageDump(page: Page): Promise<string> {
     return out.join("\n");
   });
 }
+
+/*
+ * UI conventions the scenario tests rely on for the account screen.
+ *
+ * - The open vault has a button "Account" next to "Lock". It opens the account
+ *   screen (testid "account") with the fields "Current password" and
+ *   "New password" and a button "Change password". Success shows an element
+ *   with role status containing "Password changed". Failures show role alert:
+ *   a wrong current password contains "current password is wrong", a weak new
+ *   password shows the messages of vault creation ("too easy to guess").
+ * - The account screen has a button "Delete account" that reveals a field
+ *   "Password" and the buttons "Confirm delete account" and "Cancel". A wrong
+ *   password shows role alert containing "password is wrong"; success returns
+ *   to the sign-in screen. A button "Close" leaves the account screen.
+ * - The API: POST /api/account/password with JSON {auth_key, new_auth_key,
+ *   new_salt, wrapped_key} and DELETE /api/account with JSON {auth_key}, both
+ *   needing the header X-Solvent-Request: 1 and the session cookie. A wrong
+ *   current password gives 403, too many wrong ones give 429.
+ */
+
+/** Opens the account screen from the open vault. */
+export async function openAccount(page: Page): Promise<Locator> {
+  await page.getByRole("button", { name: "Account", exact: true }).click();
+  const account = page.getByTestId("account");
+  await expect(account).toBeVisible();
+  return account;
+}

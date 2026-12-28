@@ -7,6 +7,7 @@ import {
   newId,
   openRecord,
   randomBytes,
+  rewrapDataKey,
   sealRecord,
   toB64,
   unwrapDataKey,
@@ -280,6 +281,43 @@ export async function archiveHolding(
 export async function deleteHolding(holding: Holding): Promise<void> {
   for (const v of holding.values) await api.remove(v.id);
   await api.remove(holding.id);
+}
+
+/** Changes the password. The same data key is wrapped again, so no record changes. */
+export async function changePassword(
+  vault: Vault,
+  current: string,
+  next: string,
+): Promise<void> {
+  const own = await api.account();
+  const argon = await loadArgon2id();
+  const old = await deriveKeys(argon, current, fromB64(own.salt));
+  const salt = randomBytes(16);
+  const fresh = await deriveKeys(argon, next, salt);
+  // A wrong password cannot unwrap the key. The server is still asked, so that the attempt counts and is refused.
+  const wrapped = await rewrapDataKey(
+    old.master,
+    fresh.master,
+    vault.accountId,
+    own.wrapped_key,
+  ).catch(() => own.wrapped_key);
+  await api.changePassword({
+    auth_key: old.auth,
+    new_auth_key: fresh.auth,
+    new_salt: toB64(salt),
+    wrapped_key: wrapped,
+  });
+}
+
+/** Deletes the account with everything in it. */
+export async function deleteAccount(password: string): Promise<void> {
+  const own = await api.account();
+  const keys = await deriveKeys(
+    await loadArgon2id(),
+    password,
+    fromB64(own.salt),
+  );
+  await api.deleteAccount(keys.auth);
 }
 
 export async function lock(): Promise<void> {

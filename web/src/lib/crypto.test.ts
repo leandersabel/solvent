@@ -7,6 +7,7 @@ import {
   newDataKey,
   openRecord,
   randomBytes,
+  rewrapDataKey,
   sealRecord,
   unwrapDataKey,
 } from "./crypto";
@@ -69,5 +70,21 @@ describe("crypto", () => {
     const bytes = atob(sealed.data).split("");
     bytes[20] = String.fromCharCode(bytes[20]!.charCodeAt(0) ^ 1);
     await expect(openRecord(key, meta, btoa(bytes.join("")))).rejects.toThrow();
+  });
+
+  test("rewrapping keeps the data key and ends the old password's access", async () => {
+    const oldKeys = await deriveKeys(argon, "old", randomBytes(16));
+    const newKeys = await deriveKeys(argon, "new", randomBytes(16));
+    const { key, wrapped } = await newDataKey(oldKeys.master, "acc");
+    const sealed = await sealRecord(key, meta, { a: 1 });
+    const again = await rewrapDataKey(
+      oldKeys.master,
+      newKeys.master,
+      "acc",
+      wrapped,
+    );
+    const reopened = await unwrapDataKey(newKeys.master, "acc", again);
+    expect(await openRecord(reopened, meta, sealed.data)).toEqual({ a: 1 });
+    await expect(unwrapDataKey(oldKeys.master, "acc", again)).rejects.toThrow();
   });
 });
