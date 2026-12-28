@@ -648,3 +648,80 @@ export async function archiveOn(
   await page.clock.setFixedTime(now);
   await expect(page.getByTestId("archived-holding")).toContainText(name);
 }
+
+/*
+ * UI conventions the scenario tests rely on for the chart of net worth.
+ *
+ * - The chart is an element with testid "chart" that can be focused (role "img"
+ *   or similar, accessible name "Net worth chart"). Without any value to chart,
+ *   it is absent and the main screen says there is nothing to chart yet.
+ * - Marked recorded dates are elements with testid "chart-mark", one for every
+ *   date within the period on which a value was recorded or a holding archived,
+ *   not counting the start and the end of the period.
+ * - An element with testid "chart-readout" writes out the date and the figures
+ *   of the point the keyboard focus is on. Arrow keys step through the points.
+ * - The legend has testid "chart-legend" and holds one element with testid
+ *   "chart-part" per part, its text being the part's name.
+ * - The select labelled "Split by" has the option "None" and one option per
+ *   dimension, labelled with its name. It starts as "None".
+ * - A button "Show table" reveals a table with testid "chart-table". Its header
+ *   cells name the parts, with a "Date" column first; every row of tbody is one
+ *   point, the last being the end of the period.
+ * - The line of each part has testid "chart-line" and the attributes "stroke"
+ *   and "stroke-dasharray".
+ */
+
+/** Opens the table of the chart and returns its rows as cell texts, without the header. */
+export async function chartRows(page: Page): Promise<string[][]> {
+  const table = page.getByTestId("chart-table");
+  if (!(await table.isVisible())) {
+    await page.getByRole("button", { name: "Show table" }).click();
+  }
+  await expect(table).toBeVisible();
+  return table
+    .locator("tbody tr")
+    .evaluateAll((rows) =>
+      rows.map((r) =>
+        Array.from(r.querySelectorAll("th, td")).map((c) =>
+          (c.textContent ?? "").trim(),
+        ),
+      ),
+    );
+}
+
+/** The names in the header of the table of the chart. */
+export async function chartHeaders(page: Page): Promise<string[]> {
+  await chartRows(page);
+  return page
+    .getByTestId("chart-table")
+    .locator("thead th")
+    .evaluateAll((cells) => cells.map((c) => (c.textContent ?? "").trim()));
+}
+
+/** The number in a table cell, without grouping, as a string such as "1800". */
+export function cellFigure(text: string): string | undefined {
+  return norm(text).match(/-?\d+(\.\d+)?/)?.[0];
+}
+
+/** The names of the parts in the legend. */
+export async function legendParts(page: Page): Promise<string[]> {
+  const parts = page.getByTestId("chart-legend").getByTestId("chart-part");
+  return (await parts.allInnerTexts()).map((t) => t.trim());
+}
+
+/**
+ * Creates a dimension "Liquidity" with the categories "Cash" and "Locked" and
+ * adds the holdings, each filed in its category or left unfiled.
+ */
+export async function setupLiquidity(
+  page: Page,
+  holdings: { name: string; value: string; category?: string }[],
+): Promise<void> {
+  await defineDimensions(page, { Liquidity: ["Cash", "Locked"] });
+  for (const h of holdings) {
+    const before = await page.getByTestId("holding").count();
+    await addHolding(page, h.name, h.value);
+    await expect(page.getByTestId("holding")).toHaveCount(before + 1);
+    if (h.category) await fileHolding(page, h.name, "Liquidity", h.category);
+  }
+}

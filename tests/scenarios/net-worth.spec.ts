@@ -3,6 +3,11 @@ import { STRONG, expect, invite, test } from "./fixtures";
 import {
   addHolding,
   archiveOn,
+  cellFigure,
+  chartHeaders,
+  chartRows,
+  legendParts,
+  setupLiquidity,
   changeFigure,
   chooseFormats,
   choosePeriod,
@@ -317,5 +322,175 @@ test.describe("net-worth", () => {
     await addHoldingIn(page, "B", "0.20", "USD", "10");
     await expect(page.getByTestId("holding")).toHaveCount(2);
     expect(Number(await figure(page.getByTestId("net-worth")))).toBe(3);
+  });
+
+  const savings = async (page: Page) => {
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "Savings", "1000", isoMonthsAgo(13));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await recordValues(page, { Savings: "1800" }, isoMonthsAgo(2));
+  };
+
+  test("net-worth / Chart of net worth / Chart of the default period", async ({
+    page,
+  }) => {
+    await savings(page);
+    await expect(page.getByTestId("chart")).toBeVisible();
+    await expect(page.getByTestId("chart-mark")).toHaveCount(1);
+    const rows = await chartRows(page);
+    expect(showsDate(rows[0][0], isoMonthsAgo(12))).toBe(true);
+    expect(cellFigure(rows[rows.length - 1][1])).toBe("1800");
+  });
+
+  test("net-worth / Chart of net worth / Chart follows the period", async ({
+    page,
+  }) => {
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "Savings", "500", isoDate(0, -3));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await recordValues(page, { Savings: "1800" }, isoMonthsAgo(2));
+    await choosePeriod(page, "5 years");
+    await expect(page.getByTestId("chart")).toBeVisible();
+    const rows = await chartRows(page);
+    expect(showsDate(rows[0][0], isoDate(0, -3))).toBe(true);
+    const dates = rows.map((r) => r[0]).join(" ");
+    expect(showsDate(dates, isoMonthsAgo(2))).toBe(true);
+    expect(await page.getByTestId("chart-mark").count()).toBeGreaterThan(0);
+  });
+
+  test("net-worth / Chart of net worth / No values in the period", async ({
+    page,
+  }) => {
+    await createVault(page, { currency: "CHF" });
+    await expect(page.getByTestId("net-worth")).toBeVisible();
+    await expect(page.getByText(/nothing to chart yet/i)).toBeVisible();
+    await expect(page.getByTestId("chart")).toHaveCount(0);
+  });
+
+  test("net-worth / Chart split by a dimension / Split by dimension", async ({
+    page,
+  }) => {
+    await createVault(page, { currency: "CHF" });
+    await setupLiquidity(page, [
+      { name: "Wallet", value: "100", category: "Cash" },
+      { name: "Fund", value: "400", category: "Locked" },
+      { name: "Misc", value: "50" },
+    ]);
+    await page
+      .getByLabel("Split by", { exact: true })
+      .selectOption("Liquidity");
+    expect((await legendParts(page)).sort()).toEqual(
+      ["Cash", "Locked", "Not filed"].sort(),
+    );
+    const headers = await chartHeaders(page);
+    const rows = await chartRows(page);
+    const last = rows[rows.length - 1];
+    expect(cellFigure(last[headers.indexOf("Cash")])).toBe("100");
+    expect(cellFigure(last[headers.indexOf("Locked")])).toBe("400");
+    expect(cellFigure(last[headers.indexOf("Not filed")])).toBe("50");
+  });
+
+  test("net-worth / Chart split by a dimension / No split", async ({
+    page,
+  }) => {
+    await createVault(page, { currency: "CHF" });
+    await setupLiquidity(page, [{ name: "Wallet", value: "100" }]);
+    await expect(page.getByTestId("chart")).toBeVisible();
+    await expect(
+      page.getByLabel("Split by", { exact: true }).locator("option:checked"),
+    ).toHaveText("None");
+    await expect(page.getByTestId("chart-part")).toHaveCount(1);
+    await expect(page.getByTestId("chart-line")).toHaveCount(1);
+    const rows = await chartRows(page);
+    expect(cellFigure(rows[rows.length - 1][1])).toBe("100");
+  });
+
+  test("net-worth / Chart split by a dimension / Part without holdings", async ({
+    page,
+  }) => {
+    await createVault(page, { currency: "CHF" });
+    await setupLiquidity(page, [
+      { name: "Wallet", value: "100", category: "Cash" },
+    ]);
+    await page
+      .getByLabel("Split by", { exact: true })
+      .selectOption("Liquidity");
+    const parts = await legendParts(page);
+    expect(parts).toContain("Cash");
+    expect(parts).not.toContain("Locked");
+    expect(await chartHeaders(page)).not.toContain("Locked");
+  });
+
+  test("net-worth / Chart without a mouse / Stepping with the keyboard", async ({
+    page,
+  }) => {
+    await savings(page);
+    await page.getByTestId("chart").focus();
+    await page.keyboard.press("ArrowRight");
+    const readout = page.getByTestId("chart-readout");
+    await expect(readout).toBeVisible();
+    const text = await readout.innerText();
+    expect(showsDate(text, isoMonthsAgo(2))).toBe(true);
+    expect(
+      cellFigure(text.replace(/\d{1,4}[-./]\d{1,2}[-./]\d{1,4}/g, "")),
+    ).toBe("1800");
+  });
+
+  test("net-worth / Chart without a mouse / Numbers as a table", async ({
+    page,
+  }) => {
+    await savings(page);
+    const rows = await chartRows(page);
+    expect(rows).toHaveLength(3);
+    expect(showsDate(rows[0][0], isoMonthsAgo(12))).toBe(true);
+    expect(showsDate(rows[1][0], isoMonthsAgo(2))).toBe(true);
+    expect(showsDate(rows[2][0], isoDate())).toBe(true);
+    expect(cellFigure(rows[0][1])).toBe("1000");
+    expect(cellFigure(rows[1][1])).toBe("1800");
+    expect(cellFigure(rows[2][1])).toBe("1800");
+  });
+
+  test("net-worth / Chart without a mouse / Table of a split chart", async ({
+    page,
+  }) => {
+    await createVault(page, { currency: "CHF" });
+    await setupLiquidity(page, [
+      { name: "Wallet", value: "100", category: "Cash" },
+      { name: "Fund", value: "400", category: "Locked" },
+    ]);
+    await page
+      .getByLabel("Split by", { exact: true })
+      .selectOption("Liquidity");
+    const headers = await chartHeaders(page);
+    expect(headers[0]).toBe("Date");
+    expect(headers).toContain("Cash");
+    expect(headers).toContain("Locked");
+  });
+
+  test("net-worth / Colours of the chart / Parts told apart", async ({
+    page,
+  }) => {
+    await createVault(page, { currency: "CHF" });
+    await setupLiquidity(page, [
+      { name: "Wallet", value: "100", category: "Cash" },
+      { name: "Fund", value: "400", category: "Locked" },
+    ]);
+    await page
+      .getByLabel("Split by", { exact: true })
+      .selectOption("Liquidity");
+    const lines = page.getByTestId("chart-line");
+    await expect(lines).toHaveCount(2);
+    const strokes = (
+      await lines.evaluateAll((els) =>
+        els.map((e) => e.getAttribute("stroke") ?? ""),
+      )
+    ).map((s) => s.toLowerCase());
+    const dashes = await lines.evaluateAll((els) =>
+      els.map((e) => (e.getAttribute("stroke-dasharray") ?? "").trim()),
+    );
+    const tints = ["#2b6b7a", "#4f95a3", "#84c0ca", "#c9ebef"];
+    for (const s of strokes) expect(tints).toContain(s);
+    expect(new Set(strokes).size).toBe(2);
+    expect(new Set(dashes).size).toBe(2);
   });
 });
