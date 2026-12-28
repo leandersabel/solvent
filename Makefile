@@ -27,7 +27,8 @@ check: ## Formatter check, linter, tests and scanners. Green means done.
 merge: ## Runs after check on every push to main. The cadence is nightly, so check is all it needs.
 	@echo "Nothing more on a push: the build is made at night."
 
-nightly: ## Runs every night before the build: the dependency and security scans.
+nightly: ## Runs every night before the build: the rate sources, the dependency and security scans.
+	$(SERVER) python scripts/check-sources.py
 	gitleaks dir . --no-banner
 	osv-scanner scan source --lockfile server/uv.lock --lockfile web/package-lock.json
 	uvx --from semgrep==1.190.0 semgrep scan --config p/python --config p/flask --error --quiet server/solvent
