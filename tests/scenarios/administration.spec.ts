@@ -5,7 +5,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { STRONG, expect, test } from "./fixtures";
-import { createVault, freshPage, lock, signIn, uniqueName } from "./helpers";
+import {
+  addHolding,
+  createVault,
+  freshPage,
+  lock,
+  signIn,
+  uniqueName,
+} from "./helpers";
 
 /*
  * Every test runs against a server of its own, because whether an
@@ -17,7 +24,14 @@ import { createVault, freshPage, lock, signIn, uniqueName } from "./helpers";
  * has the fields "Username" and "Password" and a button "Create administrator".
  * The administration screen is testid "admin-screen"; in it the button
  * "invite-create", the new link in "invite-link", open invites as "invite-row"
- * (text includes the expiry) each with a button "invite-revoke".
+ * (text includes the expiry) each with a button "invite-revoke". The button
+ * "invite-create-admin" creates an administrator invite (link in
+ * "invite-link"); the text of its row includes "administrator". Accounts are
+ * rows "account-row" (text includes the username), each with a button
+ * "account-remove" that opens a confirmation with the buttons "Confirm remove"
+ * and "Cancel". Refusals appear in role alert; the last-administrator refusal
+ * contains "last administrator". The API: POST /api/invites {"kind":"admin"},
+ * GET /api/accounts, DELETE /api/accounts/<id>.
  */
 
 const JSON_HEADERS = {
@@ -116,6 +130,55 @@ async function createInvite(page: Page): Promise<string> {
   await expect(shown).toBeVisible();
   const text = (await shown.innerText()) || (await shown.inputValue());
   return text.match(LINK)![0];
+}
+
+/** Creates an administrator invite on the administration screen. */
+async function createAdminInvite(page: Page): Promise<string> {
+  await page.getByTestId("invite-create-admin").click();
+  const shown = page.getByTestId("invite-link");
+  await expect(shown).toBeVisible();
+  const text = (await shown.innerText()) || (await shown.inputValue());
+  return text.match(LINK)![0];
+}
+
+/** Locks and signs in again, so that the screen shows the current state. */
+async function reopen(page: Page, username: string, password: string) {
+  await lock(page);
+  await signIn(page, username, password);
+  await expect(page.getByTestId("admin-screen")).toBeVisible();
+}
+
+function accountRow(page: Page, username: string) {
+  return page.getByTestId("account-row").filter({ hasText: username });
+}
+
+async function removeAccount(page: Page, username: string, confirm: boolean) {
+  await accountRow(page, username).getByTestId("account-remove").click();
+  await page
+    .getByRole("button", { name: confirm ? "Confirm remove" : "Cancel" })
+    .click();
+}
+
+/** The sign-in of a browser that holds nothing, true when the vault opens. */
+async function canSignIn(
+  s: Server,
+  browser: Parameters<typeof freshPage>[0],
+  username: string,
+  password: string,
+  expectIn: string,
+): Promise<boolean> {
+  const p = await freshPage(browser, s.base);
+  await p.goto(s.base);
+  await signIn(p, username, password);
+  const ok = await p
+    .getByTestId(expectIn)
+    .waitFor({ timeout: 5000 })
+    .then(
+      () => true,
+      () => false,
+    );
+  await p.context().close();
+  return ok;
 }
 
 async function fileText(dir: string): Promise<string> {
@@ -455,6 +518,195 @@ test.describe("administration", () => {
       const db = await fileText(s.dir);
       expect(db.length).toBeGreaterThan(0);
       expect(db).not.toContain(token);
+    });
+  });
+
+  test("administration / Open invites / Administrator invite listed", async ({
+    page,
+  }) => {
+    await withServer(async (s) => {
+      const { username, password } = await createAdmin(s, page);
+      await createAdminInvite(page);
+      await reopen(page, username, password);
+      const rows = page.getByTestId("invite-row");
+      await expect(rows).toHaveCount(1);
+      await expect(rows.first()).toContainText(/administrator/i);
+    });
+  });
+
+  test("administration / Inviting an administrator / Administrator invite created", async ({
+    page,
+    browser,
+  }) => {
+    await withServer(async (s) => {
+      await createAdmin(s, page);
+      const link = await createAdminInvite(page);
+      const other = await freshPage(browser, s.base);
+      await other.goto(link);
+      await expect(
+        other.getByRole("button", { name: "Create administrator" }),
+      ).toBeVisible();
+      await expect(other.getByLabel("Main currency")).toHaveCount(0);
+      await other.context().close();
+    });
+  });
+
+  test("administration / Inviting an administrator / Not an administrator", async ({
+    page,
+    browser,
+  }) => {
+    await withServer(async (s) => {
+      const admin = await createAdmin(s, page);
+      const userPage = await freshPage(browser, s.base);
+      await createVault(userPage, { link: userLink(s) });
+      const res = await userPage.request.post(`${s.base}/api/invites`, {
+        headers: JSON_HEADERS,
+        data: { kind: "admin" },
+      });
+      expect(res.status()).toBe(403);
+      await userPage.context().close();
+      await reopen(page, admin.username, admin.password);
+      await expect(page.getByTestId("invite-row")).toHaveCount(0);
+    });
+  });
+
+  test("administration / Removing an account / Account removed", async ({
+    page,
+    browser,
+  }) => {
+    await withServer(async (s) => {
+      const admin = await createAdmin(s, page);
+      const userPage = await freshPage(browser, s.base);
+      const user = await createVault(userPage, {
+        username: "anna",
+        link: userLink(s),
+      });
+      await addHolding(userPage, "Savings", "1000");
+      await lock(userPage);
+      await userPage.context().close();
+      await reopen(page, admin.username, admin.password);
+      await expect(accountRow(page, "anna")).toHaveCount(1);
+      await removeAccount(page, "anna", true);
+      await expect(accountRow(page, "anna")).toHaveCount(0);
+      await reopen(page, admin.username, admin.password);
+      await expect(accountRow(page, "anna")).toHaveCount(0);
+      expect(
+        await canSignIn(s, browser, user.username, user.password, "net-worth"),
+      ).toBe(false);
+    });
+  });
+
+  test("administration / Removing an account / Not confirmed", async ({
+    page,
+    browser,
+  }) => {
+    await withServer(async (s) => {
+      const admin = await createAdmin(s, page);
+      const userPage = await freshPage(browser, s.base);
+      const user = await createVault(userPage, {
+        username: "anna",
+        link: userLink(s),
+      });
+      await lock(userPage);
+      await userPage.context().close();
+      await reopen(page, admin.username, admin.password);
+      await removeAccount(page, "anna", false);
+      await expect(accountRow(page, "anna")).toHaveCount(1);
+      expect(
+        await canSignIn(s, browser, user.username, user.password, "net-worth"),
+      ).toBe(true);
+    });
+  });
+
+  test("administration / Removing an account / Not an administrator", async ({
+    page,
+    browser,
+  }) => {
+    await withServer(async (s) => {
+      await createVault(page, { username: "anna", link: userLink(s) });
+      const otherPage = await freshPage(browser, s.base);
+      const other = await createVault(otherPage, {
+        username: "bert",
+        link: userLink(s),
+      });
+      await lock(otherPage);
+      await otherPage.context().close();
+      const list = await page.request.get(`${s.base}/api/accounts`);
+      expect(list.status()).toBe(403);
+      for (const id of [1, 2, 3, 4, 5]) {
+        const res = await page.request.delete(`${s.base}/api/accounts/${id}`, {
+          headers: JSON_HEADERS,
+        });
+        expect(res.status()).toBe(403);
+      }
+      expect(
+        await canSignIn(
+          s,
+          browser,
+          other.username,
+          other.password,
+          "net-worth",
+        ),
+      ).toBe(true);
+    });
+  });
+
+  test("administration / The last administrator stays / Only administrator", async ({
+    page,
+  }) => {
+    await withServer(async (s) => {
+      const admin = await createAdmin(s, page);
+      await removeAccount(page, admin.username, true);
+      await expect(page.getByRole("alert")).toContainText(
+        /last administrator/i,
+      );
+      await expect(accountRow(page, admin.username)).toHaveCount(1);
+      await reopen(page, admin.username, admin.password);
+      await expect(accountRow(page, admin.username)).toHaveCount(1);
+    });
+  });
+
+  test("administration / The last administrator stays / Another administrator exists", async ({
+    page,
+    browser,
+  }) => {
+    await withServer(async (s) => {
+      const first = await createAdmin(s, page, "boss");
+      const link = await createAdminInvite(page);
+      const otherPage = await freshPage(browser, s.base);
+      await otherPage.goto(link);
+      const second = {
+        username: "chief",
+        password: STRONG,
+      };
+      await otherPage.getByLabel("Username").fill(second.username);
+      await otherPage.getByLabel("Password", { exact: true }).fill(STRONG);
+      await otherPage
+        .getByRole("button", { name: "Create administrator" })
+        .click();
+      await expect(otherPage.getByTestId("admin-screen")).toBeVisible();
+      await otherPage.context().close();
+      await reopen(page, first.username, first.password);
+      await removeAccount(page, second.username, true);
+      await expect(accountRow(page, second.username)).toHaveCount(0);
+      expect(
+        await canSignIn(
+          s,
+          browser,
+          second.username,
+          second.password,
+          "admin-screen",
+        ),
+      ).toBe(false);
+      expect(
+        await canSignIn(
+          s,
+          browser,
+          first.username,
+          first.password,
+          "admin-screen",
+        ),
+      ).toBe(true);
     });
   });
 });
