@@ -1,5 +1,5 @@
 import { DECIMALS, formatUnits } from "./money";
-import { inMain, type Vault } from "./vault";
+import { inMain, type Holding, type Vault } from "./vault";
 
 export type PeriodKind = "12m" | "5y" | "all" | "custom";
 
@@ -49,9 +49,14 @@ export function periodDates(
 }
 
 /** The net worth on a date in scaled units: each holding with its latest value on or before it. */
-export function netWorthOn(vault: Vault, date: string): bigint {
+export function netWorthOn(
+  vault: Vault,
+  date: string,
+  only: (h: Holding) => boolean = () => true,
+): bigint {
   let net = 0n;
   for (const h of vault.holdings) {
+    if (!only(h)) continue;
     if (h.archived && h.archived <= date) continue;
     const v = h.values.find((x) => x.date <= date);
     const u = v ? inMain(vault, h, v) : null;

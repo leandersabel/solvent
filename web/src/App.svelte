@@ -2,8 +2,9 @@
   import { onMount } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { ApiError, api, type OpenInvite, type AccountRow } from "./lib/api";
+  import { chartData, hasValues } from "./lib/chart";
   import { changeOver, monthsBack, netWorthOn, periodDates, type PeriodKind } from "./lib/period";
-  import { format, formatUnits, parseRate, parseValue } from "./lib/money";
+  import { DECIMALS, format, formatUnits, parseRate, parseValue } from "./lib/money";
   import { age, formatDate } from "./lib/display";
   import { marketRate, type Market } from "./lib/rates";
   import { CURRENCIES, METALS, NAMED, hasMarket, unitCode, unitLabel } from "./lib/units";
@@ -705,6 +706,40 @@
   const startNet = $derived(vault && period ? netWorthOn(vault, period.start) : 0n);
   const change = $derived(vault && period ? changeOver(vault, period) : 0n);
 
+  let splitId = $state("");
+  let showTable = $state(false);
+  let focusIdx = $state(0);
+  const TINTS = ["#2b6b7a", "#4f95a3", "#84c0ca", "#c9ebef"];
+  const DASHES = ["", "6 3", "2 3", "8 3 2 3"];
+  const split = $derived(vault?.dimensions.find((d) => d.id === splitId));
+  const chart = $derived(vault && period && hasValues(vault) ? chartData(vault, period, split) : null);
+  const dash = (i: number) => DASHES[(i + Math.floor(i / 4)) % 4];
+  const whole = (n: bigint) => formatUnits(n * 10n ** BigInt(DECIMALS), vault?.formats.thousands);
+  const W = 320;
+  const H = 140;
+  const geo = $derived.by(() => {
+    if (!chart) return null;
+    const all = chart.points.flatMap((p) => chart.parts.map((x) => Number(p.values[x.key])));
+    const lo = Math.min(0, ...all);
+    const hi = Math.max(0, ...all);
+    const t0 = Date.parse(chart.points[0].date);
+    const span = Date.parse(chart.points[chart.points.length - 1].date) - t0;
+    const x = (d: string) => (span > 0 ? 8 + ((Date.parse(d) - t0) / span) * (W - 16) : W / 2);
+    const y = (v: number) => (hi === lo ? H / 2 : H - 8 - ((v - lo) / (hi - lo)) * (H - 16));
+    return { x, y };
+  });
+  const focused = $derived(chart ? chart.points[Math.min(focusIdx, chart.points.length - 1)] : null);
+  function stepChart(event: KeyboardEvent) {
+    if (!chart) return;
+    const last = chart.points.length - 1;
+    if (event.key === "ArrowRight") focusIdx = Math.min(last, focusIdx + 1);
+    else if (event.key === "ArrowLeft") focusIdx = Math.max(0, focusIdx - 1);
+    else if (event.key === "Home") focusIdx = 0;
+    else if (event.key === "End") focusIdx = last;
+    else return;
+    event.preventDefault();
+  }
+
   const totals = $derived.by(() => {
     let assets = 0n;
     let debts = 0n;
@@ -872,6 +907,48 @@
           <span class="fig">{change < 0n ? "-" : "+"}{formatUnits(change < 0n ? -change : change, vault.formats.thousands)}</span>
           <span class="cur">{vault.currency}</span>
         </p>
+        {#if chart && geo && focused}
+          <section class="chart" aria-label="Chart of net worth">
+            {#if vault.dimensions.length}
+              <label>Split by
+                <select aria-label="Split by" bind:value={splitId}>
+                  <option value="">None</option>
+                  {#each vault.dimensions as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
+                </select>
+              </label>
+            {/if}
+            <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+            <svg data-testid="chart" role="img" aria-label="Net worth chart" tabindex="0" viewBox="0 0 {W} {H}" onkeydown={stepChart}>
+              {#each chart.parts as part, i (part.key)}
+                <polyline data-testid="chart-line" fill="none" stroke-width="2" stroke={TINTS[i % 4]} stroke-dasharray={dash(i)} points={chart.points.map((pt) => `${geo.x(pt.date)},${geo.y(Number(pt.values[part.key]))}`).join(" ")} />
+              {/each}
+              {#each chart.points.filter((pt) => pt.recorded) as pt (pt.date)}
+                <line data-testid="chart-mark" x1={geo.x(pt.date)} x2={geo.x(pt.date)} y1="0" y2={H} stroke="#2b6b7a" stroke-width="1" stroke-dasharray="1 3" />
+              {/each}
+              <line x1={geo.x(focused.date)} x2={geo.x(focused.date)} y1="0" y2={H} stroke="#2b6b7a" stroke-width="1" />
+            </svg>
+            <p data-testid="chart-readout" aria-live="polite">
+              {formatDate(focused.date, vault.formats.dateOrder)}:
+              {#each chart.parts as part, i (part.key)}{i ? ", " : " "}{part.name} {whole(focused.values[part.key])}{/each}
+            </p>
+            <ul class="legend" data-testid="chart-legend">
+              {#each chart.parts as part, i (part.key)}
+                <li data-testid="chart-part"><svg width="24" height="8" aria-hidden="true"><line x1="0" x2="24" y1="4" y2="4" stroke={TINTS[i % 4]} stroke-width="2" stroke-dasharray={dash(i)} /></svg>{part.name}</li>
+              {/each}
+            </ul>
+            <button class="quiet" aria-expanded={showTable} onclick={() => (showTable = !showTable)}>{showTable ? "Hide table" : "Show table"}</button>
+            <table data-testid="chart-table" hidden={!showTable}>
+              <thead><tr><th>Date</th>{#each chart.parts as part (part.key)}<th>{part.name}</th>{/each}</tr></thead>
+              <tbody>
+                {#each chart.points as pt (pt.date)}
+                  <tr><td>{formatDate(pt.date, vault.formats.dateOrder)}</td>{#each chart.parts as part (part.key)}<td class="fig">{whole(pt.values[part.key])}</td>{/each}</tr>
+                {/each}
+              </tbody>
+            </table>
+          </section>
+        {:else}
+          <p class="label">There is nothing to chart yet.</p>
+        {/if}
       {/if}
     </header>
     {#if account}
