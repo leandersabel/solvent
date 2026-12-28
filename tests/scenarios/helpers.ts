@@ -532,3 +532,43 @@ export async function fileHolding(
     .selectOption({ label: category });
   await closeHistory(page);
 }
+
+/*
+ * UI conventions the scenario tests rely on for formats and ages.
+ *
+ * - The account screen has a select labelled "Date order" (options
+ *   "Day-month-year", "Month-day-year", "Year-month-day") and a select
+ *   labelled "Thousands mark" (options "None", "Apostrophe", "Comma", "Point",
+ *   "Space"). A choice is saved at once; a failed save shows role alert
+ *   containing "not saved" and the select shows the old choice again.
+ * - Every value shown (in holdings and in the history) is accompanied by an
+ *   element with testid "age" that states its age, such as "today" or
+ *   "3 days ago".
+ */
+
+/** Chooses formats on the account screen and returns to the main screen. */
+export async function chooseFormats(
+  page: Page,
+  formats: { order?: string; mark?: string },
+): Promise<void> {
+  const account = await openAccount(page);
+  if (formats.order) {
+    await account
+      .getByLabel("Date order", { exact: true })
+      .selectOption({ label: formats.order });
+  }
+  if (formats.mark) {
+    await account
+      .getByLabel("Thousands mark", { exact: true })
+      .selectOption({ label: formats.mark });
+  }
+  await account.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(page.getByTestId("account")).toHaveCount(0);
+}
+
+/** A local date as yyyy-mm-dd, `months` calendar months before today. */
+export function isoMonthsAgo(months: number): string {
+  const d = new Date();
+  d.setMonth(d.getMonth() - months);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
