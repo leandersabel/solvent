@@ -6,21 +6,27 @@ from datetime import date, timedelta
 sys.path.insert(0, "server")
 from solvent import rates  # noqa: E402
 
-day = (date.today() - timedelta(days=3)).isoformat()
+days = [(date.today() - timedelta(days=n)).isoformat() for n in range(1, 8)]
 checks = (
     ("currencies", rates.CURRENCIES_URL, rates.parse_currencies, {"USD", "CHF", "JPY"}),
     ("metals", rates.METALS_URL, rates.parse_metals, set(rates.METALS)),
 )
 failed = False
 for name, url, parse, expected in checks:
-    try:
-        found = set(parse(rates._get(url.format(date=day))))
-    except Exception as e:  # noqa: BLE001
-        print(f"{name}: no answer ({e})")
-        failed = True
-        continue
-    if not expected <= found:
-        print(f"{name}: missing {sorted(expected - found)}")
+    # A source may lack a rate on a single day, so one complete recent day is enough.
+    problem = ""
+    for day in days:
+        try:
+            found = set(parse(rates._get(url.format(date=day))))
+        except Exception as e:  # noqa: BLE001
+            problem = f"no answer ({e})"
+            continue
+        if expected <= found:
+            problem = ""
+            break
+        problem = f"missing {sorted(expected - found)}"
+    if problem:
+        print(f"{name}: {problem}")
         failed = True
     else:
         print(f"{name}: ok")
