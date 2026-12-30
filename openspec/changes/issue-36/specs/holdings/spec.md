@@ -37,6 +37,8 @@ Solvent SHALL let the user enter values for all active holdings on one date in o
 - **WHEN** the user types 1200 for "Savings" and chooses "Cancel"
 - **THEN** Overview opens and "Savings" still shows 1000
 
+## ADDED Requirements
+
 ### Requirement: Moving between fields
 Solvent SHALL let the user move from one field for a new value to the next with the Tab key alone, in the order of the table, without stopping anywhere in between.
 
