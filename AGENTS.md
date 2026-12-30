@@ -13,7 +13,7 @@ The spec lives in `openspec/` and follows OpenSpec.
 
 Every fact has one home, and every file states what is true now. When something stops being true, delete or correct it everywhere in the same change. Never keep a superseded statement, a note about what changed or a rule about which file wins.
 
-A difference between `product.md` and the living spec is work to do, in both directions. Behavior that `product.md` no longer wants is removed from the spec, the tests and the code.
+A difference between `product.md` and the living spec is work to do, in both directions. Behavior that serves nothing in `product.md` is removed from the spec, the tests and the code.
 
 `product.md` holds features and essential rules as a user would describe them. A statement belongs there only if the user would have a different product without it. The rest is detail, even when the product owner settled it. Everything else in `openspec/` is yours and is the detailed spec.
 
