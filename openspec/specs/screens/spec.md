@@ -53,7 +53,7 @@ Overview SHALL be the main screen and open first. It SHALL show the net worth as
 - **THEN** the page does not scroll
 
 ### Requirement: Holdings screen
-Holdings SHALL hold the list of holdings, "Add holding", "Update all holdings" and the archived holdings, which SHALL be folded away until the user opens them.
+Holdings SHALL hold the list of holdings as a balance sheet, the choice of the dimension that groups the assets, "Add holding", "Update all holdings" and the archived holdings, which SHALL be folded away below the sum until the user opens them.
 
 #### Scenario: Content of Holdings
 - **GIVEN** a vault with the holding "Savings" and the archived holding "Old"
