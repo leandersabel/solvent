@@ -273,7 +273,7 @@ test.describe("holdings", () => {
   }) => {
     const mock = await mockRates(page);
     await createVault(page, { currency: "CHF" });
-    await addHoldingIn(page, "Brokerage", "100", "USD", "1");
+    await addHoldingIn(page, "Brokerage", "100", "USD", "1", isoDate(-30));
     await expect(page.getByTestId("holding")).toHaveCount(1);
     mock.fail = true;
     const form = await openUpdate(page);
