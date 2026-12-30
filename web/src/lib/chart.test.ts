@@ -29,13 +29,11 @@ const vault = {
   ],
 } as unknown as Vault;
 
+const P = { start: "2026-01-01", end: "2026-12-01" };
+
 describe("chartData", () => {
   it("has the start, the end and the recorded dates between", () => {
-    const c = chartData(
-      vault,
-      { start: "2026-01-01", end: "2026-12-01" },
-      undefined,
-    );
+    const c = chartData(vault, P, undefined);
     expect(c.points.map((p) => p.date)).toEqual([
       "2026-01-01",
       "2026-05-01",
@@ -43,12 +41,47 @@ describe("chartData", () => {
     ]);
     expect(c.points.map((p) => p.recorded)).toEqual([false, true, false]);
   });
-  it("splits by category and leaves out unused ones", () => {
-    const d = vault.dimensions[0];
-    const c = chartData(vault, { start: "2026-01-01", end: "2026-12-01" }, d);
-    expect(c.parts.map((p) => p.name)).toEqual(["Cash", "Not filed"]);
+  it("splits assets by category and leaves out unused ones", () => {
+    const c = chartData(vault, P, vault.dimensions[0]);
+    expect(c.bands.map((b) => b.name)).toEqual(["Cash", "Not filed"]);
     expect(c.points[0].values["c"]).toBe(40n);
     expect(c.points[2].values["c"]).toBe(60n);
+  });
+  it("keeps one asset band without a split", () => {
+    const c = chartData(vault, P, undefined);
+    expect(c.bands.map((b) => b.kind)).toEqual(["asset"]);
+    expect(c.points[2].net).toBe(70n);
+  });
+  it("shows debts one by one and combines all but the three largest", () => {
+    const debt = (id: string, value: string) => ({
+      id,
+      name: id,
+      version: 1,
+      values: [{ date: "2025-01-01", value, version: 1 }],
+    });
+    const v = {
+      currency: "CHF",
+      rates: [],
+      units: [],
+      dimensions: [],
+      holdings: [
+        debt("A", "100"),
+        debt("M", "-500"),
+        debt("C", "-30"),
+        debt("D", "-3"),
+        debt("E", "-1"),
+      ],
+    } as unknown as Vault;
+    const c = chartData(v, P, undefined);
+    expect(c.bands.map((b) => b.name)).toEqual([
+      "Assets",
+      "M",
+      "C",
+      "Other debts",
+    ]);
+    const last = c.points[c.points.length - 1];
+    expect(last.values["\u0000other-debts"]).toBe(-4n);
+    expect(last.net).toBe(-434n);
   });
 });
 

@@ -222,11 +222,27 @@ test.describe("screens", () => {
     }
     expect(await figure(page.getByTestId("start-net-worth"))).toBe("1000");
     expect(await figure(page.getByTestId("end-net-worth"))).toBe("1800");
+    expect(
+      showsDate(
+        await page.getByTestId("start-net-worth").innerText(),
+        isoMonthsAgo(12),
+      ),
+    ).toBe(true);
+    expect(
+      showsDate(await page.getByTestId("end-net-worth").innerText(), isoDate()),
+    ).toBe(true);
     expect(norm(await page.getByTestId("change").innerText())).toContain(
       "+800",
     );
     await expect(page.getByTestId("chart")).toBeVisible();
     await expect(page.getByLabel("Split by", { exact: true })).toBeVisible();
+    for (const name of ["Assets and debts", "Net worth only"]) {
+      await expect(
+        page.getByRole("button", { name, exact: true }),
+      ).toBeVisible();
+    }
+    await expect(page.getByTestId("chart-table")).toBeHidden();
+    await page.getByText("Show as table", { exact: true }).click();
     await expect(page.getByTestId("chart-table")).toBeVisible();
   });
 
@@ -508,7 +524,7 @@ test.describe("screens", () => {
       "Over time",
       page.getByTestId("chart"),
       page.getByLabel("Split by", { exact: true }),
-      page.getByTestId("chart-table"),
+      page.getByText("Show as table", { exact: true }),
     );
     const settings = await openAccount(page);
     await usable(
