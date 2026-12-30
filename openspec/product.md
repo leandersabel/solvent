@@ -22,8 +22,7 @@ Solvent records what things are worth, not what happened. It has no transactions
 **Holdings**
 
 5. A holding is anything the user owns or owes, measured in a currency, a metal or a unit they name. A debt is a holding with a negative value.
-6. The user can file holdings along dimensions they define, such as Liquidity.
-   The list of holdings reads like a balance sheet: assets on one side, grouped by a dimension the user chooses, and debts on the other, each with its total and adding up to the net worth. Every holding shows its value in the main currency.
+6. The user can file holdings along dimensions they define, such as Liquidity. The holdings read like a balance sheet: assets and debts side by side, the assets grouped by any dimension, each holding with its worth in the main currency, and everything adding up to the net worth.
 7. A holding that ends is either archived, which keeps its history, or deleted with all of it.
 
 **Recording**
@@ -36,10 +35,10 @@ Solvent records what things are worth, not what happened. It has no transactions
 
 **Net worth**
 
-13. The main screen shows the net worth with assets, debts and the change over a chosen period. The default is the last 12 months. Others, such as 5 years, everything or a custom range, are within easy reach.
-14. A chart shows the net worth over the same period, split by any dimension.
+13. The main screen shows the net worth and the change over a chosen period. The default is the last 12 months. Others, such as 5 years, everything or a custom range, are within easy reach.
+14. One chart on the main screen shows assets above zero, debts below zero and the net worth as the line between them, with their current figures beside it. It leads to a chart of the net worth over the same period, split by any dimension.
 15. Every value states its age, and none is flagged as too old.
-16. Money is shown in whole units. The user chooses how dates and numbers are written.
+16. Money is shown in whole units, and the total of the debts always with a minus sign. The user chooses how dates and numbers are written.
 
 **Backups**
 
@@ -77,7 +76,6 @@ Solvent records what things are worth, not what happened. It has no transactions
 
 - The look MUST be calm, light and built from shades of one dark petrol blue, with the net worth as the largest element.
 - There MUST NOT be a dark theme, animated figures, sliding elements, slogans or a welcome tour.
-- Categories MUST take the colors `#0b3b47`, `#2b6b7a`, `#5fa3b0` and `#a5d0d8` in the order they have in their dimension, and holdings not filed in the dimension `#d9e3e6`. From the fifth category on, the colors MUST repeat with a pattern. A category MUST have the same color on every screen.
 - Every screen MUST work end to end on a phone, and color MUST NOT be the only sign of a meaning.
 
 **Reliability**
