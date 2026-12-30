@@ -2,7 +2,8 @@
   import { onMount } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { ApiError, api, type OpenInvite, type AccountRow } from "./lib/api";
-  import { chartData, hasValues } from "./lib/chart";
+  import { chartData, hasValues, overviewData } from "./lib/chart";
+  import OverviewChart from "./lib/OverviewChart.svelte";
   import { changeOver, monthsBack, netWorthOn, periodDates, type PeriodKind } from "./lib/period";
   import { DECIMALS, format, formatUnits, parseRate, parseValue } from "./lib/money";
   import { age, formatDate } from "./lib/display";
@@ -1020,6 +1021,10 @@
       {/if}
     {/snippet}
     {#snippet periodChoice()}
+      {@render periodButtons()}
+      {@render periodLabel()}
+    {/snippet}
+    {#snippet periodButtons()}
       {#if period && vault}
         <div class="period" role="group" aria-label="Period">
           {#each [["12m", "12 months"], ["5y", "5 years"], ["all", "Everything"], ["custom", "Custom range"]] as [k, label] (k)}
@@ -1032,6 +1037,10 @@
             <label>To <input type="date" bind:value={rangeTo} max={today()} /></label>
           </div>
         {/if}
+      {/if}
+    {/snippet}
+    {#snippet periodLabel()}
+      {#if period && vault}
         <p class="label" data-testid="period">{formatDate(period.start, vault.formats.dateOrder)} – {formatDate(period.end, vault.formats.dateOrder)}</p>
       {/if}
     {/snippet}
@@ -1115,25 +1124,24 @@
           <span class="cur">{vault.currency}</span>
           <span>{formatUnits(totals.net, vault.formats.thousands)}</span>
         </p>
-        <dl class="split">
-          <div>
-            <dt>Assets</dt>
-            <dd data-testid="assets">
-              <span class="cur">{vault.currency}</span>
-              <span class="fig">{formatUnits(totals.assets, vault.formats.thousands)}</span>
-            </dd>
+        <div class="head">
+          <div class="head-left">
+            {@render changeLine()}
+            {@render periodLabel()}
           </div>
-          <div>
-            <dt>Debts</dt>
-            <dd data-testid="debts">
-              <span class="cur">{vault.currency}</span>
-              <span class="fig">{formatUnits(totals.debts, vault.formats.thousands)}</span>
-            </dd>
-          </div>
-        </dl>
-        {@render periodChoice()}
-        {@render changeLine()}
-        {@render chartCard(false)}
+          {@render periodButtons()}
+        </div>
+        {#if period && hasValues(vault)}
+          <OverviewChart
+            points={overviewData(vault, period)}
+            currency={vault.currency}
+            mark={vault.formats.thousands}
+            order={vault.formats.dateOrder}
+            open={() => go("over-time")}
+          />
+        {:else}
+          <p class="label">There is nothing to chart yet.</p>
+        {/if}
         {#if active.length}
           <button class="main" onclick={() => go("update")}>Update all holdings</button>
         {:else}
@@ -1519,6 +1527,13 @@
   .overview {
     padding-top: 1rem;
   }
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem 1.5rem;
+  }
   .note {
     padding: 1rem;
   }
@@ -1603,19 +1618,6 @@
   }
   .net .cur {
     font-size: 22px;
-  }
-  .split {
-    display: flex;
-    gap: 2rem;
-    margin: 0.25rem 0 0;
-    color: var(--muted);
-    font-size: 14px;
-  }
-  .split dd {
-    margin: 0;
-    color: var(--ink);
-    font-size: 16px;
-    font-variant-numeric: tabular-nums;
   }
   ul {
     list-style: none;
@@ -1708,9 +1710,6 @@
     }
     .net {
       font-size: 2.5rem;
-    }
-    .split {
-      gap: 1rem;
     }
   }
 </style>

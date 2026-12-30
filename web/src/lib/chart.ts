@@ -1,4 +1,4 @@
-import { netWorthOn, shownUnits, type Period } from "./period";
+import { assetsDebtsOn, netWorthOn, shownUnits, type Period } from "./period";
 import { categoryOf, type Dimension, type Vault } from "./vault";
 
 export interface Part {
@@ -72,4 +72,35 @@ export function chartData(
 /** Whether there is anything to chart. */
 export function hasValues(vault: Vault): boolean {
   return vault.holdings.some((h) => h.values.length > 0);
+}
+
+export interface OverviewPoint {
+  date: string;
+  /** Whole units as shown. Debts are negative. */
+  assets: bigint;
+  debts: bigint;
+  net: bigint;
+  /** A date on which the user recorded a value or archived a holding. */
+  recorded: boolean;
+}
+
+/** The points of the chart on Overview: the start, the end and every recorded date between. */
+export function overviewData(vault: Vault, p: Period): OverviewPoint[] {
+  const recorded = new Set<string>();
+  for (const h of vault.holdings) {
+    for (const v of h.values) recorded.add(v.date);
+    if (h.archived) recorded.add(h.archived);
+  }
+  const dates = new Set<string>([p.start, p.end]);
+  for (const d of recorded) if (d > p.start && d < p.end) dates.add(d);
+  return [...dates].sort().map((date) => {
+    const { assets, debts } = assetsDebtsOn(vault, date);
+    return {
+      date,
+      assets: shownUnits(assets),
+      debts: -shownUnits(debts),
+      net: shownUnits(netWorthOn(vault, date)),
+      recorded: recorded.has(date),
+    };
+  });
 }

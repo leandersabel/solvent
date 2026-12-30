@@ -77,3 +77,21 @@ export function changeOver(vault: Vault, p: Period): bigint {
     shownUnits(netWorthOn(vault, p.start));
   return whole * 10n ** BigInt(DECIMALS);
 }
+
+/** Assets and debts on a date in scaled units, by the sign of each holding's value. Debts are positive. */
+export function assetsDebtsOn(
+  vault: Vault,
+  date: string,
+): { assets: bigint; debts: bigint } {
+  let assets = 0n;
+  let debts = 0n;
+  for (const h of vault.holdings) {
+    if (h.archived && h.archived <= date) continue;
+    const v = h.values.find((x) => x.date <= date);
+    const u = v ? inMain(vault, h, v) : null;
+    if (u === null) continue;
+    if (u >= 0n) assets += u;
+    else debts -= u;
+  }
+  return { assets, debts };
+}
