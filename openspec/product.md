@@ -35,10 +35,19 @@ Solvent records what things are worth, not what happened. It has no transactions
 
 **Net worth**
 
-13. The main screen shows the net worth with assets, debts and the change over a chosen period. The default is the last 12 months. Others, such as 5 years, everything or a custom range, are within easy reach.
-14. A chart shows the net worth over the same period, split by any dimension.
+13. The main screen, Overview, opens first. It shows the net worth with assets, debts and the change over a chosen period. The default is the last 12 months. Others, such as 5 years, everything or a custom range, are within easy reach.
+14. A chart shows the net worth over the same period. The Over time screen splits it by any dimension and shows the numbers as a table.
 15. Every value states its age, and none is flagged as too old.
 16. Money is shown in whole units. The user chooses how dates and numbers are written.
+
+**Screens**
+
+22. An open vault has a menu with the screens Overview, Holdings, Over time and Settings, and Lock beside it. The menu marks the current screen by more than color.
+23. Overview shows where the user stands and offers one button, to update all holdings, or to add a holding while there are none. Holdings lists the holdings, with the archived ones folded away. Settings holds the dimensions, the way dates and numbers are written, the password, backups and deleting the account.
+24. Updating all holdings, adding a holding and a single holding with its history are screens of their own, with a clear way back.
+25. The chosen period applies on Overview and Over time alike.
+26. The browser's back button leads to the previous screen and does not lock the vault. A screen's address never contains anything from the vault.
+27. Signing in, creating a vault and the administration share the look, without the menu.
 
 **Backups**
 
@@ -74,7 +83,9 @@ Solvent records what things are worth, not what happened. It has no transactions
 
 **Interaction capability**
 
-- The look MUST be calm, light and built from shades of one dark petrol blue, with the net worth as the largest element.
+- The look MUST be calm, light and built from shades of one dark petrol blue, with the net worth as the largest element, and the same on every screen. Each screen has one filled button and all others are outlined. Buttons and fields are at least 44 pixels high.
+- Overview MUST fit a computer screen of 1280 by 900 pixels without scrolling.
+- The typeface MUST be served by Solvent itself.
 - There MUST NOT be a dark theme, animated figures, sliding elements, slogans or a welcome tour.
 - Every screen MUST work end to end on a phone, and color MUST NOT be the only sign of a meaning.
 
