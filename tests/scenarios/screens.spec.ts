@@ -282,14 +282,14 @@ test.describe("screens", () => {
     await expect(form).toBeVisible();
     await expect(page).toHaveURL(/#\/update$/);
     await expect(page.getByTestId("net-worth")).toHaveCount(0);
-    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(form).toHaveCount(0);
     await expect(page).toHaveURL(/#\/overview$/);
 
     await goTo(page, "Holdings");
     await page.getByRole("button", { name: "Update all holdings" }).click();
     await expect(form).toBeVisible();
-    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(form).toHaveCount(0);
     await expect(page).toHaveURL(/#\/holdings$/);
   });
