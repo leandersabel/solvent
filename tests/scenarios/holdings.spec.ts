@@ -399,8 +399,11 @@ test.describe("holdings", () => {
     const form = await openUpdate(page);
     await expect(form.getByLabel("Savings", { exact: true })).toHaveCount(0);
     await expect(form.getByLabel("Cash", { exact: true })).toHaveCount(1);
+    await goTo(page, "Holdings");
+    await page.getByText("Archived holdings", { exact: true }).click();
     const archived = page.getByTestId("archived-holding");
     await expect(archived).toHaveCount(1);
+    await expect(archived).toBeVisible();
     await expect(archived).toContainText("Savings");
     const savingsHistory = await openHistory(page, "Savings");
     await expect(savingsHistory.getByTestId("value").first()).toBeVisible();

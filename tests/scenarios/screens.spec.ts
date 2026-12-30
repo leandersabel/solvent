@@ -22,6 +22,7 @@ import {
   recordValues,
   showsDate,
   signIn,
+  defineDimensions,
 } from "./helpers";
 
 const SCREENS = ["Overview", "Holdings", "Over time", "Settings"] as const;
@@ -190,6 +191,7 @@ test.describe("screens", () => {
 
   test("screens / Over time / Content of Over time", async ({ page }) => {
     await savingsVault(page);
+    await defineDimensions(page, { Liquidity: ["Cash"] });
     await openOverTime(page);
     for (const name of ["12 months", "5 years", "Everything", "Custom range"]) {
       await expect(
@@ -236,6 +238,7 @@ test.describe("screens", () => {
     page,
   }) => {
     await savingsVault(page);
+    await goTo(page, "Overview");
     await page.getByRole("button", { name: "Update all holdings" }).click();
     const form = page.getByRole("form", { name: "Update all holdings" });
     await expect(form).toBeVisible();
@@ -298,26 +301,35 @@ test.describe("screens", () => {
     const period = page.getByTestId("period");
     expect(showsDate(await period.innerText(), isoMonthsAgo(12))).toBe(true);
 
+    // The period starts at the first value, 3 years ago.
     await choosePeriod(page, "5 years");
     await expect
-      .poll(async () => showsDate(await period.innerText(), isoDate(0, -5)))
+      .poll(async () => showsDate(await period.innerText(), isoDate(0, -3)))
       .toBe(true);
+    expect(showsDate(await period.innerText(), isoMonthsAgo(12))).toBe(false);
     await openOverTime(page);
     await expect
-      .poll(async () => showsDate(await period.innerText(), isoDate(0, -5)))
+      .poll(async () => showsDate(await period.innerText(), isoDate(0, -3)))
       .toBe(true);
     expect(showsDate(await period.innerText(), isoMonthsAgo(12))).toBe(false);
 
+    await choosePeriod(page, "12 months");
+    await goTo(page, "Overview");
+    await expect
+      .poll(async () => showsDate(await period.innerText(), isoMonthsAgo(12)))
+      .toBe(true);
+    expect(showsDate(await period.innerText(), isoDate(0, -3))).toBe(false);
+
+    await openOverTime(page);
     await choosePeriod(page, "Everything");
     await expect
       .poll(async () => showsDate(await period.innerText(), isoDate(0, -3)))
       .toBe(true);
-    expect(showsDate(await period.innerText(), isoDate(0, -5))).toBe(false);
     await goTo(page, "Overview");
     await expect
       .poll(async () => showsDate(await period.innerText(), isoDate(0, -3)))
       .toBe(true);
-    expect(showsDate(await period.innerText(), isoDate(0, -5))).toBe(false);
+    expect(showsDate(await period.innerText(), isoMonthsAgo(12))).toBe(false);
   });
 
   test("screens / Back button / Back to the previous screen", async ({
@@ -468,6 +480,7 @@ test.describe("screens", () => {
       page.getByRole("button", { name: "Add holding", exact: true }),
       page.getByRole("button", { name: "Update all holdings" }),
     );
+    await defineDimensions(page, { Liquidity: ["Cash"] });
     await goTo(page, "Over time");
     await usable(
       "Over time",

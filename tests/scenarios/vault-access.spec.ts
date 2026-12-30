@@ -10,6 +10,7 @@ import {
   uniqueName,
   goTo,
   openAdd,
+  menu,
 } from "./helpers";
 
 const CONFIRM = "I understand that a lost password cannot be recovered";
@@ -392,7 +393,10 @@ test.describe("vault-access", () => {
       await page.clock.runFor(60_000);
       await field.pressSequentially("a");
     }
-    await expect(page.getByTestId("net-worth")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Lock", exact: true }),
+    ).toBeVisible();
+    await expect(menu(page)).toBeVisible();
     await expect(page.getByRole("button", { name: "Open vault" })).toHaveCount(
       0,
     );
