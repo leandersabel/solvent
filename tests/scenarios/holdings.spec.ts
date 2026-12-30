@@ -1,7 +1,16 @@
 import { expect, test } from "./fixtures";
 import {
   addHolding,
+  addHoldingIn,
+  archiveOn,
   closeHistory,
+  defineDimensions,
+  fileHolding,
+  groupHeading,
+  groupOfRow,
+  mockRates,
+  rgb,
+  styleOf,
   createVault,
   figure,
   freshPage,
@@ -457,5 +466,275 @@ test.describe("holdings", () => {
     );
     const again = await openHistory(page, "Savings");
     await expect(again.getByTestId("value")).toHaveCount(1);
+  });
+
+  test("holdings / Holdings read like a balance sheet / Assets and debts side by side", async ({
+    page,
+  }) => {
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "Savings", "1000");
+    await addHolding(page, "Mortgage", "-400");
+    await goTo(page, "Holdings");
+    const assets = page.getByTestId("assets");
+    const debts = page.getByTestId("debts");
+    await expect(assets.getByTestId("holding")).toHaveCount(1);
+    await expect(assets).toContainText("Savings");
+    await expect(assets).not.toContainText("Mortgage");
+    await expect(debts.getByTestId("holding")).toHaveCount(1);
+    await expect(debts).toContainText("Mortgage");
+    expect(await figure(page.getByTestId("assets-total"))).toBe("1000");
+    expect(await figure(page.getByTestId("debts-total"))).toBe("-400");
+    expect(
+      await figure(debts.getByTestId("holding").getByTestId("holding-value")),
+    ).toBe("-400");
+    const a = await assets.boundingBox();
+    const d = await debts.boundingBox();
+    expect(a && d && a.x + a.width <= d.x + 1).toBe(true);
+  });
+
+  test("holdings / Holdings read like a balance sheet / Sum", async ({
+    page,
+  }) => {
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "Savings", "1000");
+    await addHolding(page, "Mortgage", "-400");
+    await goTo(page, "Holdings");
+    const sum = page.getByTestId("sum");
+    expect(await figure(sum.getByTestId("sum-assets"))).toBe("1000");
+    expect(await figure(sum.getByTestId("sum-debts"))).toBe("-400");
+    expect(await figure(sum.getByTestId("sum-net"))).toBe("600");
+    const debts = await page.getByTestId("debts").boundingBox();
+    const box = await sum.boundingBox();
+    expect(debts && box && box.y >= debts.y + debts.height - 1).toBe(true);
+    const size = async (id: string) =>
+      parseFloat(
+        (await styleOf(sum.getByTestId(id), ["font-size"]))["font-size"],
+      );
+    const net = await size("sum-net");
+    expect(net).toBeGreaterThan(await size("sum-assets"));
+    expect(net).toBeGreaterThan(await size("sum-debts"));
+  });
+
+  test("holdings / Holdings read like a balance sheet / Archived below the sum", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await addHolding(page, "Old", "300");
+    await archiveOn(page, "Old", isoDate());
+    await goTo(page, "Holdings");
+    const archived = page.getByTestId("archived-holding");
+    await expect(archived).toHaveCount(1);
+    await expect(archived).toBeHidden();
+    await page.getByText("Archived holdings", { exact: true }).click();
+    await expect(archived).toBeVisible();
+    await expect(archived).toContainText("Old");
+    const sum = await page.getByTestId("sum").boundingBox();
+    const old = await archived.boundingBox();
+    expect(sum && old && old.y >= sum.y + sum.height - 1).toBe(true);
+  });
+
+  /** Liquidity (Cash, Locked) and Region (Home), with "Savings" 1000 in Cash and "Pension" 3000 in Locked. */
+  const groupedVault = async (page: import("@playwright/test").Page) => {
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "Savings", "1000");
+    await addHolding(page, "Pension", "3000");
+    await defineDimensions(page, {
+      Liquidity: ["Cash", "Locked"],
+      Region: ["Home"],
+    });
+    await fileHolding(page, "Savings", "Liquidity", "Cash");
+    await fileHolding(page, "Pension", "Liquidity", "Locked");
+    await goTo(page, "Holdings");
+  };
+
+  test("holdings / Assets grouped by a dimension / Grouped at the start", async ({
+    page,
+  }) => {
+    await groupedVault(page);
+    await expect(
+      page.getByLabel("Group by", { exact: true }).locator("option:checked"),
+    ).toHaveText("Liquidity");
+    await expect(page.getByTestId("group")).toHaveCount(2);
+    const cash = groupHeading(page, "Cash");
+    await expect(cash).toContainText(/1\D?000/);
+    await expect(groupHeading(page, "Locked")).toContainText(/3\D?000/);
+    expect(await groupOfRow(page, "Savings")).toContain("Cash");
+    expect(await groupOfRow(page, "Pension")).toContain("Locked");
+  });
+
+  test("holdings / Assets grouped by a dimension / Another dimension chosen", async ({
+    page,
+  }) => {
+    await groupedVault(page);
+    await fileHolding(page, "Savings", "Region", "Home");
+    await page
+      .getByLabel("Group by", { exact: true })
+      .selectOption({ label: "Region" });
+    const home = groupHeading(page, "Home");
+    await expect(home).toHaveCount(1);
+    await expect(home).toContainText(/1\D?000/);
+    expect(await groupOfRow(page, "Savings")).toContain("Home");
+    expect(await groupOfRow(page, "Pension")).toContain("Not filed");
+    await expect(groupHeading(page, "Cash")).toHaveCount(0);
+  });
+
+  test("holdings / Assets grouped by a dimension / No grouping", async ({
+    page,
+  }) => {
+    await groupedVault(page);
+    await expect(page.getByTestId("group")).toHaveCount(2);
+    await page
+      .getByLabel("Group by", { exact: true })
+      .selectOption({ label: "None" });
+    await expect(page.getByTestId("group")).toHaveCount(0);
+    await expect(page.getByTestId("assets").getByTestId("holding")).toHaveCount(
+      2,
+    );
+  });
+
+  test("holdings / Assets grouped by a dimension / Empty categories left out", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await defineDimensions(page, { Liquidity: ["Cash", "Locked"] });
+    await fileHolding(page, "Savings", "Liquidity", "Cash");
+    await goTo(page, "Holdings");
+    await expect(groupHeading(page, "Cash")).toHaveCount(1);
+    await expect(groupHeading(page, "Locked")).toHaveCount(0);
+  });
+
+  test("holdings / Assets grouped by a dimension / Not filed last", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await addHolding(page, "Car", "7000");
+    await defineDimensions(page, { Liquidity: ["Cash"] });
+    await fileHolding(page, "Savings", "Liquidity", "Cash");
+    await goTo(page, "Holdings");
+    const heads = page.getByTestId("group");
+    await expect(heads).toHaveCount(2);
+    const last = heads.last();
+    await expect(last).toContainText("Not filed");
+    await expect(last).toContainText(/7\D?000/);
+    expect(await groupOfRow(page, "Car")).toContain("Not filed");
+    const text = (await holdingRow(page, "Car").innerText()).replace("Car", "");
+    expect(text).not.toMatch(/missing|unfiled|no category|required/i);
+    await expect(page.getByRole("alert")).toHaveCount(0);
+  });
+
+  test("holdings / Assets grouped by a dimension / Without dimensions", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await goTo(page, "Holdings");
+    await expect(page.getByTestId("assets").getByTestId("holding")).toHaveCount(
+      1,
+    );
+    await expect(page.getByTestId("group")).toHaveCount(0);
+    await expect(page.getByLabel("Group by")).toHaveCount(0);
+  });
+
+  test("holdings / Assets grouped by a dimension / Category colours", async ({
+    page,
+  }) => {
+    await createVault(page);
+    const cats = ["One", "Two", "Three", "Four", "Five"];
+    for (const [i, c] of cats.entries()) {
+      await addHolding(page, `Asset ${c}`, String(100 * (i + 1)));
+    }
+    await defineDimensions(page, { Shade: cats });
+    for (const c of cats) {
+      await fileHolding(page, `Asset ${c}`, "Shade", c);
+    }
+    await goTo(page, "Holdings");
+    const colour = async (c: string) =>
+      styleOf(groupHeading(page, c).getByTestId("group-colour"), [
+        "background-color",
+        "background-image",
+      ]);
+    const wanted = ["#0b3b47", "#2b6b7a", "#5fa3b0", "#a5d0d8"];
+    for (const [i, hex] of wanted.entries()) {
+      const style = await colour(cats[i]);
+      expect(style["background-color"]).toBe(rgb(hex));
+      expect(style["background-image"]).toBe("none");
+    }
+    const fifth = await colour("Five");
+    expect(wanted.map(rgb)).toContain(fifth["background-color"]);
+    expect(fifth["background-image"]).not.toBe("none");
+  });
+
+  test("holdings / Assets grouped by a dimension / Not filed colour", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Car", "7000");
+    await defineDimensions(page, { Liquidity: ["Cash"] });
+    await goTo(page, "Holdings");
+    const style = await styleOf(
+      groupHeading(page, "Not filed").getByTestId("group-colour"),
+      ["background-color"],
+    );
+    expect(style["background-color"]).toBe(rgb("#d9e3e6"));
+  });
+
+  test("holdings / Value in the main currency / Holding in the main currency", async ({
+    page,
+  }) => {
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "Savings", "1000");
+    await goTo(page, "Holdings");
+    const row = holdingRow(page, "Savings");
+    expect(norm(await row.getByTestId("holding-value").innerText())).toContain(
+      "1000",
+    );
+    expect(showsDate(await row.innerText(), isoDate())).toBe(true);
+    await expect(row.getByTestId("age")).toContainText(/today/i);
+    await expect(row.getByTestId("holding-unit-value")).toHaveCount(0);
+  });
+
+  test("holdings / Value in the main currency / Holding in another unit", async ({
+    page,
+  }) => {
+    await mockRates(page);
+    await createVault(page, { currency: "CHF" });
+    await addHoldingIn(page, "Dollars", "100", "USD", "0.9");
+    await goTo(page, "Holdings");
+    const row = holdingRow(page, "Dollars");
+    expect(await figure(row.getByTestId("holding-value"))).toBe("90");
+    const unit = await row.getByTestId("holding-unit-value").innerText();
+    expect(norm(unit)).toContain("100");
+    expect(unit).toContain("USD");
+  });
+
+  test("holdings / Value in the main currency / Debt in another unit", async ({
+    page,
+  }) => {
+    await mockRates(page);
+    await createVault(page, { currency: "CHF" });
+    await addHoldingIn(page, "Loan", "-100", "USD", "0.9");
+    await goTo(page, "Holdings");
+    const row = page.getByTestId("debts").getByTestId("holding").filter({
+      hasText: "Loan",
+    });
+    await expect(row).toHaveCount(1);
+    expect(await figure(row.getByTestId("holding-value"))).toBe("-90");
+    const unit = await row.getByTestId("holding-unit-value").innerText();
+    expect(norm(unit)).toContain("-100");
+    expect(unit).toContain("USD");
+  });
+
+  test("holdings / Value in the main currency / Totals count the converted values", async ({
+    page,
+  }) => {
+    await mockRates(page);
+    await createVault(page, { currency: "CHF" });
+    await addHoldingIn(page, "Dollars", "100", "USD", "0.9");
+    await addHolding(page, "Savings", "1000");
+    await goTo(page, "Holdings");
+    expect(await figure(page.getByTestId("assets-total"))).toBe("1090");
   });
 });

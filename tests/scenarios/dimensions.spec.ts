@@ -9,6 +9,7 @@ import {
   defineDimensions,
   dimensionEl,
   fileHolding,
+  filingOf,
   freshPage,
   holdingRow,
   lock,
@@ -221,10 +222,7 @@ test.describe("dimensions", () => {
     ]);
     await select.selectOption({ label: "Cash" });
     await closeHistory(page);
-    const row = holdingRow(page, "Savings");
-    await expect(row).toContainText("Liquidity");
-    await expect(row).toContainText("Cash");
-    await expect(row).not.toContainText("Locked");
+    expect(await filingOf(page, "Savings", "Liquidity")).toBe("Cash");
   });
 
   test("dimensions / Filing holdings / Filing changed", async ({ page }) => {
@@ -232,11 +230,9 @@ test.describe("dimensions", () => {
     await addHolding(page, "Savings", "1000");
     await defineDimensions(page, { Liquidity: ["Cash", "Locked"] });
     await fileHolding(page, "Savings", "Liquidity", "Cash");
-    await expect(holdingRow(page, "Savings")).toContainText("Cash");
+    expect(await filingOf(page, "Savings", "Liquidity")).toBe("Cash");
     await fileHolding(page, "Savings", "Liquidity", "Locked");
-    const row = holdingRow(page, "Savings");
-    await expect(row).toContainText("Locked");
-    await expect(row).not.toContainText("Cash");
+    expect(await filingOf(page, "Savings", "Liquidity")).toBe("Locked");
   });
 
   test("dimensions / Filing holdings / Filing removed", async ({ page }) => {
@@ -244,11 +240,9 @@ test.describe("dimensions", () => {
     await addHolding(page, "Savings", "1000");
     await defineDimensions(page, { Liquidity: ["Cash", "Locked"] });
     await fileHolding(page, "Savings", "Liquidity", "Cash");
-    await expect(holdingRow(page, "Savings")).toContainText("Cash");
+    expect(await filingOf(page, "Savings", "Liquidity")).toBe("Cash");
     await fileHolding(page, "Savings", "Liquidity", "Not filed");
-    const row = holdingRow(page, "Savings");
-    await expect(row).not.toContainText("Liquidity");
-    await expect(row).not.toContainText("Cash");
+    expect(await filingOf(page, "Savings", "Liquidity")).toBe("Not filed");
   });
 
   test("dimensions / Filing holdings / Filing kept", async ({
@@ -260,16 +254,12 @@ test.describe("dimensions", () => {
     await addHolding(page, "Savings", "1000");
     await defineDimensions(page, { Liquidity: ["Cash", "Locked"] });
     await fileHolding(page, "Savings", "Liquidity", "Cash");
-    await expect(holdingRow(page, "Savings")).toContainText("Cash");
     await lock(page);
 
     const other = await freshPage(browser, baseURL);
     await other.goto("/");
     await signIn(other, username, password);
-    await goTo(other, "Holdings");
-    const row = holdingRow(other, "Savings");
-    await expect(row).toContainText("Liquidity");
-    await expect(row).toContainText("Cash");
+    expect(await filingOf(other, "Savings", "Liquidity")).toBe("Cash");
     await other.context().close();
   });
 
@@ -303,9 +293,27 @@ test.describe("dimensions", () => {
     await expect(page.getByRole("alert").first()).toContainText(/not saved/i);
     await expect(select.locator("option:checked")).toHaveText("Not filed");
     await closeHistory(page);
-    const row = holdingRow(page, "Savings");
-    await expect(row).not.toContainText("Liquidity");
-    await expect(row).not.toContainText("Cash");
+    expect(await filingOf(page, "Savings", "Liquidity")).toBe("Not filed");
+  });
+
+  test("dimensions / Filing holdings / Every dimension on the screen of the holding", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await defineDimensions(page, {
+      Liquidity: ["Cash", "Locked"],
+      Region: ["Home"],
+    });
+    await fileHolding(page, "Savings", "Liquidity", "Cash");
+    const history = await openHistory(page, "Savings");
+    const filing = history.getByTestId("filing");
+    await expect(
+      filing.getByLabel("Liquidity", { exact: true }).locator("option:checked"),
+    ).toHaveText("Cash");
+    await expect(
+      filing.getByLabel("Region", { exact: true }).locator("option:checked"),
+    ).toHaveText("Not filed");
   });
 
   const filedTwice = async (page: import("@playwright/test").Page) => {
@@ -317,9 +325,8 @@ test.describe("dimensions", () => {
     });
     await fileHolding(page, "Savings", "Liquidity", "Cash");
     await fileHolding(page, "Savings", "Region", "Home");
-    const row = holdingRow(page, "Savings");
-    await expect(row).toContainText("Cash");
-    await expect(row).toContainText("Home");
+    expect(await filingOf(page, "Savings", "Liquidity")).toBe("Cash");
+    expect(await filingOf(page, "Savings", "Region")).toBe("Home");
   };
 
   test("dimensions / Changing dimensions under filed holdings / Category deleted", async ({
@@ -338,10 +345,11 @@ test.describe("dimensions", () => {
         .filter({ hasText: "Cash" }),
     ).toHaveCount(0);
     await closeDimensions(page);
-    const row = holdingRow(page, "Savings");
-    await expect(row).not.toContainText("Cash");
-    await expect(row).toContainText("Home");
-    await expect(row).toContainText(/1\D?000/);
+    const history = await openHistory(page, "Savings");
+    await expect(history.getByTestId("filing")).not.toContainText("Cash");
+    await closeHistory(page);
+    expect(await filingOf(page, "Savings", "Region")).toBe("Home");
+    await expect(holdingRow(page, "Savings")).toContainText(/1\D?000/);
   });
 
   test("dimensions / Changing dimensions under filed holdings / Dimension deleted", async ({
@@ -356,11 +364,12 @@ test.describe("dimensions", () => {
       page.getByTestId("dimensions").getByTestId("dimension"),
     ).toHaveCount(1);
     await closeDimensions(page);
-    const row = holdingRow(page, "Savings");
-    await expect(row).not.toContainText("Liquidity");
-    await expect(row).not.toContainText("Cash");
-    await expect(row).toContainText("Home");
-    await expect(row).toContainText(/1\D?000/);
+    const history = await openHistory(page, "Savings");
+    await expect(history.getByTestId("filing")).not.toContainText("Liquidity");
+    await expect(history.getByTestId("filing")).not.toContainText("Cash");
+    await closeHistory(page);
+    expect(await filingOf(page, "Savings", "Region")).toBe("Home");
+    await expect(holdingRow(page, "Savings")).toContainText(/1\D?000/);
   });
 
   test("dimensions / Changing dimensions under filed holdings / Category renamed", async ({
@@ -370,7 +379,6 @@ test.describe("dimensions", () => {
     await addHolding(page, "Savings", "1000");
     await defineDimensions(page, { Liquidity: ["Cash"] });
     await fileHolding(page, "Savings", "Liquidity", "Cash");
-    await expect(holdingRow(page, "Savings")).toContainText("Cash");
     await openDimensions(page);
     const cash = dimensionEl(page, "Liquidity")
       .getByTestId("category")
@@ -384,9 +392,7 @@ test.describe("dimensions", () => {
         .filter({ hasText: "Instant" }),
     ).toHaveCount(1);
     await closeDimensions(page);
-    const row = holdingRow(page, "Savings");
-    await expect(row).toContainText("Instant");
-    await expect(row).not.toContainText("Cash");
+    expect(await filingOf(page, "Savings", "Liquidity")).toBe("Instant");
   });
 
   test("dimensions / Dimensions are optional / No dimensions", async ({
@@ -430,7 +436,7 @@ test.describe("dimensions", () => {
     await expect(page.getByTestId("holding")).toHaveCount(2);
     await defineDimensions(page, { Liquidity: ["Cash"] });
     await fileHolding(page, "Savings", "Liquidity", "Cash");
-    await expect(holdingRow(page, "Savings")).toContainText("Liquidity");
+    expect(await filingOf(page, "Savings", "Liquidity")).toBe("Cash");
     const text = (await holdingRow(page, "Cash box").innerText()).replace(
       "Cash box",
       "",
