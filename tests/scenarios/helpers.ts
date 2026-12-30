@@ -107,7 +107,7 @@ export async function goTo(page: Page, screen: Screen): Promise<void> {
 /** Opens Over time from the menu. */
 export async function openOverTime(page: Page): Promise<void> {
   await goTo(page, "Over time");
-  await expect(page.getByTestId("chart-table")).toBeVisible();
+  await expect(page.getByTestId("start-net-worth")).toBeVisible();
 }
 
 /** Opens the update-all form from Overview or Holdings. */
@@ -751,22 +751,39 @@ export async function archiveOn(
  *   date within the period on which a value was recorded or a holding archived,
  *   not counting the start and the end of the period.
  * - An element with testid "chart-readout" writes out the date and the figures
- *   of the point the keyboard focus is on. Arrow keys step through the points.
- * - The legend has testid "chart-legend" and holds one element with testid
- *   "chart-part" per part, its text being the part's name.
+ *   of every band and the net worth at the point the keyboard focus is on, or
+ *   the mouse points at. Arrow keys step through the points; pointing at the
+ *   x position of a "chart-mark" shows that date.
+ * - On Over time, the chart (testid "chart") is drawn in these elements:
+ *   every band is an element "chart-band" with the attributes data-name (its
+ *   name, "Other debts" for the combined debts, "Not filed" for unfiled assets,
+ *   any name for the single asset band without a split), data-kind ("asset" or
+ *   "debt"), and the attributes "fill", "stroke" and "stroke-width" (the colour
+ *   is read from the computed style). The zero line is "chart-zero-line", the
+ *   net worth line "chart-net-line" (stroke, stroke-width). Both exist on the
+ *   main screen too. In the mode "Net worth only" there is no "chart-band".
+ * - Next to the right end of the chart, every band has a label "chart-label"
+ *   with data-name and data-kind (as its band) holding its name and its current
+ *   figure, debts with a minus. The net worth has a label
+ *   "chart-label-net-worth" (not "chart-label") holding "Net worth" and its
+ *   figure; it is bold, the other labels are not.
+ * - The choice of chart is two buttons named exactly "Assets and debts" and
+ *   "Net worth only", the pressed one having aria-pressed="true". The scale of
+ *   the chart is written out in elements "chart-scale", one per figure of the
+ *   scale, each holding its number.
  * - The select labelled "Split by" has the option "None" and one option per
- *   dimension, labelled with its name. It starts as "None".
- * - Over time always shows a table with testid "chart-table". Its header
- *   cells name the parts, with a "Date" column first; every row of tbody is one
- *   point, the last being the end of the period.
- * - The line of each part has testid "chart-line" and the attributes "stroke"
- *   and "stroke-dasharray".
+ *   dimension, labelled with its name. It starts as the first dimension, and is
+ *   absent without dimensions.
+ * - Over time holds a closed disclosure with the text "Show as table" (a
+ *   details summary or a button); the table inside has testid "chart-table" and
+ *   is hidden until the user opens it. Its header cells are "Date" first, then
+ *   one per band, "Net worth" last; every row of tbody is one point, the last
+ *   being the end of the period.
  */
 
-/** Opens the table of the chart and returns its rows as cell texts, without the header. */
+/** The numbers of the chart as rows of cell texts, without the header, after opening the table. */
 export async function chartRows(page: Page): Promise<string[][]> {
-  await openOverTime(page);
-  const table = page.getByTestId("chart-table");
+  const table = await openChartTable(page);
   return table
     .locator("tbody tr")
     .evaluateAll((rows) =>
@@ -778,24 +795,60 @@ export async function chartRows(page: Page): Promise<string[][]> {
     );
 }
 
+/** Opens Over time and its table, if they are not open yet, and returns the table. */
+async function openChartTable(page: Page): Promise<Locator> {
+  await openOverTime(page);
+  const table = page.getByTestId("chart-table");
+  if (!(await table.isVisible())) {
+    await page.getByText("Show as table", { exact: true }).click();
+  }
+  await expect(table).toBeVisible();
+  return table;
+}
+
 /** The names in the header of the table of the chart. */
 export async function chartHeaders(page: Page): Promise<string[]> {
-  await chartRows(page);
-  return page
-    .getByTestId("chart-table")
+  const table = await openChartTable(page);
+  return table
     .locator("thead th")
     .evaluateAll((cells) => cells.map((c) => (c.textContent ?? "").trim()));
+}
+
+/** The bands of the chart on Over time, of one kind and name if given. */
+export function chartBands(
+  page: Page,
+  kind?: "asset" | "debt",
+  name?: string,
+): Locator {
+  const kindSel = kind ? `[data-kind="${kind}"]` : "";
+  const nameSel = name ? `[data-name="${name}"]` : "";
+  return page.locator(`[data-testid="chart-band"]${kindSel}${nameSel}`);
+}
+
+/** The names of the bands of the chart on Over time, of one kind if given. */
+export async function bandNames(
+  page: Page,
+  kind?: "asset" | "debt",
+): Promise<string[]> {
+  return chartBands(page, kind).evaluateAll((els) =>
+    els.map((e) => e.getAttribute("data-name") ?? ""),
+  );
+}
+
+/** The labels next to the right end of the chart on Over time, of one kind if given (not the net worth). */
+export function chartLabels(page: Page, kind?: "asset" | "debt"): Locator {
+  const kindSel = kind ? `[data-kind="${kind}"]` : "";
+  return page.locator(`[data-testid="chart-label"]${kindSel}`);
+}
+
+/** The label of the band called `name` on Over time. */
+export function chartLabel(page: Page, name: string): Locator {
+  return page.locator(`[data-testid="chart-label"][data-name="${name}"]`);
 }
 
 /** The number in a table cell, without grouping, as a string such as "1800". */
 export function cellFigure(text: string): string | undefined {
   return norm(text).match(/-?\d+(\.\d+)?/)?.[0];
-}
-
-/** The names of the parts in the legend. */
-export async function legendParts(page: Page): Promise<string[]> {
-  const parts = page.getByTestId("chart-legend").getByTestId("chart-part");
-  return (await parts.allInnerTexts()).map((t) => t.trim());
 }
 
 /**
