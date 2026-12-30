@@ -208,7 +208,7 @@ The main screen SHALL show the change of the net worth over the chosen period, a
 - **THEN** the net worth at the start shows as 0, the net worth now shows as 1 and the change reads +1
 
 ### Requirement: Chart of net worth
-The main screen SHALL chart the assets as one area above a zero line, the debts as one area below it and the net worth as a bold line ending in a dot, over the chosen period. A holding SHALL count as an asset or a debt by the sign of its value on each date. The chart SHALL have a point at the start, at the end and at every date within the period on which the user recorded a value or archived a holding, SHALL mark every recorded date below the chart and SHALL write out some dates, always the first and the last.
+The main screen SHALL chart the assets as one area above a zero line, the debts as one area below it and the net worth as a bold line ending in a dot, over the chosen period. A holding SHALL count as an asset or a debt by the sign of its value on each date. The chart SHALL have a point at the start, at the end and on every recorded or archiving date, SHALL mark every recorded date below the chart and SHALL write out the first and the last date.
 
 #### Scenario: Chart of the default period
 - **GIVEN** a vault in CHF with a holding "Savings" worth 1000 since 13 months ago and 1800 since 2 months ago
