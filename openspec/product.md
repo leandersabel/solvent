@@ -15,7 +15,7 @@ Solvent records what things are worth, not what happened. It has no transactions
 **Vault**
 
 1. Each person has their own vault, readable only with their password and only in their own browser.
-2. Nobody can recover or reset a lost password. The user confirms they understand this before the vault is created.
+2. Nobody can recover or reset a lost password.
 3. The user can lock the vault at any moment. It also locks when left idle and when the page is closed or reloaded.
 4. The user can change their password and delete their account with everything in it.
 
@@ -30,15 +30,15 @@ Solvent records what things are worth, not what happened. It has no transactions
 8. The user records values by hand, for one holding or several, for today or any past date, and can correct them later. While updating all holdings, the user sees the net worth that results before saving.
 9. Every value comes from the user. Solvent never estimates one or reminds them of holdings they left alone.
 10. Everything converts into one main currency, chosen when the vault is created and fixed from then on.
-11. Solvent proposes the market rate for the recorded date, and the user can always enter their own. Every value outside the main currency has a rate for its date.
+11. Solvent proposes the market rate for the recorded date, and the user can always enter their own.
 12. A recorded value or rate never changes without the user.
 
 **Net worth**
 
-13. The main screen shows the net worth and the change over a chosen period. The default is the last 12 months. Others, such as 5 years, everything or a custom range, are within easy reach.
-14. One chart on the main screen shows assets above zero, debts below zero and the net worth as the line between them, with their current figures beside it. It leads to a chart of the same period that splits the assets by any dimension above zero, shows each debt below zero and keeps the net worth as the line.
+13. The main screen shows the net worth and how it changed over a period the user chooses.
+14. The main screen charts assets above zero, debts below zero and the net worth between them. A second chart over the same period splits the assets by any dimension and shows each debt.
 15. Every value states its age, and none is flagged as too old.
-16. Money is shown in whole units, and the total of the debts always with a minus sign. The user chooses how dates and numbers are written.
+16. Money is shown in whole units. The user chooses how dates and numbers are written.
 
 **Backups**
 
@@ -59,7 +59,7 @@ Solvent records what things are worth, not what happened. It has no transactions
 
 - **Build cadence:** nightly.
 - **Stack:** Python with Flask and SQLite on the server. TypeScript with Svelte in the browser.
-- **Release destination:** a container image at `ghcr.io/leandersabel/solvent`, with the tags `nightly`, `test` and `stable`. Each build is made once, at night, and promoted unchanged from one tag to the next.
+- **Release destination:** a container image at `ghcr.io/leandersabel/solvent`, with the tags `nightly`, `test` and `stable`.
 - **Monitoring:** a daily check on GitHub that the rate sources still answer in the expected form. An installation reports nothing to anyone.
 - **Platform:** installs with Docker or entirely through the TrueNAS screens, with as few settings as possible. Runs in current browsers on computers, tablets and phones.
 - **Language:** English, built so that another language can be added without reworking the screens.
@@ -78,7 +78,7 @@ Solvent records what things are worth, not what happened. It has no transactions
 
 **Interaction capability**
 
-- The look MUST be calm, light and built from shades of one dark petrol blue, with the net worth as the largest element.
+- The look MUST be calm, light and built from shades of one dark petrol blue, with the net worth as the largest element on the main screen.
 - There MUST NOT be a dark theme, animated figures, sliding elements, slogans or a welcome tour.
 - Every screen MUST work end to end on a phone, and color MUST NOT be the only sign of a meaning.
 
