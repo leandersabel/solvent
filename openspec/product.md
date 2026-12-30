@@ -36,7 +36,7 @@ Solvent records what things are worth, not what happened. It has no transactions
 **Net worth**
 
 13. The main screen shows the net worth and the change over a chosen period. The default is the last 12 months. Others, such as 5 years, everything or a custom range, are within easy reach.
-14. One chart on the main screen shows assets above zero, debts below zero and the net worth as the line between them, with their current figures beside it. It leads to a chart of the net worth over the same period, split by any dimension.
+14. One chart on the main screen shows assets above zero, debts below zero and the net worth as the line between them, with their current figures beside it. It leads to a chart of the same period that splits the assets by any dimension above zero, shows each debt below zero and keeps the net worth as the line.
 15. Every value states its age, and none is flagged as too old.
 16. Money is shown in whole units, and the total of the debts always with a minus sign. The user chooses how dates and numbers are written.
 
