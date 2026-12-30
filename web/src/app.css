@@ -1,10 +1,9 @@
 :root {
-  --field: #0b3b47;
-  --field-soft: #b9d6dc;
-  --button: #a9e3ea;
-  --button-text: #07303a;
+  --page: #eef5f7;
   --ink: #0b3b47;
-  --line: #cfe0e4;
+  --muted: #456c77;
+  --line: #d3e2e6;
+  --border: #9fbfc7;
   --error: #8a1c1c;
 }
 * {
@@ -12,22 +11,21 @@
 }
 html {
   font-family: "Hanken Grotesk", system-ui, sans-serif;
+  font-size: 16px;
   color: var(--ink);
-  background: #fff;
+  background: var(--page);
+  color-scheme: light;
 }
 body {
   margin: 0;
+  background: var(--page);
 }
 
 .period {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem;
+  gap: 0.5rem;
   margin-top: 1rem;
-}
-.period button.on {
-  text-decoration: underline;
-  font-weight: 600;
 }
 .range {
   display: flex;
@@ -43,12 +41,13 @@ body {
 }
 
 .chart {
-  margin-top: 1rem;
+  margin-top: 0.5rem;
 }
 .chart svg[role="img"] {
   width: 100%;
   max-width: 100%;
   height: auto;
+  max-height: 200px;
 }
 .chart svg[role="img"]:focus-visible {
   outline: 2px solid var(--ink);
