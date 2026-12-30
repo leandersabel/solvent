@@ -23,6 +23,7 @@ Solvent records what things are worth, not what happened. It has no transactions
 
 5. A holding is anything the user owns or owes, measured in a currency, a metal or a unit they name. A debt is a holding with a negative value.
 6. The user can file holdings along dimensions they define, such as Liquidity.
+   The list of holdings reads like a balance sheet: assets on one side, grouped by a dimension the user chooses, and debts on the other, each with its total and adding up to the net worth. Every holding shows its value in the main currency.
 7. A holding that ends is either archived, which keeps its history, or deleted with all of it.
 
 **Recording**
@@ -76,6 +77,7 @@ Solvent records what things are worth, not what happened. It has no transactions
 
 - The look MUST be calm, light and built from shades of one dark petrol blue, with the net worth as the largest element.
 - There MUST NOT be a dark theme, animated figures, sliding elements, slogans or a welcome tour.
+- Categories MUST take the colors `#0b3b47`, `#2b6b7a`, `#5fa3b0` and `#a5d0d8` in the order they have in their dimension, and holdings not filed in the dimension `#d9e3e6`. From the fifth category on, the colors MUST repeat with a pattern. A category MUST have the same color on every screen.
 - Every screen MUST work end to end on a phone, and color MUST NOT be the only sign of a meaning.
 
 **Reliability**
