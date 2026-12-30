@@ -307,7 +307,7 @@ Solvent SHALL let the user step through the points of the chart on Over time wit
 - **THEN** the table is not visible until the user opens it
 
 ### Requirement: Colours of the chart
-The chart on Over time SHALL fill each asset band with the colour of its category as on Holdings, separate the bands by thin white lines, fill debt bands with #f3f8f9 and an outline in #5f8d99, and draw the net worth line in #04222a, 3 pixels wide, with a white edge. It SHALL tell bands apart by more than colour. The chart on the main screen SHALL fill assets with #a5d0d8 at 60 percent, draw debts white with an outline in #5f8d99, the zero line in #0b3b47 and the net worth line in #04222a, 3 pixels wide.
+The chart on Over time SHALL fill each asset band with its category colour from Holdings, separate bands by thin white lines, fill debt bands with #f3f8f9 outlined in #5f8d99, and draw the net worth line in #04222a, 3 pixels wide, with a white edge. It SHALL tell bands apart by more than colour. The chart on the main screen SHALL fill assets with #a5d0d8 at 60 percent, draw debts white outlined in #5f8d99, the zero line in #0b3b47 and the net worth line in #04222a, 3 pixels wide.
 
 #### Scenario: Parts told apart
 - **GIVEN** a chart split into two bands
@@ -359,7 +359,7 @@ The chart on the main screen SHALL lead to Over time, by mouse and by keyboard.
 - **THEN** Over time is shown
 
 ### Requirement: Assets and debts on Over time
-The chart on Over time SHALL stack the assets as bands above a zero line and the debts as bands below it, and SHALL draw the net worth as a bold line, over the chosen period. Without a split, all assets SHALL form one band. A holding SHALL count as an asset or a debt by the sign of its value in the main currency on each date. Each debt SHALL be one band under its own name, the largest next to the zero line. With more than three debts, the three largest SHALL keep their own bands and the others SHALL be combined as "Other debts". The chart SHALL have a point at the start, at the end and on every recorded or archiving date, SHALL mark every recorded date below the chart and SHALL write out the first and the last date.
+The chart on Over time SHALL stack the assets as bands above a zero line, the debts as bands below it, and draw the net worth as a bold line. Without a split, all assets SHALL form one band. Each debt SHALL be one band under its own name, the largest next to the zero line; with more than three debts, the two largest keep their own bands and the rest SHALL be combined as "Other debts". Points SHALL lie at the start, the end and every recorded or archiving date.
 
 #### Scenario: Debts below zero by name
 - **GIVEN** a vault in CHF with the holdings "House" worth 800000, "Mortgage" worth -500000 and "Car loan" worth -28000
