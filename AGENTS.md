@@ -145,6 +145,7 @@ Workflows in `.github/workflows/` start you on GitHub. Never change `.github/`. 
 
 - The spec is the only definition of done. Unspecified behavior is not a defect.
 - A defect is behavior that breaks a requirement. Fix it without asking and without a new OpenSpec change. The test subagent first makes a scenario test fail because of it, as described under Tests.
+- `LICENSE` holds the MIT license, unless `product.md` names another.
 - Never ask the product owner about code, tools or architecture. Decide those yourself. The cadence, stack, release destination and monitoring are the exception: `product.md` names them, and if it does not, ask.
 
 ## Project
