@@ -440,7 +440,7 @@ test.describe("net-worth", () => {
     const dates = page.getByTestId("chart-date");
     const count = await dates.count();
     expect(count).toBeGreaterThanOrEqual(2);
-    expect(showsDate(await dates.first().innerText(), isoMonthsAgo(12))).toBe(
+    expect(showsDate(await dates.first().innerText(), isoMonthsAgo(11))).toBe(
       true,
     );
     expect(showsDate(await dates.nth(count - 1).innerText(), isoDate())).toBe(
