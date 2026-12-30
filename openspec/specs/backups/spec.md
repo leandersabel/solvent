@@ -11,7 +11,7 @@ Solvent SHALL let the user download the whole vault as one file that only the pa
 
 #### Scenario: Download
 - **GIVEN** an open vault with a holding "Savings" worth 1250
-- **WHEN** the user downloads a backup from the account screen
+- **WHEN** the user downloads a backup from Settings
 - **THEN** the browser receives one file, and the file does not contain the text "Savings" or "1250"
 
 #### Scenario: Locked with the current password
