@@ -59,9 +59,14 @@ export function showsDate(text: string, iso: string): boolean {
  *
  * - Button "Update all holdings" opens a form with the accessible name
  *   "Update all holdings" (role form). In it: a "Date" field (starts as today),
- *   one row per active holding (testid "update-row") showing the holding's last
- *   value and its date, one input labelled exactly by the holding's name, and a
- *   button "Save values". Errors and failures appear in an element with role alert.
+ *   one row per active holding (testid "update-row", assets before debts) showing
+ *   the name, the date and age (testid "age") of the last value, the last value,
+ *   one input labelled exactly by the holding's name, and the unit. Rates are
+ *   inputs labelled "Rate <CODE>". Beside the table: the resulting net worth
+ *   (testid "result-net-worth") and its change (testid "result-change", written
+ *   like "+200", "+0" or "-50"), and the buttons "Save values" and "Cancel".
+ *   Saving leads to Overview, "Cancel" to Overview or Holdings, wherever the form
+ *   was opened from. Errors and failures appear in an element with role alert.
  * - Opening a holding's history: a button named exactly after the holding. The
  *   history (testid "history") holds one row per recorded value (testid "value")
  *   with its value and date, plus buttons "Rename", "Archive", "Delete" and "Back".
@@ -136,7 +141,28 @@ export async function updateAll(
     await form.getByLabel(name, { exact: true }).fill(value);
   }
   await form.getByRole("button", { name: "Save values" }).click();
+  // Saving closes the form; a failure keeps it open with an alert.
+  await page.waitForFunction(
+    () =>
+      document.querySelector('form[aria-label="Update all holdings"]') ===
+        null || document.querySelector('[role="alert"]') !== null,
+  );
+  if ((await page.getByRole("alert").count()) === 0)
+    await goTo(page, "Holdings");
   return form;
+}
+
+/** The figure of the resulting net worth shown while updating all holdings. */
+export async function resultNetWorth(
+  form: Locator,
+): Promise<string | undefined> {
+  return figure(form.page().getByTestId("result-net-worth"));
+}
+
+/** The change of the resulting net worth as written, such as "+200", "+0" or "-50". */
+export async function resultChange(form: Locator): Promise<string | undefined> {
+  const text = norm(await form.page().getByTestId("result-change").innerText());
+  return text.match(/[+-]\d+(\.\d+)?/)?.[0];
 }
 
 /** Opens the history of a holding, active or archived, from Holdings. */

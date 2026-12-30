@@ -1,3 +1,4 @@
+import type { Locator } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import {
   addHolding,
@@ -16,10 +17,13 @@ import {
   freshPage,
   holdingRow,
   isoDate,
+  isoMonthsAgo,
   lock,
   norm,
   openHistory,
   openUpdate,
+  resultChange,
+  resultNetWorth,
   showsDate,
   signIn,
   updateAll,
@@ -170,6 +174,229 @@ test.describe("holdings", () => {
     const text = await row.innerText();
     expect(norm(text)).toContain("1000");
     expect(showsDate(text, past)).toBe(true);
+    await expect(row.getByTestId("age")).toHaveText(/\d|month/i);
+  });
+
+  test("holdings / Updating all holdings / Assets before debts", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Mortgage", "-500000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await addHolding(page, "Savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    const form = await openUpdate(page);
+    const rows = form.getByTestId("update-row");
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toContainText("Savings");
+    await expect(rows.nth(1)).toContainText("Mortgage");
+  });
+
+  test("holdings / Updating all holdings / Unit in the row", async ({
+    page,
+  }) => {
+    const mock = await mockRates(page);
+    await createVault(page, { currency: "CHF" });
+    await addHoldingIn(page, "Brokerage", "100", "USD", "0.9");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    mock.table = { CHF: "0.9", USD: "1" };
+    const form = await openUpdate(page);
+    const row = form.getByTestId("update-row").filter({ hasText: "Brokerage" });
+    await expect(row).toContainText("USD");
+  });
+
+  test("holdings / Updating all holdings / Cancel", async ({ page }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await goTo(page, "Overview");
+    const form = await openUpdate(page, "Overview");
+    await form.getByLabel("Savings", { exact: true }).fill("1200");
+    await form.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(form).toHaveCount(0);
+    await expect(page).toHaveURL(/#\/overview$/);
+    await goTo(page, "Holdings");
+    expect(norm(await holdingRow(page, "Savings").innerText())).toContain(
+      "1000",
+    );
+  });
+
+  test("holdings / Moving between fields / Tab through the fields", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await addHolding(page, "Gold", "500");
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    await addHolding(page, "Mortgage", "-500000");
+    await expect(page.getByTestId("holding")).toHaveCount(3);
+    const form = await openUpdate(page);
+    await form.getByLabel("Savings", { exact: true }).focus();
+    await page.keyboard.press("Tab");
+    await expect(form.getByLabel("Gold", { exact: true })).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(form.getByLabel("Mortgage", { exact: true })).toBeFocused();
+  });
+
+  test("holdings / Resulting net worth / Follows the entries", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await addHolding(page, "Mortgage", "-500000");
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    const form = await openUpdate(page);
+    await form.getByLabel("Savings", { exact: true }).fill("1200");
+    await expect.poll(() => resultNetWorth(form)).toBe("-498800");
+    await expect.poll(() => resultChange(form)).toBe("+200");
+    await form.getByLabel("Mortgage", { exact: true }).fill("-490000");
+    await expect.poll(() => resultNetWorth(form)).toBe("-488800");
+    await expect.poll(() => resultChange(form)).toBe("+10200");
+  });
+
+  test("holdings / Resulting net worth / Not a number yet", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    const form = await openUpdate(page);
+    await form.getByLabel("Savings", { exact: true }).fill("12x");
+    await expect.poll(() => resultNetWorth(form)).toBe("1000");
+    await expect.poll(() => resultChange(form)).toMatch(/^[+-]?0$/);
+  });
+
+  test("holdings / Resulting net worth / Waiting for a rate", async ({
+    page,
+  }) => {
+    const mock = await mockRates(page);
+    await createVault(page, { currency: "CHF" });
+    await addHoldingIn(page, "Brokerage", "100", "USD", "1", isoDate(-30));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    mock.fail = true;
+    const form = await openUpdate(page);
+    await form.getByLabel("Brokerage", { exact: true }).fill("200");
+    await expect.poll(() => resultNetWorth(form)).toBe("100");
+    await form.getByLabel("Rate USD", { exact: true }).fill("0.9");
+    await expect.poll(() => resultNetWorth(form)).toBe("180");
+  });
+
+  test("holdings / Resulting net worth / Rate changed", async ({ page }) => {
+    const mock = await mockRates(page);
+    await createVault(page, { currency: "CHF" });
+    await addHoldingIn(page, "Brokerage", "1", "USD", "0.9", isoDate(-10));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    mock.table = { CHF: "0.9", USD: "1" };
+    const form = await openUpdate(page);
+    const rate = form.getByLabel("Rate USD", { exact: true });
+    await expect(rate).toHaveValue("0.9");
+    await form.getByLabel("Brokerage", { exact: true }).fill("100");
+    await rate.fill("0.85");
+    await expect.poll(() => resultNetWorth(form)).toBe("85");
+  });
+
+  test("holdings / Resulting net worth / Nothing recorded before saving", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    const form = await openUpdate(page);
+    await form.getByLabel("Savings", { exact: true }).fill("1200");
+    await expect.poll(() => resultNetWorth(form)).toBe("1200");
+    await form.getByRole("button", { name: "Cancel", exact: true }).click();
+    await goTo(page, "Overview");
+    await expect.poll(() => figure(page.getByTestId("net-worth"))).toBe("1000");
+  });
+
+  test("holdings / Resulting net worth / Past date with a later value", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await addHolding(page, "Gold", "500", isoDate(-30));
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    const form = await openUpdate(page);
+    await form.getByLabel("Date").fill(isoMonthsAgo(3));
+    await form.getByLabel("Savings", { exact: true }).fill("800");
+    await form.getByLabel("Gold", { exact: true }).fill("300");
+    await expect.poll(() => resultNetWorth(form)).toBe("1500");
+    await expect.poll(() => resultChange(form)).toBe("+0");
+  });
+
+  test("holdings / Resulting net worth / Past date without a later value", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000", isoDate(0, -1));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    const form = await openUpdate(page);
+    await form.getByLabel("Date").fill(isoDate(-30));
+    await form.getByLabel("Savings", { exact: true }).fill("1300");
+    await expect.poll(() => resultNetWorth(form)).toBe("1300");
+    await expect.poll(() => resultChange(form)).toBe("+300");
+  });
+
+  test("holdings / Resulting net worth / Holdings left empty", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await addHolding(page, "Mortgage", "-500000");
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    const form = await openUpdate(page);
+    await form.getByLabel("Savings", { exact: true }).fill("1200");
+    await expect.poll(() => resultNetWorth(form)).toBe("-498800");
+    const flags =
+      /missing|not updated|outdated|overdue|stale|remind|pending|skipped|\bleft\b|required|empty/i;
+    expect(
+      await form
+        .getByTestId("update-row")
+        .filter({ hasText: "Mortgage" })
+        .innerText(),
+    ).not.toMatch(flags);
+    await expect(page.getByRole("alert")).toHaveCount(0);
+  });
+
+  test("holdings / Resulting net worth / After saving", async ({ page }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    const form = await openUpdate(page);
+    await form.getByLabel("Savings", { exact: true }).fill("1200");
+    await form.getByRole("button", { name: "Save values" }).click();
+    await expect(form).toHaveCount(0);
+    await expect(page).toHaveURL(/#\/overview$/);
+    await expect.poll(() => figure(page.getByTestId("net-worth"))).toBe("1200");
+  });
+
+  test("holdings / Always in reach / Scrolling a long list", async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await createVault(page);
+    for (let i = 1; i <= 40; i++) {
+      await addHolding(page, `Holding ${String(i).padStart(2, "0")}`, "100");
+      await expect(page.getByTestId("holding")).toHaveCount(i);
+    }
+    const form = await openUpdate(page);
+    const rows = form.getByTestId("update-row");
+    await expect(rows).toHaveCount(40);
+    const last = rows.last().locator("input");
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toBeInViewport();
+    const inView = async (locator: Locator) => {
+      await expect(locator).toBeVisible();
+      await expect(locator).toBeInViewport({ ratio: 1 });
+    };
+    await inView(page.getByTestId("result-net-worth"));
+    await inView(form.getByRole("button", { name: "Save values" }));
+    await inView(form.getByRole("button", { name: "Cancel", exact: true }));
   });
 
   test("holdings / Updating all holdings / Not a number", async ({ page }) => {
@@ -218,6 +445,7 @@ test.describe("holdings", () => {
     await form.getByLabel("Savings", { exact: true }).fill("1400");
     await form.getByLabel("Mortgage", { exact: true }).fill("-470000");
     await form.getByRole("button", { name: "Save values" }).click();
+    await goTo(page, "Holdings");
     await expect(holdingRow(page, "Savings")).toContainText(/1\D?400/);
     await expect(holdingRow(page, "Mortgage")).toContainText(/470\D?000/);
     // What the server holds: one value per holding for that date.

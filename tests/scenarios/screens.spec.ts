@@ -282,14 +282,14 @@ test.describe("screens", () => {
     await expect(form).toBeVisible();
     await expect(page).toHaveURL(/#\/update$/);
     await expect(page.getByTestId("net-worth")).toHaveCount(0);
-    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(form).toHaveCount(0);
     await expect(page).toHaveURL(/#\/overview$/);
 
     await goTo(page, "Holdings");
     await page.getByRole("button", { name: "Update all holdings" }).click();
     await expect(form).toBeVisible();
-    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(form).toHaveCount(0);
     await expect(page).toHaveURL(/#\/holdings$/);
   });
@@ -539,11 +539,12 @@ test.describe("screens", () => {
       "update of all holdings",
       form.getByLabel("Savings", { exact: true }),
       form.getByRole("button", { name: "Save values" }),
-      page.getByRole("button", { name: "Back", exact: true }),
+      form.getByRole("button", { name: "Cancel", exact: true }),
     );
     await form.getByLabel("Savings", { exact: true }).fill("1200");
     await form.getByRole("button", { name: "Save values" }).click();
     await expect(form).toHaveCount(0);
+    await goTo(page, "Holdings");
     await expect(holdingRow(page, "Savings")).toContainText(/1\D?200/);
     await openAdd(page);
     await usable(
