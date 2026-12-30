@@ -61,12 +61,12 @@ Holdings SHALL hold the list of holdings as a balance sheet, the choice of the d
 - **THEN** it lists "Savings", offers "Add holding" and "Update all holdings", and does not show "Old" until the user opens the archived holdings
 
 ### Requirement: Over time
-Over time SHALL hold the choice of period, the net worth at the start and at the end, the change, the chart with its split by a dimension and the numbers of the chart as a table.
+Over time SHALL hold the choice of period, the net worth at the start and at the end, each with its date, the change, the choice between the chart of assets and debts and the chart of the net worth alone, the choice of a split by a dimension, the chart, and the numbers of the chart as a table that is folded away until the user opens it.
 
 #### Scenario: Content of Over time
 - **GIVEN** a vault in CHF with a holding "Savings" worth 1000 since 13 months ago and 1800 today
 - **WHEN** the user opens Over time
-- **THEN** it shows the choice of period, a net worth at the start of 1000 and at the end of 1800, the change +800, the chart and its table
+- **THEN** it shows the choice of period, a net worth at the start of 1000 and at the end of 1800 each with its date, the change +800, the chart and a closed table that the user can open
 
 ### Requirement: Settings
 Settings SHALL hold dimensions, the way dates and numbers are written, the password, backups and deleting the account.
