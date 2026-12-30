@@ -27,7 +27,7 @@ Solvent records what things are worth, not what happened. It has no transactions
 
 **Recording**
 
-8. The user records values by hand, for one holding or several, for today or any past date, and can correct them later.
+8. The user records values by hand, for one holding or several, for today or any past date, and can correct them later. While updating all holdings, the user sees the net worth that results before saving.
 9. Every value comes from the user. Solvent never estimates one or reminds them of holdings they left alone.
 10. Everything converts into one main currency, chosen when the vault is created and fixed from then on.
 11. Solvent proposes the market rate for the recorded date, and the user can always enter their own. Every value outside the main currency has a rate for its date.
