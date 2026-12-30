@@ -277,16 +277,14 @@
     }
   }
 
-  /** Back to the screen the user came from, or to the given one when there is none. */
+  /** The screen's own way back: to the screen the user came from, or to the given one when there is none. */
   function back(fallback: Screen = "holdings") {
-    if (depth > 0) history.back();
-    else go(fallback, null, true);
+    go(cameFrom ?? fallback);
   }
 
-  /** Leaves a screen for the given one: back when that is where the user came from. */
+  /** Leaves a screen for the given one. */
   function leaveTo(target: Screen) {
-    if (depth > 0 && cameFrom === target) history.back();
-    else go(target, null, true);
+    go(target);
   }
 
   function onPop(event: PopStateEvent) {
