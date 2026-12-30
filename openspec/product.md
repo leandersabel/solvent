@@ -51,6 +51,10 @@ Solvent records what things are worth, not what happened. It has no transactions
 20. Administrators invite and remove people. They hold no vault, cannot read one and cannot reset a password. Removing an account destroys its vault.
 21. Whoever installs Solvent creates the first administrator on the machine it runs on.
 
+**Screens**
+
+22. A menu leads to the screens Overview, Holdings, Over time and Settings. Overview is the main screen. It shows where the user stands, with everything else one step away.
+
 ## 2. Constraints
 
 - **Build cadence:** nightly.
