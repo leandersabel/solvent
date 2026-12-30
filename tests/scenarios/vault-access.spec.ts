@@ -8,6 +8,9 @@ import {
   lock,
   signIn,
   uniqueName,
+  goTo,
+  openAdd,
+  menu,
 } from "./helpers";
 
 const CONFIRM = "I understand that a lost password cannot be recovered";
@@ -154,6 +157,7 @@ test.describe("vault-access", () => {
     await lock(page);
     await signIn(page, username, password);
     await expect(page.getByTestId("net-worth")).toBeVisible();
+    await goTo(page, "Holdings");
     await expect(page.getByTestId("holding")).toContainText("Savings");
   });
 
@@ -264,6 +268,7 @@ test.describe("vault-access", () => {
     await expect(page.getByTestId("holding")).toHaveCount(1);
     await lock(page);
     await signIn(page, username, password);
+    await goTo(page, "Holdings");
     await expect(page.getByTestId("holding")).toHaveCount(1);
     const all = sent.join("\n");
     for (const secret of [
@@ -307,6 +312,7 @@ test.describe("vault-access", () => {
     });
     await lock(page);
     await signIn(page, first.username, first.password);
+    await goTo(page, "Holdings");
     await expect(page.getByTestId("holding")).toHaveCount(1);
     expect(tokens.size).toBeGreaterThan(0);
 
@@ -320,6 +326,7 @@ test.describe("vault-access", () => {
     await lock(other);
     await signIn(other, second.username, second.password);
     await expect(other.getByTestId("net-worth")).toBeVisible();
+    await goTo(other, "Holdings");
     await expect(other.getByTestId("holding")).toHaveCount(0);
     const got = received.join("\n");
     for (const t of tokens) expect(got).not.toContain(t);
@@ -380,12 +387,16 @@ test.describe("vault-access", () => {
   }) => {
     await page.clock.install();
     await createVault(page);
+    await openAdd(page);
     const field = page.getByLabel("Name", { exact: true });
     for (let i = 0; i < 7; i++) {
       await page.clock.runFor(60_000);
       await field.pressSequentially("a");
     }
-    await expect(page.getByTestId("net-worth")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Lock", exact: true }),
+    ).toBeVisible();
+    await expect(menu(page)).toBeVisible();
     await expect(page.getByRole("button", { name: "Open vault" })).toHaveCount(
       0,
     );
@@ -427,6 +438,15 @@ test.describe("vault-access", () => {
       await target.click();
       await everyScreen();
     }
+    for (const screen of [
+      "Overview",
+      "Holdings",
+      "Over time",
+      "Settings",
+    ] as const) {
+      await goTo(page, screen);
+      await everyScreen();
+    }
   });
 
   test("vault-access / Leaving the page locks / Leaving and coming back", async ({
@@ -450,11 +470,13 @@ test.describe("vault-access", () => {
     page,
   }) => {
     const { username, password } = await createVault(page);
+    await openAdd(page);
     await page.getByLabel("Name", { exact: true }).fill("Car loan");
     await page.getByLabel("Value", { exact: true }).fill("-4200");
     await lock(page);
     await signIn(page, username, password);
     await expect(page.getByTestId("net-worth")).toBeVisible();
+    await openAdd(page);
     await expect(page.getByLabel("Name", { exact: true })).toHaveValue(
       "Car loan",
     );
@@ -467,6 +489,7 @@ test.describe("vault-access", () => {
     page,
   }) => {
     await createVault(page);
+    await openAdd(page);
     await page.getByLabel("Name", { exact: true }).fill("Car loan");
     await page.getByLabel("Value", { exact: true }).fill("-4200");
     await lock(page);
@@ -492,11 +515,13 @@ test.describe("vault-access", () => {
     const second = await createVault(other);
     await other.context().close();
     const first = await createVault(page);
+    await openAdd(page);
     await page.getByLabel("Name", { exact: true }).fill("Car loan");
     await page.getByLabel("Value", { exact: true }).fill("-4200");
     await lock(page);
     await signIn(page, second.username, second.password);
     await expect(page.getByTestId("net-worth")).toBeVisible();
+    await openAdd(page);
     await expect(page.getByLabel("Name", { exact: true })).toHaveValue("");
     await expect(page.getByLabel("Value", { exact: true })).toHaveValue("");
     expect(first.username).not.toBe(second.username);

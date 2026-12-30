@@ -11,6 +11,8 @@ import {
   lock,
   openAccount,
   signIn,
+  goTo,
+  closeAccount,
 } from "./helpers";
 
 const NEW = "violet anchor hums beyond eleven calm rivers";
@@ -173,10 +175,11 @@ test.describe("vault-access account", () => {
     await account.getByLabel("New password").fill(NEW);
     await account.getByRole("button", { name: "Change password" }).click();
     await expect(page.getByRole("status")).toContainText("Password changed");
-    await account.getByRole("button", { name: "Close" }).click();
+    await closeAccount(page);
     await expect(page.getByTestId("net-worth")).toBeVisible();
     await lock(page);
     await signIn(page, username, NEW);
+    await goTo(page, "Holdings");
     await expect(page.getByTestId("holding")).toHaveCount(1);
     await expect(page.getByTestId("holding")).toContainText("Zurich savings");
     await lock(page);
@@ -196,7 +199,7 @@ test.describe("vault-access account", () => {
     await expect(page.getByRole("alert")).toContainText(
       "current password is wrong",
     );
-    await account.getByRole("button", { name: "Close" }).click();
+    await closeAccount(page);
     await lock(page);
     await signIn(page, username, password);
     await expect(page.getByTestId("net-worth")).toBeVisible();
@@ -211,7 +214,7 @@ test.describe("vault-access account", () => {
     await account.getByLabel("New password").fill("passwordpassword");
     await account.getByRole("button", { name: "Change password" }).click();
     await expect(page.getByRole("alert")).toContainText("too easy to guess");
-    await account.getByRole("button", { name: "Close" }).click();
+    await closeAccount(page);
     await lock(page);
     await signIn(page, username, "passwordpassword");
     await expect(page.getByTestId("net-worth")).toHaveCount(0);
@@ -324,7 +327,7 @@ test.describe("vault-access account", () => {
     const account = await openAccount(page);
     await account.getByRole("button", { name: "Delete account" }).click();
     await account.getByRole("button", { name: "Cancel" }).click();
-    await account.getByRole("button", { name: "Close" }).click();
+    await closeAccount(page);
     await expect(page.getByTestId("net-worth")).toBeVisible();
     await lock(page);
     await signIn(page, username, password);
@@ -345,9 +348,10 @@ test.describe("vault-access account", () => {
       .click();
     await expect(page.getByRole("alert")).toContainText("password is wrong");
     await account.getByRole("button", { name: "Cancel" }).click();
-    await account.getByRole("button", { name: "Close" }).click();
+    await closeAccount(page);
     await lock(page);
     await signIn(page, username, password);
+    await goTo(page, "Holdings");
     await expect(page.getByTestId("holding")).toContainText("Zurich savings");
   });
 

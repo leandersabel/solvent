@@ -1,0 +1,148 @@
+# screens Specification
+
+## Purpose
+
+Splits Solvent into screens reached by a menu, with Overview as the main screen, and gives every screen one calm look.
+
+## ADDED Requirements
+
+### Requirement: Menu
+Every screen of an open vault SHALL show the name Solvent, a menu with Overview, Holdings, Over time and Settings, and Lock. The menu SHALL mark the current screen by more than colour.
+
+#### Scenario: Menu on every screen
+- **GIVEN** an open vault with a holding
+- **WHEN** the user visits Overview, Holdings, Over time, Settings, the update of all holdings, adding a holding and the history of a holding
+- **THEN** each shows the name Solvent, the four menu entries and Lock
+
+#### Scenario: Current screen marked
+- **GIVEN** an open vault
+- **WHEN** the user opens Holdings
+- **THEN** the entry Holdings is marked as current in a way other than colour, and no other entry is
+
+### Requirement: Overview
+Overview SHALL be the main screen and open first. It SHALL show the net worth as the largest element, assets, debts, the choice of period, the change, the chart without a split and "Update all holdings" as its only button. A vault without holdings SHALL show "Add holding" there instead. Overview SHALL fit a screen of 1280 by 900 pixels without scrolling.
+
+#### Scenario: Opens first
+- **GIVEN** a vault with a holding
+- **WHEN** the user opens the vault
+- **THEN** Overview is shown
+
+#### Scenario: Content of Overview
+- **GIVEN** an open vault with a holding "Savings" worth 1000 since 13 months ago and 1800 today
+- **WHEN** Overview is shown
+- **THEN** it shows the net worth, assets, debts, the choice of period, the change and the chart, and its only button besides the menu and the period choice is "Update all holdings"
+
+#### Scenario: Empty vault
+- **GIVEN** a vault without holdings
+- **WHEN** Overview is shown
+- **THEN** it offers "Add holding" and not "Update all holdings"
+
+#### Scenario: Fits a computer screen
+- **GIVEN** a screen of 1280 by 900 pixels and a vault with a holding
+- **WHEN** Overview is shown
+- **THEN** the page does not scroll
+
+### Requirement: Holdings screen
+Holdings SHALL hold the list of holdings, "Add holding", "Update all holdings" and the archived holdings, which SHALL be folded away until the user opens them.
+
+#### Scenario: Content of Holdings
+- **GIVEN** a vault with the holding "Savings" and the archived holding "Old"
+- **WHEN** the user opens Holdings
+- **THEN** it lists "Savings", offers "Add holding" and "Update all holdings", and does not show "Old" until the user opens the archived holdings
+
+### Requirement: Over time
+Over time SHALL hold the choice of period, the net worth at the start and at the end, the change, the chart with its split by a dimension and the numbers of the chart as a table.
+
+#### Scenario: Content of Over time
+- **GIVEN** a vault in CHF with a holding "Savings" worth 1000 since 13 months ago and 1800 today
+- **WHEN** the user opens Over time
+- **THEN** it shows the choice of period, a net worth at the start of 1000 and at the end of 1800, the change +800, the chart and its table
+
+### Requirement: Settings
+Settings SHALL hold dimensions, the way dates and numbers are written, the password, backups and deleting the account.
+
+#### Scenario: Content of Settings
+- **GIVEN** an open vault
+- **WHEN** the user opens Settings
+- **THEN** it offers dimensions, the date order, the thousands mark, changing the password, backups and deleting the account
+
+### Requirement: Screens without a menu entry
+Updating all holdings, adding a holding and a single holding with its history SHALL each have a screen of their own with a clear way back.
+
+#### Scenario: Update all holdings
+- **GIVEN** a vault with a holding
+- **WHEN** the user chooses "Update all holdings" on Overview
+- **THEN** a screen of its own shows the update form, and its way back leads to the screen the user came from
+
+#### Scenario: Adding a holding
+- **GIVEN** an open vault
+- **WHEN** the user chooses "Add holding" on Holdings
+- **THEN** a screen of its own shows the form, and after saving the holding the list shows it
+
+#### Scenario: A single holding
+- **GIVEN** a vault with the holding "Savings"
+- **WHEN** the user chooses "Savings" on Holdings
+- **THEN** a screen of its own shows its history, and its way back leads to Holdings
+
+### Requirement: Same period everywhere
+The period chosen on Overview SHALL also apply on Over time, and the other way round.
+
+#### Scenario: Period carries over
+- **GIVEN** a vault with values 3 years ago and today
+- **WHEN** the user chooses 5 years on Overview and opens Over time
+- **THEN** Over time shows 5 years, and choosing everything there makes Overview show everything
+
+### Requirement: Back button
+The browser's back button SHALL lead to the previous screen and MUST NOT lock the vault. The address of a screen MUST NOT contain a name, a value or anything else from the vault.
+
+#### Scenario: Back to the previous screen
+- **GIVEN** an open vault on Overview
+- **WHEN** the user opens Holdings and presses the browser's back button
+- **THEN** Overview is shown and the vault is open
+
+#### Scenario: Addresses hold nothing from the vault
+- **GIVEN** a vault with a holding "Savings" worth 1234
+- **WHEN** the user visits every screen, including the history of "Savings"
+- **THEN** no address contains "Savings", "1234" or the username
+
+### Requirement: Screens before the vault is open
+Signing in, creating a vault and the administration SHALL have the same look as the other screens, without the menu.
+
+#### Scenario: Sign-in without menu
+- **GIVEN** a person who is not signed in
+- **WHEN** the sign-in screen is shown
+- **THEN** it has the same page colour and typeface as Overview and shows no menu
+
+### Requirement: Nothing is lost
+Everything the user can do in Solvent SHALL stay possible in the new screens.
+
+#### Scenario: Correcting a value
+- **GIVEN** a vault with the holding "Savings" worth 1000
+- **WHEN** the user opens its history, corrects the value to 1100 and goes back to Holdings
+- **THEN** the list shows "Savings" with 1100
+
+### Requirement: Work on a phone
+On a phone every screen SHALL work end to end with its parts stacked.
+
+#### Scenario: Every screen on a phone
+- **GIVEN** a screen 390 pixels wide and a vault with a holding
+- **WHEN** the user visits every screen
+- **THEN** none is wider than the display and each of its functions can be used
+
+### Requirement: One calm look
+Every screen SHALL have a page colour of #eef5f7, white cards with 12 pixel corners and no shadow, text and the main button in #0b3b47, secondary text in #456c77, thin lines in #d3e2e6 and borders of fields and secondary buttons in #9fbfc7. The typeface SHALL be Hanken Grotesk, served by Solvent itself. The net worth on Overview SHALL be 120 pixels in weight 300, screen titles 36 in weight 400, card titles 22 in weight 500, text 16 and secondary text 14. Content SHALL be at most 1096 pixels wide. Buttons and fields SHALL be at least 44 pixels high with 8 pixel corners. Each screen SHALL have one filled button, and all others SHALL be outlined.
+
+#### Scenario: Colours and type
+- **GIVEN** a vault with a holding
+- **WHEN** Overview is shown on a computer screen
+- **THEN** the page colour is #eef5f7, the net worth is 120 pixels in weight 300 in #0b3b47, and the typeface is Hanken Grotesk loaded from Solvent's own server
+
+#### Scenario: Shapes
+- **GIVEN** a vault with a holding
+- **WHEN** Holdings is shown on a computer screen
+- **THEN** the content is at most 1096 pixels wide, cards have 12 pixel corners and no shadow, buttons and fields are at least 44 pixels high, and exactly one button is filled
+
+#### Scenario: No dark theme
+- **GIVEN** a browser that prefers a dark colour scheme
+- **WHEN** Overview is shown
+- **THEN** the page colour is still #eef5f7

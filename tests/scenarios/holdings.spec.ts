@@ -14,6 +14,8 @@ import {
   showsDate,
   signIn,
   updateAll,
+  goTo,
+  openAdd,
 } from "./helpers";
 
 test.describe("holdings", () => {
@@ -25,11 +27,13 @@ test.describe("holdings", () => {
     await expect(page.getByTestId("holding")).toHaveCount(1);
     await addHolding(page, "Second", "1'000.50");
     await expect(page.getByTestId("holding")).toHaveCount(2);
+    await goTo(page, "Overview");
     expect(await figure(page.getByTestId("net-worth"))).toBe("2001");
   });
 
   test("holdings / Adding a holding / Holding added", async ({ page }) => {
     await createVault(page, { currency: "CHF" });
+    await openAdd(page);
     await expect(page.getByLabel("Date")).toHaveValue(isoDate());
     await addHolding(page, "Savings", "1000");
     const holding = page.getByTestId("holding");
@@ -55,14 +59,17 @@ test.describe("holdings", () => {
     await createVault(page);
     await addHolding(page, "Savings", "1000", isoDate(1));
     await expect(page.getByRole("alert")).toContainText(/future/i);
+    await goTo(page, "Holdings");
     await expect(page.getByTestId("holding")).toHaveCount(0);
   });
 
   test("holdings / Adding a holding / Missing name", async ({ page }) => {
     await createVault(page);
+    await openAdd(page);
     await page.getByLabel("Value", { exact: true }).fill("1000");
     await page.getByRole("button", { name: "Add holding" }).click();
     await expect(page.getByRole("alert")).toContainText(/name/i);
+    await goTo(page, "Holdings");
     await expect(page.getByTestId("holding")).toHaveCount(0);
   });
 
@@ -70,6 +77,7 @@ test.describe("holdings", () => {
     await createVault(page);
     await addHolding(page, "Savings", "abc");
     await expect(page.getByRole("alert")).toContainText(/number/i);
+    await goTo(page, "Holdings");
     await expect(page.getByTestId("holding")).toHaveCount(0);
   });
 
@@ -96,6 +104,7 @@ test.describe("holdings", () => {
     const other = await freshPage(browser, baseURL);
     await other.goto("/");
     await signIn(other, username, password);
+    await goTo(other, "Holdings");
     const holding = other.getByTestId("holding");
     await expect(holding).toHaveCount(1);
     const text = await holding.innerText();
@@ -109,11 +118,12 @@ test.describe("holdings", () => {
     await page.route(/\/api\/records/, (route) => route.abort());
     await addHolding(page, "Unsaved holding", "777");
     await expect(page.getByRole("alert")).toContainText(/not saved/i);
-    await expect(page.getByTestId("holding")).toHaveCount(0);
     await expect(page.getByLabel("Name", { exact: true })).toHaveValue(
       "Unsaved holding",
     );
     await expect(page.getByLabel("Value", { exact: true })).toHaveValue("777");
+    await goTo(page, "Holdings");
+    await expect(page.getByTestId("holding")).toHaveCount(0);
   });
 
   test("holdings / Updating all holdings / Several values in one pass", async ({
@@ -135,6 +145,7 @@ test.describe("holdings", () => {
     expect(norm(m)).toContain("-490000");
     expect(showsDate(s, isoDate())).toBe(true);
     expect(showsDate(m, isoDate())).toBe(true);
+    await goTo(page, "Overview");
     expect(await figure(page.getByTestId("net-worth"))).toBe("-488800");
   });
 
@@ -158,6 +169,7 @@ test.describe("holdings", () => {
     await expect(page.getByTestId("holding")).toHaveCount(1);
     await updateAll(page, { Savings: "abc" });
     await expect(page.getByRole("alert")).toContainText(/number/i);
+    await goTo(page, "Holdings");
     expect(norm(await holdingRow(page, "Savings").innerText())).toContain(
       "1000",
     );
@@ -203,6 +215,7 @@ test.describe("holdings", () => {
     const other = await freshPage(browser, baseURL);
     await other.goto("/");
     await signIn(other, username, password);
+    await goTo(other, "Holdings");
     await expect(other.getByTestId("holding")).toHaveCount(2);
     for (const [name, now] of [
       ["Savings", "1400"],
@@ -267,6 +280,7 @@ test.describe("holdings", () => {
     await expect(page.getByTestId("holding")).toHaveCount(1);
     await updateAll(page, { Savings: "1500" }, isoDate(1));
     await expect(page.getByRole("alert")).toContainText(/future/i);
+    await goTo(page, "Holdings");
     const text = await holdingRow(page, "Savings").innerText();
     expect(norm(text)).toContain("1000");
     expect(norm(text)).not.toContain("1500");
@@ -341,6 +355,7 @@ test.describe("holdings", () => {
     const other = await freshPage(browser, baseURL);
     await other.goto("/");
     await signIn(other, username, password);
+    await goTo(other, "Holdings");
     const holding = other.getByTestId("holding");
     await expect(holding).toHaveCount(1);
     expect(norm(await holding.innerText())).toContain("1100");
@@ -377,13 +392,18 @@ test.describe("holdings", () => {
     const history = await openHistory(page, "Savings");
     await history.getByRole("button", { name: "Archive" }).click();
     if (await page.getByTestId("history").isVisible()) await closeHistory(page);
+    await goTo(page, "Holdings");
     await expect(page.getByTestId("holding")).toHaveCount(1);
+    await goTo(page, "Overview");
     expect(await figure(page.getByTestId("net-worth"))).toBe("200");
     const form = await openUpdate(page);
     await expect(form.getByLabel("Savings", { exact: true })).toHaveCount(0);
     await expect(form.getByLabel("Cash", { exact: true })).toHaveCount(1);
+    await goTo(page, "Holdings");
+    await page.getByText("Archived holdings", { exact: true }).click();
     const archived = page.getByTestId("archived-holding");
     await expect(archived).toHaveCount(1);
+    await expect(archived).toBeVisible();
     await expect(archived).toContainText("Savings");
     const savingsHistory = await openHistory(page, "Savings");
     await expect(savingsHistory.getByTestId("value").first()).toBeVisible();
@@ -404,11 +424,13 @@ test.describe("holdings", () => {
     await history.getByRole("button", { name: "Delete" }).click();
     await page.getByRole("button", { name: "Confirm delete" }).click();
     const gone = async () => {
+      await goTo(page, "Holdings");
       await expect(page.getByTestId("holding")).toHaveCount(1);
       await expect(page.getByTestId("holding")).not.toContainText("Savings");
       await expect(
         page.getByTestId("archived-holding").filter({ hasText: "Savings" }),
       ).toHaveCount(0);
+      await goTo(page, "Overview");
       expect(await figure(page.getByTestId("net-worth"))).toBe("200");
     };
     await gone();

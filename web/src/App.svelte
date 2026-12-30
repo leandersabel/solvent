@@ -58,6 +58,8 @@
   let token = "";
   let vault = $state<Vault | null>(null);
   let problems = $state<string[]>([]);
+  /** Which part of Settings the problems belong to. */
+  let problemsIn = $state<"dimensions" | "other">("other");
   let busy = $state(false);
 
   let username = $state("");
@@ -86,7 +88,26 @@
   let markets = $state<Record<string, Market | "failed">>({});
   const asked = new SvelteSet<string>();
 
-  let updating = $state(false);
+  type Screen = "overview" | "holdings" | "over-time" | "settings" | "update" | "add" | "holding";
+  const ADDRESS: Record<Screen, string> = {
+    overview: "#/overview",
+    holdings: "#/holdings",
+    "over-time": "#/over-time",
+    settings: "#/settings",
+    update: "#/update",
+    add: "#/add",
+    holding: "#/holding",
+  };
+  let screen = $state<Screen>("overview");
+  let depth = 0;
+  let cameFrom = $state<Screen | null>(null);
+  const updating = $derived(screen === "update");
+  const MENU: [Screen, string][] = [
+    ["overview", "Overview"],
+    ["holdings", "Holdings"],
+    ["over-time", "Over time"],
+    ["settings", "Settings"],
+  ];
   let upDate = $state(today());
   let upValues = $state<Record<string, string>>({});
   let openId = $state<string | null>(null);
@@ -95,8 +116,6 @@
   let renaming = $state(false);
   let newName = $state("");
   let confirmDelete = $state(false);
-  let account = $state(false);
-  let dimensionsOpen = $state(false);
   let dimName = $state("");
   let catNames = $state<Record<string, string>>({});
   let renamingDim = $state<string | null>(null);
@@ -167,7 +186,7 @@
   }
 
   $effect(() => {
-    if (vault && view === "vault" && !updating && addUnit !== vault.currency && hasMarket(addUnit) && validDate(date))
+    if (vault && view === "vault" && screen === "add" && addUnit !== vault.currency && hasMarket(addUnit) && validDate(date))
       void ensureMarket(date);
   });
   $effect(() => {
@@ -202,18 +221,16 @@
   });
 
   function resetScreens() {
-    updating = false;
     upValues = {};
     upRates = {};
     upTouched = {};
     upKey = "";
     upDate = today();
     openId = null;
+    screen = "overview";
     correcting = null;
     renaming = false;
     confirmDelete = false;
-    account = false;
-    dimensionsOpen = false;
     renamingDim = renamingCat = deletingDim = null;
     dimName = editName = "";
     catNames = {};
@@ -226,7 +243,62 @@
     problems = [];
   }
 
+  /** Clears what belongs to the screen being left, so the next one starts clean. */
+  function clearForms() {
+    upValues = {};
+    upRates = {};
+    upTouched = {};
+    upKey = "";
+    upDate = today();
+    correcting = null;
+    renaming = false;
+    confirmDelete = false;
+    renamingDim = renamingCat = deletingDim = null;
+    dimName = editName = "";
+    catNames = {};
+    currentPw = newPw = deletePw = "";
+    changed = restored = false;
+    deletingAccount = false;
+    problems = [];
+    problemsIn = "other";
+  }
+
+  /** Shows a screen. The address holds only the screen's fixed name, never anything of the vault. */
+  function go(next: Screen, id: string | null = null, replace = false) {
+    clearForms();
+    const from = screen;
+    openId = id;
+    screen = next;
+    if (replace) history.replaceState({ screen: next, id, depth, from: cameFrom }, "", ADDRESS[next]);
+    else {
+      depth += 1;
+      cameFrom = from;
+      history.pushState({ screen: next, id, depth, from }, "", ADDRESS[next]);
+    }
+  }
+
+  /** The screen's own way back: to the screen the user came from, or to the given one when there is none. */
+  function back(fallback: Screen = "holdings") {
+    go(cameFrom ?? fallback);
+  }
+
+  /** Leaves a screen for the given one. */
+  function leaveTo(target: Screen) {
+    go(target);
+  }
+
+  function onPop(event: PopStateEvent) {
+    const st = event.state as { screen?: Screen; id?: string | null; depth?: number; from?: Screen | null } | null;
+    if (!vault || !st?.screen) return;
+    clearForms();
+    screen = st.screen;
+    openId = st.id ?? null;
+    depth = st.depth ?? 0;
+    cameFrom = st.from ?? null;
+  }
+
   async function downloadBackup() {
+    problemsIn = "other";
     if (!vault) return;
     busy = true;
     problems = [];
@@ -249,6 +321,7 @@
   }
 
   async function restoreFromFile(event: SubmitEvent) {
+    problemsIn = "other";
     event.preventDefault();
     if (!vault) return;
     problems = [];
@@ -288,17 +361,25 @@
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   }
 
-  onMount(async () => {
+  async function openInvite(): Promise<boolean> {
     const match = /^#\/invite\/([\w-]+)$/.exec(location.hash);
-    if (!match) {
-      view = "signin";
-      return;
-    }
+    if (!match) return false;
     token = match[1]!;
     history.replaceState(null, "", location.pathname);
     const kind = await api.inviteKind(token).catch(() => null);
     view = kind === "user" ? "create" : kind === "admin" ? "create-admin" : "invalid";
+    problems = [];
+    return true;
+  }
+
+  onMount(async () => {
+    if (!(await openInvite())) view = "signin";
   });
+
+  /** An invite link followed in an open page shows its screen, unless a vault is open. */
+  function onHashChange() {
+    if (!vault && view !== "loading" && view !== "admin") void openInvite();
+  }
 
   function restartIdle() {
     clearTimeout(idleTimer);
@@ -444,6 +525,10 @@
     forgetMarkets();
     unitPick = vault?.currency ?? null;
     unitName = "";
+    depth = 0;
+    cameFrom = null;
+    screen = "overview";
+    history.replaceState({ screen: "overview", id: null, depth: 0, from: null }, "", ADDRESS.overview);
     const draft = vault ? await takeDraft(vault) : null;
     if (draft) ({ name, value, date } = draft);
     view = "vault";
@@ -459,6 +544,7 @@
     date = today();
     resetScreens();
     view = "signin";
+    history.replaceState(null, "", location.pathname);
     await lock();
   }
 
@@ -486,6 +572,7 @@
         date = today();
         unitPick = current.currency;
         unitName = "";
+        leaveTo("holdings");
       } catch {
         throw new Error("not saved");
       }
@@ -522,9 +609,9 @@
     await mutate(async () => {
       await saveRates(current, toSave);
       await recordValues(current, entries, upDate);
-      updating = false;
       upValues = {};
       upDate = today();
+      back("overview");
     });
   }
 
@@ -542,6 +629,7 @@
   }
 
   async function chooseFormats(select: HTMLSelectElement, field: keyof Formats) {
+    problemsIn = "other";
     const current = vault;
     if (!current) return;
     const chosen = select.value;
@@ -550,8 +638,7 @@
   }
 
   function openHistory(h: Holding) {
-    resetScreens();
-    openId = h.id;
+    go("holding", h.id);
   }
 
   async function saveCorrection(h: Holding, v: Value) {
@@ -606,8 +693,8 @@
     await mutate(async () => {
       await deleteHolding(h);
       current.holdings = current.holdings.filter((x) => x.id !== h.id);
-      openId = null;
       confirmDelete = false;
+      back("holdings");
     });
   }
 
@@ -624,6 +711,7 @@
   }
 
   async function addDim(event: SubmitEvent) {
+    problemsIn = "dimensions";
     event.preventDefault();
     const current = vault;
     if (!current) return;
@@ -639,6 +727,7 @@
   }
 
   async function saveDimName(d: Dimension) {
+    problemsIn = "dimensions";
     const current = vault;
     if (!current) return;
     const problem = nameProblem(editName, current.dimensions.map((x) => x.name), d.name);
@@ -653,6 +742,7 @@
   }
 
   async function removeDim(d: Dimension) {
+    problemsIn = "dimensions";
     const current = vault;
     if (!current) return;
     await mutate(async () => {
@@ -662,6 +752,7 @@
   }
 
   async function addCat(d: Dimension) {
+    problemsIn = "dimensions";
     const current = vault;
     if (!current) return;
     const name = catNames[d.id] ?? "";
@@ -677,6 +768,7 @@
   }
 
   async function saveCatName(d: Dimension, c: Category) {
+    problemsIn = "dimensions";
     const current = vault;
     if (!current) return;
     const problem = nameProblem(editName, d.categories.map((x) => x.name), c.name);
@@ -691,6 +783,7 @@
   }
 
   async function removeCat(d: Dimension, c: Category) {
+    problemsIn = "dimensions";
     const current = vault;
     if (!current) return;
     await mutate(() => deleteCategory(current, d, c));
@@ -703,6 +796,7 @@
   }
 
   async function savePassword(event: SubmitEvent) {
+    problemsIn = "other";
     event.preventDefault();
     const current = vault;
     if (!current) return;
@@ -732,6 +826,7 @@
   }
 
   async function removeOwnAccount(event: SubmitEvent) {
+    problemsIn = "other";
     event.preventDefault();
     busy = true;
     problems = [];
@@ -767,10 +862,10 @@
     vault ? periodDates(vault, periodKind, today(), rangeFrom, rangeTo) : null,
   );
   const startNet = $derived(vault && period ? netWorthOn(vault, period.start) : 0n);
+  const endNet = $derived(vault && period ? netWorthOn(vault, period.end) : 0n);
   const change = $derived(vault && period ? changeOver(vault, period) : 0n);
 
   let splitId = $state("");
-  let showTable = $state(false);
   let focusIdx = $state(0);
   const TINTS = ["#2b6b7a", "#4f95a3", "#84c0ca", "#c9ebef"];
   const DASHES = ["", "6 3", "2 3", "8 3 2 3"];
@@ -778,8 +873,8 @@
   const chart = $derived(vault && period && hasValues(vault) ? chartData(vault, period, split) : null);
   const dash = (i: number) => DASHES[(i + Math.floor(i / 4)) % 4];
   const whole = (n: bigint) => formatUnits(n * 10n ** BigInt(DECIMALS), vault?.formats.thousands);
-  const W = 320;
-  const H = 140;
+  const W = 800;
+  const H = 180;
   const geo = $derived.by(() => {
     if (!chart) return null;
     const all = chart.points.flatMap((p) => chart.parts.map((x) => Number(p.values[x.key])));
@@ -817,18 +912,18 @@
   });
 </script>
 
-<svelte:window onkeydown={escape} />
+<svelte:window onkeydown={escape} onpopstate={onPop} onhashchange={onHashChange} />
 
 <main>
   {#if view === "loading"}
     <p class="note">Loading…</p>
   {:else if view === "invalid"}
-    <section class="card">
+    <div class="center"><section class="card">
       <h1>Solvent</h1>
       <p role="alert">This link is not valid.</p>
-    </section>
+    </section></div>
   {:else if view === "create-admin"}
-    <section class="card">
+    <div class="center"><section class="card">
       <h1>Solvent</h1>
       <form onsubmit={createAdministrator} novalidate>
         <label>Username <input name="username" autocomplete="username" bind:value={username} /></label>
@@ -838,9 +933,9 @@
         {/if}
         <button class="main" disabled={busy}>Create administrator</button>
       </form>
-    </section>
+    </section></div>
   {:else if view === "admin"}
-    <section class="card" data-testid="admin-screen">
+    <div class="center"><section class="card" data-testid="admin-screen">
       <div class="bar"><button class="quiet" onclick={lockAdmin}>Lock</button></div>
       <h1>Administration</h1>
       <button class="main" data-testid="invite-create" onclick={() => createInvite("user")} disabled={busy}>Create invite</button>
@@ -876,9 +971,9 @@
           </li>
         {/each}
       </ul>
-    </section>
+    </section></div>
   {:else if view === "create" || view === "signin"}
-    <section class="card">
+    <div class="center"><section class="card">
       <h1>Solvent</h1>
       <form onsubmit={view === "create" ? create : signIn} novalidate>
         <label>Username <input name="username" autocomplete="username" bind:value={username} /></label>
@@ -910,7 +1005,7 @@
           {view === "create" ? "Create vault" : "Open vault"}
         </button>
       </form>
-    </section>
+    </section></div>
   {:else if vault}
     {#snippet when(date: string)}
       <span class="when"><span class="date">{formatDate(date, vault?.formats.dateOrder ?? "ymd")}</span>
@@ -919,39 +1014,13 @@
     {#snippet rateNote(rec: string | undefined, mkt: { rate: string; day: string } | null, current: string, use: () => void)}
       {#if mkt && rec !== undefined && mkt.rate !== rec}
         <span class="date">market rate {mkt.rate}</span>
-        <button type="button" class="quiet dark" onclick={use}>Use market rate</button>
+        <button type="button" class="quiet" onclick={use}>Use market rate</button>
       {:else if mkt && rec === undefined && current === mkt.rate}
         <span class="date">Rate of {formatDate(mkt.day, vault?.formats.dateOrder ?? "ymd")}</span>
       {/if}
     {/snippet}
-    <header class="field">
-      <div class="bar">
-        <button class="quiet" onclick={() => { resetScreens(); account = true; }}>Account</button>
-        <button class="quiet" onclick={() => { resetScreens(); dimensionsOpen = true; }}>Dimensions</button>
-        <button class="quiet" onclick={lockVault}>Lock</button>
-      </div>
-      <p class="label">Net worth</p>
-      <p class="net" data-testid="net-worth">
-        <span class="cur">{vault.currency}</span>
-        <span>{formatUnits(totals.net, vault.formats.thousands)}</span>
-      </p>
-      <dl class="split">
-        <div>
-          <dt>Assets</dt>
-          <dd data-testid="assets">
-            <span class="cur">{vault.currency}</span>
-            <span class="fig">{formatUnits(totals.assets, vault.formats.thousands)}</span>
-          </dd>
-        </div>
-        <div>
-          <dt>Debts</dt>
-          <dd data-testid="debts">
-            <span class="cur">{vault.currency}</span>
-            <span class="fig">{formatUnits(totals.debts, vault.formats.thousands)}</span>
-          </dd>
-        </div>
-      </dl>
-      {#if period}
+    {#snippet periodChoice()}
+      {#if period && vault}
         <div class="period" role="group" aria-label="Period">
           {#each [["12m", "12 months"], ["5y", "5 years"], ["all", "Everything"], ["custom", "Custom range"]] as [k, label] (k)}
             <button class="quiet" class:on={periodKind === k} aria-pressed={periodKind === k} onclick={() => (periodKind = k as PeriodKind)}>{label}</button>
@@ -964,15 +1033,20 @@
           </div>
         {/if}
         <p class="label" data-testid="period">{formatDate(period.start, vault.formats.dateOrder)} – {formatDate(period.end, vault.formats.dateOrder)}</p>
-        <p class="label">Net worth at the start: <span data-testid="start-net-worth">{formatUnits(startNet, vault.formats.thousands)}</span></p>
-        <p class="change" data-testid="change">
-          <span class="label">Change</span>
-          <span class="fig">{change < 0n ? "-" : "+"}{formatUnits(change < 0n ? -change : change, vault.formats.thousands)}</span>
-          <span class="cur">{vault.currency}</span>
-        </p>
+      {/if}
+    {/snippet}
+    {#snippet changeLine()}
+      <p class="change" data-testid="change">
+        <span class="label">Change</span>
+        <span class="fig">{change < 0n ? "-" : "+"}{formatUnits(change < 0n ? -change : change, vault?.formats.thousands)}</span>
+        <span class="cur">{vault?.currency}</span>
+      </p>
+    {/snippet}
+    {#snippet chartCard(withSplit: boolean)}
+      {#if period && vault}
         {#if chart && geo && focused}
           <section class="chart" aria-label="Chart of net worth">
-            {#if vault.dimensions.length}
+            {#if withSplit && vault.dimensions.length}
               <label>Split by
                 <select aria-label="Split by" bind:value={splitId}>
                   <option value="">None</option>
@@ -999,8 +1073,8 @@
                 <li data-testid="chart-part"><svg width="24" height="8" aria-hidden="true"><line x1="0" x2="24" y1="4" y2="4" stroke={TINTS[i % 4]} stroke-width="2" stroke-dasharray={dash(i)} /></svg>{part.name}</li>
               {/each}
             </ul>
-            <button class="quiet" aria-expanded={showTable} onclick={() => (showTable = !showTable)}>{showTable ? "Hide table" : "Show table"}</button>
-            <table data-testid="chart-table" hidden={!showTable}>
+            {#if withSplit}
+            <table data-testid="chart-table">
               <thead><tr><th>Date</th>{#each chart.parts as part (part.key)}<th>{part.name}</th>{/each}</tr></thead>
               <tbody>
                 {#each chart.points as pt (pt.date)}
@@ -1008,20 +1082,125 @@
                 {/each}
               </tbody>
             </table>
+            {/if}
           </section>
         {:else}
           <p class="label">There is nothing to chart yet.</p>
         {/if}
       {/if}
+    {/snippet}
+    {#snippet back_(label: string, to: Screen)}
+      <button class="quiet" onclick={() => back(to)}>{label}</button>
+    {/snippet}
+    <header class="top">
+      <div class="top-in">
+        <span class="brand">Solvent</span>
+        <nav aria-label="Menu">
+          {#each MENU as [key, label] (key)}
+            <a
+              href={ADDRESS[key]}
+              class:current={screen === key || (key === "holdings" && (screen === "holding" || screen === "add" || screen === "update") && cameFrom !== "overview")}
+              aria-current={screen === key ? "page" : undefined}
+              onclick={(e) => { e.preventDefault(); if (screen !== key) go(key); }}>{label}</a>
+          {/each}
+        </nav>
+        <button class="quiet" onclick={lockVault}>Lock</button>
+      </div>
     </header>
-    {#if account}
-      <section class="holdings" data-testid="account">
-        <h2>Account</h2>
-        <form onsubmit={savePassword} novalidate>
-          <label>Current password <input type="password" autocomplete="current-password" bind:value={currentPw} /></label>
-          <label>New password <input type="password" autocomplete="new-password" bind:value={newPw} /></label>
-          <button class="main" disabled={busy}>Change password</button>
+    <div class="page">
+    {#if screen === "overview"}
+      <section class="card overview">
+        <p class="label">Net worth</p>
+        <p class="net" data-testid="net-worth">
+          <span class="cur">{vault.currency}</span>
+          <span>{formatUnits(totals.net, vault.formats.thousands)}</span>
+        </p>
+        <dl class="split">
+          <div>
+            <dt>Assets</dt>
+            <dd data-testid="assets">
+              <span class="cur">{vault.currency}</span>
+              <span class="fig">{formatUnits(totals.assets, vault.formats.thousands)}</span>
+            </dd>
+          </div>
+          <div>
+            <dt>Debts</dt>
+            <dd data-testid="debts">
+              <span class="cur">{vault.currency}</span>
+              <span class="fig">{formatUnits(totals.debts, vault.formats.thousands)}</span>
+            </dd>
+          </div>
+        </dl>
+        {@render periodChoice()}
+        {@render changeLine()}
+        {@render chartCard(false)}
+        {#if active.length}
+          <button class="main" onclick={() => go("update")}>Update all holdings</button>
+        {:else}
+          <button class="main" onclick={() => go("add")}>Add holding</button>
+        {/if}
+      </section>
+    {:else if screen === "over-time"}
+      <h1>Over time</h1>
+      <section class="card">
+        {@render periodChoice()}
+        <p class="label">Net worth at the start: <span data-testid="start-net-worth">{formatUnits(startNet, vault.formats.thousands)}</span></p>
+        <p class="label">Net worth at the end: <span data-testid="end-net-worth">{formatUnits(endNet, vault.formats.thousands)}</span></p>
+        {@render changeLine()}
+        {@render chartCard(true)}
+      </section>
+    {:else if screen === "settings"}
+      <h1>Settings</h1>
+      <div data-testid="settings">
+      <section class="card" data-testid="dimensions">
+        <h2>Dimensions</h2>
+        <ul>
+          {#each vault.dimensions as d (d.id)}
+            <li class="block" data-testid="dimension">
+              <strong class="name">{d.name}</strong>
+              {#if renamingDim === d.id}
+                <label>Name <input autocomplete="off" bind:value={editName} /></label>
+                <button class="quiet" onclick={() => saveDimName(d)} disabled={busy}>Save name</button>
+              {/if}
+              <ul>
+                {#each d.categories as c (c.id)}
+                  <li class="block" data-testid="category">
+                    <span class="name">{c.name}</span>
+                    {#if renamingCat === c.id}
+                      <label>Name <input autocomplete="off" bind:value={editName} /></label>
+                      <button class="quiet" onclick={() => saveCatName(d, c)} disabled={busy}>Save name</button>
+                    {/if}
+                    <span class="acts">
+                      <button class="quiet" onclick={() => { problems = []; renamingDim = null; renamingCat = c.id; editName = c.name; }}>Rename category</button>
+                      <button class="quiet" onclick={() => removeCat(d, c)} disabled={busy}>Delete category</button>
+                    </span>
+                  </li>
+                {/each}
+              </ul>
+              <label>Category name <input autocomplete="off" bind:value={catNames[d.id]} /></label>
+              <button class="quiet" onclick={() => addCat(d)} disabled={busy}>Add category</button>
+              {#if deletingDim === d.id}
+                <p>Delete {d.name}? Holdings stay and are no longer filed in it.</p>
+                <button class="quiet" onclick={() => removeDim(d)} disabled={busy}>Confirm delete</button>
+                <button class="quiet" onclick={() => (deletingDim = null)}>Cancel</button>
+              {/if}
+              <span class="acts">
+                <button class="quiet" onclick={() => { problems = []; renamingCat = null; renamingDim = d.id; editName = d.name; }}>Rename dimension</button>
+                <button class="quiet" onclick={() => { problems = []; deletingDim = d.id; }}>Delete dimension</button>
+              </span>
+            </li>
+          {/each}
+        </ul>
+        <form onsubmit={addDim} aria-label="Add dimension" novalidate>
+          <label>Name <input autocomplete="off" bind:value={dimName} /></label>
+          <button class="quiet" disabled={busy}>Add dimension</button>
         </form>
+        {#if problemsIn === "dimensions" && problems.length}
+          <p role="alert">{problems.join(" ")}</p>
+        {/if}
+      </section>
+      <section class="card">
+        <h2>Dates and numbers</h2>
         <label><span>Date order</span>
           <select aria-label="Date order" value={vault.formats.dateOrder} onchange={(e) => chooseFormats(e.currentTarget, "dateOrder")} disabled={busy}>
             <option value="dmy">Day-month-year</option>
@@ -1038,94 +1217,53 @@
             <option value=" ">Space</option>
           </select>
         </label>
-        <h3>Backup</h3>
-        <p><button class="quiet dark" onclick={downloadBackup} disabled={busy}>Download backup</button></p>
-        <form onsubmit={restoreFromFile} novalidate>
-          <p>Restoring replaces everything in this vault with the backup. Nothing is merged.</p>
-          <label>Backup file <input type="file" accept=".json,application/json" onchange={(e) => (backupFile = e.currentTarget.files?.[0] ?? null)} /></label>
-          <label>Backup password <input type="password" autocomplete="off" bind:value={backupPw} /></label>
-          <button class="main" disabled={busy}>Restore backup</button>
+      </section>
+      <section class="card">
+        <h2>Password</h2>
+        <form onsubmit={savePassword} novalidate>
+          <label>Current password <input type="password" autocomplete="current-password" bind:value={currentPw} /></label>
+          <label>New password <input type="password" autocomplete="new-password" bind:value={newPw} /></label>
+          <button class="main" disabled={busy}>Change password</button>
         </form>
         {#if changed}
           <p role="status">Password changed.</p>
         {/if}
+      </section>
+      <section class="card">
+        <h2>Backup</h2>
+        <p><button class="quiet" onclick={downloadBackup} disabled={busy}>Download backup</button></p>
+        <form onsubmit={restoreFromFile} novalidate>
+          <p>Restoring replaces everything in this vault with the backup. Nothing is merged.</p>
+          <label>Backup file <input type="file" accept=".json,application/json" onchange={(e) => (backupFile = e.currentTarget.files?.[0] ?? null)} /></label>
+          <label>Backup password <input type="password" autocomplete="off" bind:value={backupPw} /></label>
+          <button class="quiet" disabled={busy}>Restore backup</button>
+        </form>
         {#if restored}
           <p role="status">Backup restored.</p>
         {/if}
+      </section>
+      <section class="card">
+        <h2>Account</h2>
         {#if deletingAccount}
           <form onsubmit={removeOwnAccount} novalidate>
             <p>Deleting the account destroys the vault and everything in it for good.</p>
             <label>Password <input type="password" autocomplete="current-password" bind:value={deletePw} /></label>
             <span class="acts">
-              <button class="quiet dark" disabled={busy}>Confirm delete account</button>
-              <button type="button" class="quiet dark" onclick={() => { deletingAccount = false; deletePw = ""; problems = []; }}>Cancel</button>
+              <button class="quiet" disabled={busy}>Confirm delete account</button>
+              <button type="button" class="quiet" onclick={() => { deletingAccount = false; deletePw = ""; problems = []; }}>Cancel</button>
             </span>
           </form>
+        {:else}
+          <button class="quiet" onclick={() => { deletingAccount = true; problems = []; changed = false; }}>Delete account</button>
         {/if}
-        {#if problems.length}
-          <p role="alert">{problems.join(" ")}</p>
-        {/if}
-        <p class="acts">
-          {#if !deletingAccount}
-            <button class="quiet dark" onclick={() => { deletingAccount = true; problems = []; changed = false; }}>Delete account</button>
-          {/if}
-          <button class="quiet dark" onclick={resetScreens}>Close</button>
-        </p>
       </section>
-    {:else if dimensionsOpen}
-      <section class="holdings" data-testid="dimensions">
-        <h2>Dimensions</h2>
-        <ul>
-          {#each vault.dimensions as d (d.id)}
-            <li class="block" data-testid="dimension">
-              <strong class="name">{d.name}</strong>
-              {#if renamingDim === d.id}
-                <label>Name <input autocomplete="off" bind:value={editName} /></label>
-                <button class="quiet dark" onclick={() => saveDimName(d)} disabled={busy}>Save name</button>
-              {/if}
-              <ul>
-                {#each d.categories as c (c.id)}
-                  <li class="block" data-testid="category">
-                    <span class="name">{c.name}</span>
-                    {#if renamingCat === c.id}
-                      <label>Name <input autocomplete="off" bind:value={editName} /></label>
-                      <button class="quiet dark" onclick={() => saveCatName(d, c)} disabled={busy}>Save name</button>
-                    {/if}
-                    <span class="acts">
-                      <button class="quiet dark" onclick={() => { problems = []; renamingDim = null; renamingCat = c.id; editName = c.name; }}>Rename category</button>
-                      <button class="quiet dark" onclick={() => removeCat(d, c)} disabled={busy}>Delete category</button>
-                    </span>
-                  </li>
-                {/each}
-              </ul>
-              <label>Category name <input autocomplete="off" bind:value={catNames[d.id]} /></label>
-              <button class="quiet dark" onclick={() => addCat(d)} disabled={busy}>Add category</button>
-              {#if deletingDim === d.id}
-                <p>Delete {d.name}? Holdings stay and are no longer filed in it.</p>
-                <button class="quiet dark" onclick={() => removeDim(d)} disabled={busy}>Confirm delete</button>
-                <button class="quiet dark" onclick={() => (deletingDim = null)}>Cancel</button>
-              {/if}
-              <span class="acts">
-                <button class="quiet dark" onclick={() => { problems = []; renamingCat = null; renamingDim = d.id; editName = d.name; }}>Rename dimension</button>
-                <button class="quiet dark" onclick={() => { problems = []; deletingDim = d.id; }}>Delete dimension</button>
-              </span>
-            </li>
-          {/each}
-        </ul>
-        <form onsubmit={addDim} aria-label="Add dimension" novalidate>
-          <label>Name <input autocomplete="off" bind:value={dimName} /></label>
-          <button class="main" disabled={busy}>Add dimension</button>
-        </form>
-        {#if problems.length}
-          <p role="alert">{problems.join(" ")}</p>
-        {/if}
-        <p class="acts">
-          <button class="quiet dark" onclick={resetScreens}>Close</button>
-        </p>
-      </section>
-    {:else if selected}
-      <section class="holdings" data-testid="history">
-        <h2>{selected.name}</h2>
+      {#if problemsIn === "other" && problems.length}
+        <p role="alert">{problems.join(" ")}</p>
+      {/if}
+      </div>
+    {:else if screen === "holding" && selected}
+      <h1>{selected.name}</h1>
+      <section class="card" data-testid="history">
         {#if selected.archived}<p class="note">Archived</p>{/if}
         {#if vault.dimensions.length}
           <div data-testid="filing">
@@ -1157,15 +1295,15 @@
                     <p role="alert">The rates could not be looked up. Enter the rate yourself.</p>
                   {/if}
                 {/if}
-                <button class="quiet dark" onclick={() => saveCorrection(selected, v)} disabled={busy}>Save correction</button>
+                <button class="quiet" onclick={() => saveCorrection(selected, v)} disabled={busy}>Save correction</button>
               {:else}
                 <span class="fig">{format(v.value, vault.formats.thousands)}</span>
                 {#if unitOf(vault, selected) !== vault.currency}
                   <span class="date">{unitLabel(unitOf(vault, selected))}, rate {recordedRate(vault, unitOf(vault, selected), v.date)?.rate ?? ""}</span>
                 {/if}
                 <span class="acts">
-                  <button class="quiet dark" onclick={() => { forgetMarket(v.date); correcting = v.id; correction = v.value; corrRate = recordedRate(vault!, unitOf(vault!, selected), v.date)?.rate ?? ""; problems = []; }}>Correct</button>
-                  <button class="quiet dark" onclick={() => removeOne(selected, v)} disabled={busy}>Remove</button>
+                  <button class="quiet" onclick={() => { forgetMarket(v.date); correcting = v.id; correction = v.value; corrRate = recordedRate(vault!, unitOf(vault!, selected), v.date)?.rate ?? ""; problems = []; }}>Correct</button>
+                  <button class="quiet" onclick={() => removeOne(selected, v)} disabled={busy}>Remove</button>
                 </span>
               {/if}
             </li>
@@ -1173,83 +1311,71 @@
         </ul>
         {#if renaming}
           <label>Name <input autocomplete="off" bind:value={newName} /></label>
-          <button class="quiet dark" onclick={() => saveName(selected)} disabled={busy}>Save name</button>
+          <button class="quiet" onclick={() => saveName(selected)} disabled={busy}>Save name</button>
         {/if}
         {#if confirmDelete}
           <p>Delete {selected.name} with all its history?</p>
-          <button class="quiet dark" onclick={() => remove(selected)} disabled={busy}>Confirm delete</button>
-          <button class="quiet dark" onclick={() => (confirmDelete = false)}>Cancel</button>
+          <button class="quiet" onclick={() => remove(selected)} disabled={busy}>Confirm delete</button>
+          <button class="quiet" onclick={() => (confirmDelete = false)}>Cancel</button>
         {/if}
         {#if problems.length}
           <p role="alert">{problems.join(" ")}</p>
         {/if}
         <p class="acts">
-          <button class="quiet dark" onclick={() => { renaming = true; newName = selected.name; problems = []; }}>Rename</button>
+          <button class="quiet" onclick={() => { renaming = true; newName = selected.name; problems = []; }}>Rename</button>
           {#if !selected.archived}
-            <button class="quiet dark" onclick={() => archive(selected)} disabled={busy}>Archive</button>
+            <button class="quiet" onclick={() => archive(selected)} disabled={busy}>Archive</button>
           {/if}
-          <button class="quiet dark" onclick={() => { confirmDelete = true; }}>Delete</button>
-          <button class="quiet dark" onclick={resetScreens}>Close</button>
+          <button class="quiet" onclick={() => { confirmDelete = true; }}>Delete</button>
+          {@render back_("Back", "holdings")}
         </p>
       </section>
-    {:else}
-      <section class="holdings">
-        <h2>Holdings</h2>
-        <ul>
-          {#each active as h (h.id)}
-            <li data-testid="holding">
-              <button class="link name" onclick={() => openHistory(h)}>{h.name}</button>
-              {#if lastValue(h)}
-                {@render when(lastValue(h)?.date ?? "")}
-                <span class="fig">{format(lastValue(h)?.value ?? "0", vault.formats.thousands)}{#if unitOf(vault, h) !== vault.currency}<span class="unit">&nbsp;{unitLabel(unitOf(vault, h))}</span>{/if}</span>
-              {/if}
-              {#each vault.dimensions as d (d.id)}
-                {#if categoryOf(h, d)}<span class="date filing">{d.name}: {categoryOf(h, d)?.name}</span>{/if}
-              {/each}
-            </li>
-          {/each}
-        </ul>
-        {#if updating}
-          <form onsubmit={saveValues} aria-label="Update all holdings" novalidate>
+    {:else if screen === "update"}
+      <h1>Update all holdings</h1>
+      <section class="card">
+        <form onsubmit={saveValues} aria-label="Update all holdings" novalidate>
             <label>Date <input type="date" bind:value={upDate} /></label>
-            {#each active as h (h.id)}
-              <div class="row" data-testid="update-row">
-                <span class="name">{h.name}</span>
-                {#if lastValue(h)}{@render when(lastValue(h)?.date ?? "")}<span class="fig">{format(lastValue(h)?.value ?? "0", vault.formats.thousands)}{#if unitOf(vault, h) !== vault.currency}<span class="unit">&nbsp;{unitLabel(unitOf(vault, h))}</span>{/if}</span>{/if}
+          {#each active as h (h.id)}
+            <div class="row" data-testid="update-row">
+              <span class="name">{h.name}</span>
+              {#if lastValue(h)}{@render when(lastValue(h)?.date ?? "")}<span class="fig">{format(lastValue(h)?.value ?? "0", vault.formats.thousands)}{#if unitOf(vault, h) !== vault.currency}<span class="unit">&nbsp;{unitLabel(unitOf(vault, h))}</span>{/if}</span>{/if}
+              <input
+                aria-label={h.name}
+                inputmode="decimal"
+                autocomplete="off"
+                bind:value={upValues[h.id]}
+              />
+            </div>
+          {/each}
+          {#each upUnits as u (u)}
+            <div class="row" data-testid="rate-row">
+              <label>Rate {unitCode(u)}
                 <input
-                  aria-label={h.name}
                   inputmode="decimal"
                   autocomplete="off"
-                  bind:value={upValues[h.id]}
+                  bind:value={upRates[u]}
+                  oninput={() => (upTouched[u] = true)}
                 />
-              </div>
-            {/each}
-            {#each upUnits as u (u)}
-              <div class="row" data-testid="rate-row">
-                <label>Rate {unitCode(u)}
-                  <input
-                    inputmode="decimal"
-                    autocomplete="off"
-                    bind:value={upRates[u]}
-                    oninput={() => (upTouched[u] = true)}
-                  />
-                </label>
-                {@render rateNote(recordedRate(vault, u, upDate)?.rate, market(u, upDate), upRates[u] ?? "", () => { upRates[u] = market(u, upDate)?.rate ?? ""; upTouched[u] = true; })}
-              </div>
-            {/each}
-            {#if upUnits.some((u) => failed(u, upDate))}
-              <p role="alert">The rates could not be looked up. Enter them yourself.</p>
-            {/if}
-            {#if problems.length}
-              <p role="alert">{problems.join(" ")}</p>
-            {/if}
-            <button class="main" disabled={busy}>Save values</button>
-          </form>
-        {:else}
-          {#if active.length}
-            <button class="main" onclick={() => { problems = []; forgetMarket(upDate); updating = true; }}>Update all holdings</button>
+              </label>
+              {@render rateNote(recordedRate(vault, u, upDate)?.rate, market(u, upDate), upRates[u] ?? "", () => { upRates[u] = market(u, upDate)?.rate ?? ""; upTouched[u] = true; })}
+            </div>
+          {/each}
+          {#if upUnits.some((u) => failed(u, upDate))}
+            <p role="alert">The rates could not be looked up. Enter them yourself.</p>
           {/if}
-          <form onsubmit={add} novalidate>
+          {#if problems.length}
+            <p role="alert">{problems.join(" ")}</p>
+          {/if}
+          <p class="acts">
+            <button class="main" disabled={busy}>Save values</button>
+            {@render back_("Back", "overview")}
+          </p>
+        </form>
+      </section>
+    {:else if screen === "add"}
+      <h1>Add holding</h1>
+      <section class="card">
+        <form onsubmit={add} novalidate>
             <label>Name <input name="name" autocomplete="off" bind:value={name} /></label>
             <label>Value <input name="value" inputmode="decimal" autocomplete="off" bind:value /></label>
             <label>Date <input type="date" name="date" bind:value={date} /></label>
@@ -1274,42 +1400,124 @@
             {#if problems.length}
               <p role="alert">{problems.join(" ")}</p>
             {/if}
+          <p class="acts">
             <button class="main" disabled={busy}>Add holding</button>
-          </form>
-        {/if}
-        {#if archived.length}
-          <h2>Archived</h2>
-          <ul>
-            {#each archived as h (h.id)}
-              <li data-testid="archived-holding">
-                <button class="link name" onclick={() => openHistory(h)}>{h.name}</button>
-              </li>
-            {/each}
-          </ul>
-        {/if}
+            {@render back_("Back", "holdings")}
+          </p>
+        </form>
       </section>
+    {:else}
+      <h1>Holdings</h1>
+      <section class="card">
+        <ul>
+          {#each active as h (h.id)}
+            <li data-testid="holding">
+              <button class="quiet name" onclick={() => openHistory(h)}>{h.name}</button>
+              {#if lastValue(h)}
+                {@render when(lastValue(h)?.date ?? "")}
+                <span class="fig">{format(lastValue(h)?.value ?? "0", vault.formats.thousands)}{#if unitOf(vault, h) !== vault.currency}<span class="unit">&nbsp;{unitLabel(unitOf(vault, h))}</span>{/if}</span>
+              {/if}
+              {#each vault.dimensions as d (d.id)}
+                {#if categoryOf(h, d)}<span class="date filing">{d.name}: {categoryOf(h, d)?.name}</span>{/if}
+              {/each}
+            </li>
+          {/each}
+        </ul>
+        <p class="acts">
+          <button class="main" onclick={() => go("add")}>Add holding</button>
+          {#if active.length}
+            <button class="quiet" onclick={() => go("update")}>Update all holdings</button>
+          {/if}
+        </p>
+      </section>
+      {#if archived.length}
+        <section class="card">
+          <details>
+            <summary>Archived holdings</summary>
+            <ul>
+              {#each archived as h (h.id)}
+                <li data-testid="archived-holding">
+                  <button class="quiet name" onclick={() => openHistory(h)}>{h.name}</button>
+                </li>
+              {/each}
+            </ul>
+          </details>
+        </section>
+      {/if}
     {/if}
+    </div>
   {/if}
 </main>
 
 <style>
   main {
-    max-width: 40rem;
-    margin: 0 auto;
     min-height: 100vh;
   }
+  .page,
+  .top-in,
+  .center {
+    max-width: 1096px;
+    margin: 0 auto;
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+  .page {
+    padding-bottom: 2rem;
+    display: grid;
+    gap: 1rem;
+    align-content: start;
+  }
+  .top {
+    padding: 0.75rem 0;
+  }
+  .top-in {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1.5rem;
+  }
+  .brand {
+    font-size: 22px;
+    font-weight: 500;
+  }
+  nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1.25rem;
+    flex: 1;
+  }
+  nav a {
+    color: var(--ink);
+    text-decoration: none;
+    padding: 0.6rem 0.1rem;
+    border-bottom: 2px solid transparent;
+  }
+  nav a[aria-current="page"] {
+    border-bottom-color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 6px;
+    font-weight: 500;
+  }
   h1 {
-    font-weight: 300;
-    font-size: 1.5rem;
-    margin: 0 0 1rem;
+    font-weight: 400;
+    font-size: 36px;
+    margin: 1rem 0 0;
   }
   h2 {
     font-weight: 500;
-    font-size: 1rem;
-    margin: 0 0 0.5rem;
+    font-size: 22px;
+    margin: 0 0 0.75rem;
   }
   .card {
-    padding: 2rem 1rem;
+    background: #fff;
+    border-radius: 12px;
+    padding: 1.25rem 1.5rem;
+  }
+  .center .card {
+    margin-top: 2rem;
+  }
+  .overview {
+    padding-top: 1rem;
   }
   .note {
     padding: 1rem;
@@ -1321,7 +1529,8 @@
   label {
     display: grid;
     gap: 0.25rem;
-    font-size: 0.9rem;
+    font-size: 14px;
+    color: var(--muted);
   }
   label.check {
     display: flex;
@@ -1331,9 +1540,11 @@
   input:not([type="checkbox"]),
   select {
     font: inherit;
+    font-size: 16px;
+    min-height: 44px;
     padding: 0.55rem 0.6rem;
-    border: 1px solid var(--line);
-    border-radius: 0.4rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
     color: var(--ink);
     background: #fff;
     min-width: 0;
@@ -1342,77 +1553,69 @@
   [role="alert"] {
     margin: 0;
     color: var(--error);
-    font-size: 0.9rem;
+    font-size: 14px;
   }
   button {
     font: inherit;
     cursor: pointer;
+    min-height: 44px;
+    border-radius: 8px;
+    padding: 0.5rem 1.1rem;
   }
   button.main {
     justify-self: start;
-    border: 0;
-    border-radius: 999px;
-    padding: 0.6rem 1.4rem;
-    background: var(--button);
-    color: var(--button-text);
+    border: 1px solid var(--ink);
+    background: var(--ink);
+    color: #fff;
     font-weight: 500;
   }
-  button.main:disabled {
+  button:disabled {
     opacity: 0.6;
     cursor: default;
   }
-  .field {
-    background: var(--field);
-    color: #fff;
-    padding: 0.75rem 1rem 1.5rem;
-  }
-  .bar {
-    display: flex;
-    gap: 0.5rem;
-    justify-content: flex-end;
-  }
   button.quiet {
-    background: none;
-    border: 1px solid var(--field-soft);
-    color: var(--field-soft);
-    border-radius: 999px;
-    padding: 0.3rem 0.9rem;
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--ink);
+  }
+  button.quiet.on {
+    text-decoration: underline;
+    font-weight: 500;
   }
   .label {
     margin: 0.5rem 0 0;
-    color: var(--field-soft);
-    font-size: 0.9rem;
+    color: var(--muted);
+    font-size: 14px;
   }
   .net {
     margin: 0;
-    font-size: 3rem;
+    font-size: 120px;
+    line-height: 1.05;
     font-weight: 300;
     font-variant-numeric: tabular-nums;
     overflow-wrap: anywhere;
   }
   .cur {
-    color: var(--field-soft);
-    font-size: 0.9rem;
+    color: var(--muted);
+    font-size: 14px;
     margin-right: 0.4rem;
     font-weight: 400;
+  }
+  .net .cur {
+    font-size: 22px;
   }
   .split {
     display: flex;
     gap: 2rem;
-    margin: 0.75rem 0 0;
-    color: var(--field-soft);
-    font-size: 0.9rem;
-  }
-  .split dt {
-    font-size: 0.8rem;
+    margin: 0.25rem 0 0;
+    color: var(--muted);
+    font-size: 14px;
   }
   .split dd {
     margin: 0;
-    color: #fff;
+    color: var(--ink);
+    font-size: 16px;
     font-variant-numeric: tabular-nums;
-  }
-  .holdings {
-    padding: 1.25rem 1rem 2rem;
   }
   ul {
     list-style: none;
@@ -1437,9 +1640,13 @@
     min-width: 0;
     overflow-wrap: anywhere;
   }
+  button.name {
+    text-align: left;
+    justify-self: start;
+  }
   .date {
-    font-size: 0.8rem;
-    color: #4d7782;
+    font-size: 14px;
+    color: var(--muted);
   }
   .when {
     display: flex;
@@ -1451,22 +1658,11 @@
     min-width: 6ch;
     font-variant-numeric: tabular-nums;
   }
-  button.link {
-    background: none;
-    border: 0;
-    padding: 0;
-    text-align: left;
-    color: var(--ink);
-    text-decoration: underline;
-  }
-  button.quiet.dark {
-    color: var(--ink);
-    border-color: var(--line);
-  }
   .acts {
     display: flex;
     gap: 0.5rem;
     flex-wrap: wrap;
+    margin: 0;
   }
   .row {
     display: grid;
@@ -1477,17 +1673,25 @@
   .field-row {
     display: grid;
     gap: 0.25rem;
-    font-size: 0.9rem;
+    font-size: 14px;
+    color: var(--muted);
   }
   .unit {
-    font-size: 0.8rem;
-    color: #4d7782;
+    font-size: 14px;
+    color: var(--muted);
   }
   .row input {
     grid-column: 1 / -1;
   }
   li.value {
     grid-template-columns: auto 1fr;
+  }
+  summary {
+    cursor: pointer;
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    font-weight: 500;
   }
   @media (max-width: 420px) {
     li {
@@ -1504,6 +1708,9 @@
     }
     .net {
       font-size: 2.5rem;
+    }
+    .split {
+      gap: 1rem;
     }
   }
 </style>

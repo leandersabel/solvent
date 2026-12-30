@@ -64,7 +64,7 @@ export function showsDate(text: string, iso: string): boolean {
  *   button "Save values". Errors and failures appear in an element with role alert.
  * - Opening a holding's history: a button named exactly after the holding. The
  *   history (testid "history") holds one row per recorded value (testid "value")
- *   with its value and date, plus buttons "Rename", "Archive", "Delete" and "Close".
+ *   with its value and date, plus buttons "Rename", "Archive", "Delete" and "Back".
  *   Each value row has buttons "Correct" and "Remove".
  * - "Correct" shows a field labelled "Value" (holding the value as entered) and a
  *   button "Save correction". "Rename" shows a field labelled "Name" and a button
@@ -79,10 +79,47 @@ export function holdingRow(page: Page, name: string): Locator {
   return page.getByTestId("holding").filter({ hasText: name });
 }
 
-/** Opens the update-all form. */
-export async function openUpdate(page: Page): Promise<Locator> {
-  await page.getByRole("button", { name: "Update all holdings" }).click();
+export type Screen = "Overview" | "Holdings" | "Over time" | "Settings";
+
+const SCREEN_HASH: Record<Screen, string> = {
+  Overview: "#/overview",
+  Holdings: "#/holdings",
+  "Over time": "#/over-time",
+  Settings: "#/settings",
+};
+
+/** The menu of an open vault. */
+export function menu(page: Page): Locator {
+  return page.getByRole("navigation", { name: "Menu" });
+}
+
+/** Goes to a screen of the menu by its entry, unless it is shown already. */
+export async function goTo(page: Page, screen: Screen): Promise<void> {
+  if (new URL(page.url()).hash !== SCREEN_HASH[screen]) {
+    await menu(page).getByRole("link", { name: screen, exact: true }).click();
+    await page.waitForURL((u) => u.hash === SCREEN_HASH[screen]);
+  }
+  await expect(
+    menu(page).getByRole("link", { name: screen, exact: true }),
+  ).toHaveAttribute("aria-current", "page");
+}
+
+/** Opens Over time from the menu. */
+export async function openOverTime(page: Page): Promise<void> {
+  await goTo(page, "Over time");
+  await expect(page.getByTestId("chart-table")).toBeVisible();
+}
+
+/** Opens the update-all form from Overview or Holdings. */
+export async function openUpdate(
+  page: Page,
+  from: "Overview" | "Holdings" = "Holdings",
+): Promise<Locator> {
   const form = page.getByRole("form", { name: "Update all holdings" });
+  if (!(await form.isVisible())) {
+    await goTo(page, from);
+    await page.getByRole("button", { name: "Update all holdings" }).click();
+  }
   await expect(form).toBeVisible();
   return form;
 }
@@ -102,19 +139,26 @@ export async function updateAll(
   return form;
 }
 
-/** Opens the history of a holding, active or archived. */
+/** Opens the history of a holding, active or archived, from Holdings. */
 export async function openHistory(page: Page, name: string): Promise<Locator> {
-  await page.getByRole("button", { name, exact: true }).click();
+  if (!(await page.getByTestId("history").isVisible())) {
+    await goTo(page, "Holdings");
+    const open = page.getByRole("button", { name, exact: true });
+    if (!(await open.isVisible())) {
+      await page.getByText("Archived holdings", { exact: true }).click();
+    }
+    await open.click();
+  }
   const history = page.getByTestId("history");
   await expect(history).toBeVisible();
   return history;
 }
 
-/** Closes an open history. */
+/** Leaves an open history with its "Back" button. */
 export async function closeHistory(page: Page): Promise<void> {
   await page
     .getByTestId("history")
-    .getByRole("button", { name: "Close" })
+    .getByRole("button", { name: "Back", exact: true })
     .click();
   await expect(page.getByTestId("history")).toHaveCount(0);
 }
@@ -154,16 +198,39 @@ export async function fillCreateForm(
   await page.getByLabel("Main currency").selectOption(f.currency);
 }
 
+/** Opens the screen for adding a holding from Holdings. */
+export async function openAdd(page: Page): Promise<void> {
+  if (new URL(page.url()).hash !== "#/add") {
+    await goTo(page, "Holdings");
+    await page
+      .getByRole("button", { name: "Add holding", exact: true })
+      .click();
+    await page.waitForURL((u) => u.hash === "#/add");
+  }
+}
+
+/** Waits until saving a new holding led back to Holdings, or failed with an alert. */
+async function settledAfterAdding(page: Page): Promise<void> {
+  await page.waitForFunction(
+    () =>
+      location.hash === "#/holdings" ||
+      document.querySelector('[role="alert"]') !== null,
+  );
+}
+
+/** Adds a holding on the screen of its own and waits for the list of Holdings. */
 export async function addHolding(
   page: Page,
   name: string,
   value: string,
   date?: string,
 ): Promise<void> {
+  await openAdd(page);
   await page.getByLabel("Name", { exact: true }).fill(name);
   await page.getByLabel("Value", { exact: true }).fill(value);
   if (date) await page.getByLabel("Date").fill(date);
   await page.getByRole("button", { name: "Add holding" }).click();
+  await settledAfterAdding(page);
 }
 
 export async function signIn(
@@ -288,30 +355,35 @@ export async function browserStorageDump(page: Page): Promise<string> {
 }
 
 /*
- * UI conventions the scenario tests rely on for the account screen.
+ * UI conventions the scenario tests rely on for Settings.
  *
- * - The open vault has a button "Account" next to "Lock". It opens the account
- *   screen (testid "account") with the fields "Current password" and
+ * - The menu entry "Settings" opens Settings (testid "settings") with the fields "Current password" and
  *   "New password" and a button "Change password". Success shows an element
  *   with role status containing "Password changed". Failures show role alert:
  *   a wrong current password contains "current password is wrong", a weak new
  *   password shows the messages of vault creation ("too easy to guess").
- * - The account screen has a button "Delete account" that reveals a field
+ * - Settings has a button "Delete account" that reveals a field
  *   "Password" and the buttons "Confirm delete account" and "Cancel". A wrong
  *   password shows role alert containing "password is wrong"; success returns
- *   to the sign-in screen. A button "Close" leaves the account screen.
+ *   to the sign-in screen.
  * - The API: POST /api/account/password with JSON {auth_key, new_auth_key,
  *   new_salt, wrapped_key} and DELETE /api/account with JSON {auth_key}, both
  *   needing the header X-Solvent-Request: 1 and the session cookie. A wrong
  *   current password gives 403, too many wrong ones give 429.
  */
 
-/** Opens the account screen from the open vault. */
+/** Opens Settings from the open vault. */
 export async function openAccount(page: Page): Promise<Locator> {
-  await page.getByRole("button", { name: "Account", exact: true }).click();
-  const account = page.getByTestId("account");
-  await expect(account).toBeVisible();
-  return account;
+  await goTo(page, "Settings");
+  const settings = page.getByTestId("settings");
+  await expect(settings).toBeVisible();
+  return settings;
+}
+
+/** Leaves Settings for Overview through the menu. */
+export async function closeAccount(page: Page): Promise<void> {
+  await goTo(page, "Overview");
+  await expect(page.getByTestId("settings")).toHaveCount(0);
 }
 
 /*
@@ -403,6 +475,7 @@ export async function addHoldingIn(
   rate?: string,
   date?: string,
 ): Promise<void> {
+  await openAdd(page);
   await page.getByLabel("Name", { exact: true }).fill(name);
   await page.getByLabel("Value", { exact: true }).fill(value);
   if (date) await page.getByLabel("Date").fill(date);
@@ -417,6 +490,7 @@ export async function addHoldingIn(
     await page.getByLabel("Rate", { exact: true }).fill(rate);
   }
   await page.getByRole("button", { name: "Add holding" }).click();
+  await settledAfterAdding(page);
 }
 
 /** The most recent Saturday that is at least a week ago, as yyyy-mm-dd. */
@@ -429,8 +503,8 @@ export function pastSaturday(): { saturday: string; friday: string } {
 /*
  * UI conventions the scenario tests rely on for dimensions.
  *
- * - A button "Dimensions" on the main screen opens a section (testid
- *   "dimensions") with a button "Close". In it a form with the accessible name
+ * - Settings holds a section (testid
+ *   "dimensions"). In it a form with the accessible name
  *   "Add dimension" has a field labelled "Name" and a button "Add dimension".
  *   Errors and failures appear in an element with role alert.
  * - Each dimension is an element with testid "dimension" showing its name. In
@@ -450,20 +524,17 @@ export function pastSaturday(): { saturday: string; friday: string } {
  *   not shown. The history of an archived holding shows the filing the same way.
  */
 
-/** Opens the dimensions section from the open vault. */
+/** Opens Settings and returns its dimensions section. */
 export async function openDimensions(page: Page): Promise<Locator> {
-  await page.getByRole("button", { name: "Dimensions", exact: true }).click();
+  await goTo(page, "Settings");
   const section = page.getByTestId("dimensions");
   await expect(section).toBeVisible();
   return section;
 }
 
-/** Closes the dimensions section. */
+/** Leaves Settings for Holdings through the menu. */
 export async function closeDimensions(page: Page): Promise<void> {
-  await page
-    .getByTestId("dimensions")
-    .getByRole("button", { name: "Close", exact: true })
-    .click();
+  await goTo(page, "Holdings");
   await expect(page.getByTestId("dimensions")).toHaveCount(0);
 }
 
@@ -537,7 +608,7 @@ export async function fileHolding(
 /*
  * UI conventions the scenario tests rely on for formats and ages.
  *
- * - The account screen has a select labelled "Date order" (options
+ * - Settings has a select labelled "Date order" (options
  *   "Day-month-year", "Month-day-year", "Year-month-day") and a select
  *   labelled "Thousands mark" (options "None", "Apostrophe", "Comma", "Point",
  *   "Space"). A choice is saved at once; a failed save shows role alert
@@ -547,7 +618,7 @@ export async function fileHolding(
  *   "3 days ago".
  */
 
-/** Chooses formats on the account screen and returns to the main screen. */
+/** Chooses formats in Settings and returns to Overview. */
 export async function chooseFormats(
   page: Page,
   formats: { order?: string; mark?: string },
@@ -563,8 +634,7 @@ export async function chooseFormats(
       .getByLabel("Thousands mark", { exact: true })
       .selectOption({ label: formats.mark });
   }
-  await account.getByRole("button", { name: "Close", exact: true }).click();
-  await expect(page.getByTestId("account")).toHaveCount(0);
+  await closeAccount(page);
 }
 
 /** A local date as yyyy-mm-dd, `months` calendar months before today. */
@@ -616,14 +686,14 @@ export async function changeFigure(page: Page): Promise<string | undefined> {
   return text.match(/[+-]\d+/)?.[0];
 }
 
-/** Records new values of holdings on a date and waits until the form closes. */
+/** Records new values of holdings on a date from Overview and waits until the form closes and Overview is back. */
 export async function recordValues(
   page: Page,
   values: Record<string, string>,
   date?: string,
   rates: Record<string, string> = {},
 ): Promise<void> {
-  const form = await openUpdate(page);
+  const form = await openUpdate(page, "Overview");
   if (date) await form.getByLabel("Date").fill(date);
   for (const [name, rate] of Object.entries(rates)) {
     await form.getByLabel(`Rate ${name}`, { exact: true }).fill(rate);
@@ -633,6 +703,7 @@ export async function recordValues(
   }
   await form.getByRole("button", { name: "Save values" }).click();
   await expect(form).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/overview$/);
 }
 
 /** Archives a holding as of the day `iso`, by setting the browser clock for the click. */
@@ -647,7 +718,9 @@ export async function archiveOn(
   await history.getByRole("button", { name: "Archive" }).click();
   if (await page.getByTestId("history").isVisible()) await closeHistory(page);
   await page.clock.setFixedTime(now);
+  await goTo(page, "Holdings");
   await expect(page.getByTestId("archived-holding")).toContainText(name);
+  await goTo(page, "Overview");
 }
 
 /*
@@ -665,7 +738,7 @@ export async function archiveOn(
  *   "chart-part" per part, its text being the part's name.
  * - The select labelled "Split by" has the option "None" and one option per
  *   dimension, labelled with its name. It starts as "None".
- * - A button "Show table" reveals a table with testid "chart-table". Its header
+ * - Over time always shows a table with testid "chart-table". Its header
  *   cells name the parts, with a "Date" column first; every row of tbody is one
  *   point, the last being the end of the period.
  * - The line of each part has testid "chart-line" and the attributes "stroke"
@@ -674,11 +747,8 @@ export async function archiveOn(
 
 /** Opens the table of the chart and returns its rows as cell texts, without the header. */
 export async function chartRows(page: Page): Promise<string[][]> {
+  await openOverTime(page);
   const table = page.getByTestId("chart-table");
-  if (!(await table.isVisible())) {
-    await page.getByRole("button", { name: "Show table" }).click();
-  }
-  await expect(table).toBeVisible();
   return table
     .locator("tbody tr")
     .evaluateAll((rows) =>
@@ -730,15 +800,15 @@ export async function setupLiquidity(
 /*
  * UI conventions the scenario tests rely on for backups.
  *
- * - The account screen (testid "account") has a button "Download backup". Clicking
+ * - Settings (testid "settings") has a button "Download backup". Clicking
  *   it makes the browser download one file named "solvent-backup-<date>.json".
  *   The file is JSON with a top-level number field "format" (the format version).
- * - The account screen has a restore form with a file input labelled
+ * - Settings has a restore form with a file input labelled
  *   "Backup file", a password field labelled "Backup password" and a button
  *   "Restore backup". The restore takes as long as the key derivation needs.
  * - A successful restore shows an element with role status containing
- *   "Backup restored" in the account screen. The main screen shows the restored
- *   vault once the account screen is closed with its button "Close".
+ *   "Backup restored" in Settings. Overview shows the restored
+ *   vault once the user goes there through the menu.
  * - Failures show role alert: a wrong password contains "does not open", a
  *   damaged file contains "cannot be restored", a file that is no backup
  *   contains "not a backup", and a newer file contains "newer version".
@@ -753,14 +823,13 @@ export interface Backup {
   password: string;
 }
 
-/** Downloads a backup from the account screen and returns the file's bytes. */
+/** Downloads a backup from Settings and returns to Overview and returns the file's bytes. */
 export async function downloadBackup(page: Page): Promise<Buffer> {
   const account = await openAccount(page);
   const download = page.waitForEvent("download");
   await account.getByRole("button", { name: "Download backup" }).click();
   const path = await (await download).path();
-  await account.getByRole("button", { name: "Close", exact: true }).click();
-  await expect(page.getByTestId("account")).toHaveCount(0);
+  await closeAccount(page);
   return readFileSync(path);
 }
 
@@ -783,13 +852,13 @@ export async function makeBackup(
   return { file, password };
 }
 
-/** Fills the restore form on the account screen (opening it if needed) and submits it. */
+/** Fills the restore form in Settings (opening it if needed) and submits it. */
 export async function restoreBackup(
   page: Page,
   file: Buffer | string,
   password: string,
 ): Promise<Locator> {
-  const account = page.getByTestId("account");
+  const account = page.getByTestId("settings");
   if (!(await account.isVisible())) await openAccount(page);
   await account.getByLabel("Backup file", { exact: true }).setInputFiles({
     name: "solvent-backup.json",
@@ -799,15 +868,6 @@ export async function restoreBackup(
   await account.getByLabel("Backup password", { exact: true }).fill(password);
   await account.getByRole("button", { name: "Restore backup" }).click();
   return account;
-}
-
-/** Closes the account screen. */
-export async function closeAccount(page: Page): Promise<void> {
-  await page
-    .getByTestId("account")
-    .getByRole("button", { name: "Close", exact: true })
-    .click();
-  await expect(page.getByTestId("account")).toHaveCount(0);
 }
 
 /** The names of the active holdings in the list. */

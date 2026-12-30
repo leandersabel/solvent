@@ -149,7 +149,7 @@ Solvent SHALL state the age of every value it shows, in days, months or years as
 - **THEN** each value states its age
 
 ### Requirement: Choice of period
-The main screen SHALL let the user choose the period as the last 12 months, the last 5 years, everything or a custom range with a start and an end date. The period SHALL be the last 12 months until the user chooses another, and SHALL state the dates it covers.
+The main screen and Over time SHALL let the user choose the period as the last 12 months, the last 5 years, everything or a custom range with a start and an end date. The period SHALL be the last 12 months until the user chooses another, and SHALL state the dates it covers.
 
 #### Scenario: Default period
 - **GIVEN** a vault in CHF with a holding "Savings" worth 1000 since 13 months ago and 1800 since today
@@ -226,11 +226,11 @@ The main screen SHALL chart the net worth over the chosen period, with a point a
 - **THEN** it says there is nothing to chart yet
 
 ### Requirement: Chart split by a dimension
-The main screen SHALL let the user split the chart by any dimension, SHALL show one part for each category and one for holdings not filed, and SHALL label every part by name next to the chart.
+Over time SHALL let the user split the chart by any dimension, SHALL show one part for each category and one for holdings not filed, and SHALL label every part by name next to the chart.
 
 #### Scenario: Split by dimension
 - **GIVEN** a dimension "Liquidity" with the categories "Cash" and "Locked", the holding "Wallet" worth 100 filed in "Cash", the holding "Fund" worth 400 filed in "Locked" and the holding "Misc" worth 50 not filed
-- **WHEN** the user splits the chart by "Liquidity"
+- **WHEN** the user opens Over time and splits the chart by "Liquidity"
 - **THEN** the chart has the parts "Cash" at 100, "Locked" at 400 and "Not filed" at 50, each named next to the chart
 
 #### Scenario: No split
@@ -240,11 +240,11 @@ The main screen SHALL let the user split the chart by any dimension, SHALL show 
 
 #### Scenario: Part without holdings
 - **GIVEN** a dimension "Liquidity" with the categories "Cash" and "Locked", and only holdings filed in "Cash"
-- **WHEN** the user splits the chart by "Liquidity"
+- **WHEN** the user opens Over time and splits the chart by "Liquidity"
 - **THEN** the chart has the part "Cash" and no part "Locked"
 
 ### Requirement: Chart without a mouse
-Solvent SHALL let the user step through the points of the chart with the keyboard, with the date and the figure of each part written out, and SHALL offer the numbers of the chart as a table.
+Solvent SHALL let the user step through the points of the chart with the keyboard, with the date and the figure of each part written out, and Over time SHALL show the numbers of the chart as a table.
 
 #### Scenario: Stepping with the keyboard
 - **GIVEN** a chart with points at the start of the period, 2 months ago and today
@@ -253,12 +253,12 @@ Solvent SHALL let the user step through the points of the chart with the keyboar
 
 #### Scenario: Numbers as a table
 - **GIVEN** a vault in CHF with a holding "Savings" worth 1000 since 13 months ago and 1800 since 2 months ago
-- **WHEN** the user opens the table of the chart
+- **WHEN** the user opens Over time
 - **THEN** it has a row for the start of the period, one for the date 2 months ago and one for the end, each with the date and the net worth as shown
 
 #### Scenario: Table of a split chart
 - **GIVEN** a chart split by a dimension with the categories "Cash" and "Locked"
-- **WHEN** the user opens the table of the chart
+- **WHEN** the user opens Over time
 - **THEN** it has a column for each part
 
 ### Requirement: Colours of the chart

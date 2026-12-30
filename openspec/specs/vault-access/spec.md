@@ -363,7 +363,7 @@ Solvent SHALL let a signed-in user change their password after entering the curr
 
 #### Scenario: Password changed
 - **GIVEN** an open vault with the holding "Zurich savings"
-- **WHEN** the user opens Account, enters the current password and a new strong password in "Current password" and "New password", and chooses "Change password"
+- **WHEN** the user opens Settings, enters the current password and a new strong password in "Current password" and "New password", and chooses "Change password"
 - **THEN** Solvent says the password was changed, the vault stays open, and after locking, the new password opens the vault with "Zurich savings" and the old one does not
 
 #### Scenario: Wrong current password
@@ -396,7 +396,7 @@ Solvent SHALL let a signed-in user delete their account after entering their pas
 
 #### Scenario: Account deleted
 - **GIVEN** an open vault with a holding
-- **WHEN** the user opens Account, chooses "Delete account", enters the password in "Password", and chooses "Confirm delete account"
+- **WHEN** the user opens Settings, chooses "Delete account", enters the password in "Password", and chooses "Confirm delete account"
 - **THEN** the sign-in screen appears, the user can no longer sign in, and the server's database holds no account, record or sign-in of that user
 
 #### Scenario: Not confirmed
