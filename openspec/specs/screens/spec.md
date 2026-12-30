@@ -130,19 +130,22 @@ On a phone every screen SHALL work end to end with its parts stacked.
 - **THEN** none is wider than the display and each of its functions can be used
 
 ### Requirement: One calm look
-Every screen SHALL have a page colour of #eef5f7, white cards with 12 pixel corners and no shadow, text and the main button in #0b3b47, secondary text in #456c77, thin lines in #d3e2e6 and borders of fields and secondary buttons in #9fbfc7. The typeface SHALL be Hanken Grotesk, served by Solvent itself. The net worth on Overview SHALL be 120 pixels in weight 300, screen titles 36 in weight 400, card titles 22 in weight 500, text 16 and secondary text 14. Content SHALL be at most 1096 pixels wide. Buttons and fields SHALL be at least 44 pixels high with 8 pixel corners. Each screen SHALL have one filled button, and all others SHALL be outlined.
+Every screen SHALL have a page colour of #eef5f7, text and the main button in #0b3b47, secondary text in #456c77, thin lines in #d3e2e6 and borders of fields and secondary buttons in #9fbfc7. The typeface SHALL be Hanken Grotesk, served by Solvent itself. The net worth on Overview SHALL be 120 pixels in weight 300, screen titles 36 in weight 400, card titles 22 in weight 500, text 16 and secondary text 14.
 
 #### Scenario: Colours and type
 - **GIVEN** a vault with a holding
 - **WHEN** Overview is shown on a computer screen
 - **THEN** the page colour is #eef5f7, the net worth is 120 pixels in weight 300 in #0b3b47, and the typeface is Hanken Grotesk loaded from Solvent's own server
 
-#### Scenario: Shapes
-- **GIVEN** a vault with a holding
-- **WHEN** Holdings is shown on a computer screen
-- **THEN** the content is at most 1096 pixels wide, cards have 12 pixel corners and no shadow, buttons and fields are at least 44 pixels high, and exactly one button is filled
-
 #### Scenario: No dark theme
 - **GIVEN** a browser that prefers a dark colour scheme
 - **WHEN** Overview is shown
 - **THEN** the page colour is still #eef5f7
+
+### Requirement: Shapes
+Content SHALL be at most 1096 pixels wide. Cards SHALL be white with 12 pixel corners and no shadow. Buttons and fields SHALL be at least 44 pixels high with 8 pixel corners. Each screen SHALL have one filled button, and all others SHALL be outlined.
+
+#### Scenario: Shapes
+- **GIVEN** a vault with a holding
+- **WHEN** Holdings is shown on a computer screen
+- **THEN** the content is at most 1096 pixels wide, cards have 12 pixel corners and no shadow, buttons and fields are at least 44 pixels high, and exactly one button is filled

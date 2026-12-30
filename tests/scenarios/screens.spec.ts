@@ -565,7 +565,7 @@ test.describe("screens", () => {
     for (const f of fonts) expect(new URL(f.url).origin).toBe(origin);
   });
 
-  test("screens / One calm look / Shapes", async ({ page }) => {
+  test("screens / Shapes / Shapes", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await createVault(page);
     await addHolding(page, "Savings", "1000");
