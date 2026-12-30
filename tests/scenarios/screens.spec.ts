@@ -22,6 +22,7 @@ import {
   recordValues,
   showsDate,
   signIn,
+  unionBox,
   defineDimensions,
 } from "./helpers";
 
@@ -116,14 +117,7 @@ test.describe("screens", () => {
 
   test("screens / Overview / Content of Overview", async ({ page }) => {
     await savingsVault(page);
-    for (const id of [
-      "net-worth",
-      "assets",
-      "debts",
-      "period",
-      "change",
-      "chart",
-    ]) {
+    for (const id of ["net-worth", "period", "change", "chart"]) {
       await expect(page.getByTestId(id), id).toBeVisible();
     }
     for (const name of ["12 months", "5 years", "Everything", "Custom range"]) {
@@ -138,6 +132,34 @@ test.describe("screens", () => {
       .map((t) => t.trim())
       .filter((t) => t && t !== "Lock" && !periodChoice.includes(t));
     expect(buttons).toEqual(["Update all holdings"]);
+  });
+
+  test("screens / Overview / No separate figures", async ({ page }) => {
+    await savingsVault(page);
+    await expect(page.getByTestId("chart")).toBeVisible();
+    for (const id of ["assets", "debts", "start-net-worth"]) {
+      await expect(page.getByTestId(id), id).toHaveCount(0);
+    }
+    await expect(page.getByTestId("chart-label-assets")).toBeVisible();
+    await expect(page.getByTestId("chart-label-debts")).toBeVisible();
+  });
+
+  test("screens / Overview / Change above the chart", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await savingsVault(page);
+    await expect(page.getByTestId("chart")).toBeVisible();
+    const chart = (await unionBox(page.getByTestId("chart")))!;
+    const change = (await unionBox(page.getByTestId("change")))!;
+    const period = (await unionBox(page.getByTestId("period")))!;
+    const choice = (await unionBox(
+      page.getByRole("button", { name: "12 months", exact: true }),
+    ))!;
+    expect(change.y + change.height).toBeLessThanOrEqual(chart.y + 1);
+    expect(period.y + period.height).toBeLessThanOrEqual(chart.y + 1);
+    expect(choice.y + choice.height).toBeLessThanOrEqual(chart.y + 1);
+    expect(change.x).toBeLessThan(choice.x);
+    expect(period.x).toBeLessThan(choice.x);
+    expect(choice.x).toBeGreaterThan(chart.x + chart.width / 2 - 1);
   });
 
   test("screens / Overview / Empty vault", async ({ page }) => {

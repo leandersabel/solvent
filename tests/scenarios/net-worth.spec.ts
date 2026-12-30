@@ -28,6 +28,12 @@ import {
   valueRightEdge,
   goTo,
   openOverTime,
+  markDates,
+  menu,
+  norm,
+  overlaps,
+  styleOf,
+  unionBox,
 } from "./helpers";
 
 test.describe("net-worth", () => {
@@ -172,11 +178,9 @@ test.describe("net-worth", () => {
     await goTo(page, "Overview");
     const net = page.getByTestId("net-worth");
     expect(await figure(net)).toBe("300000");
-    expect(await figure(page.getByTestId("assets"))).toBe("800000");
-    expect((await figure(page.getByTestId("debts")))?.replace("-", "")).toBe(
-      "500000",
-    );
-    for (const id of ["net-worth", "assets", "debts"]) {
+    expect(await figure(page.getByTestId("chart-label-assets"))).toBe("800000");
+    expect(await figure(page.getByTestId("chart-label-debts"))).toBe("-500000");
+    for (const id of ["net-worth", "chart-label-assets", "chart-label-debts"]) {
       await expect(page.getByTestId(id)).toContainText("CHF");
     }
   });
@@ -356,8 +360,8 @@ test.describe("net-worth", () => {
     await addHoldingIn(page, "Loan", "-1000", "EUR", "0.95");
     await expect(page.getByTestId("holding")).toHaveCount(1);
     await goTo(page, "Overview");
-    const debts = page.getByTestId("debts");
-    expect(Math.abs(Number(await figure(debts)))).toBe(950);
+    const debts = page.getByTestId("chart-label-debts");
+    expect(Number(await figure(debts))).toBe(-950);
     await expect(debts).toContainText("CHF");
   });
 
@@ -386,10 +390,14 @@ test.describe("net-worth", () => {
   }) => {
     await savings(page);
     await expect(page.getByTestId("chart")).toBeVisible();
+    expect(
+      showsDate(await page.getByTestId("period").innerText(), isoMonthsAgo(12)),
+    ).toBe(true);
     await expect(page.getByTestId("chart-mark")).toHaveCount(1);
-    const rows = await chartRows(page);
-    expect(showsDate(rows[0][0], isoMonthsAgo(12))).toBe(true);
-    expect(cellFigure(rows[rows.length - 1][1])).toBe("1800");
+    expect(await markDates(page)).toEqual([isoMonthsAgo(2)]);
+    expect(await figure(page.getByTestId("chart-label-net-worth"))).toBe(
+      "1800",
+    );
   });
 
   test("net-worth / Chart of net worth / Chart follows the period", async ({
@@ -401,11 +409,119 @@ test.describe("net-worth", () => {
     await recordValues(page, { Savings: "1800" }, isoMonthsAgo(2));
     await choosePeriod(page, "5 years");
     await expect(page.getByTestId("chart")).toBeVisible();
-    const rows = await chartRows(page);
-    expect(showsDate(rows[0][0], isoDate(0, -3))).toBe(true);
-    const dates = rows.map((r) => r[0]).join(" ");
-    expect(showsDate(dates, isoMonthsAgo(2))).toBe(true);
-    expect(await page.getByTestId("chart-mark").count()).toBeGreaterThan(0);
+    const dates = page.getByTestId("chart-date");
+    expect(showsDate(await dates.first().innerText(), isoDate(0, -3))).toBe(
+      true,
+    );
+    await expect
+      .poll(async () => (await markDates(page)).sort())
+      .toEqual([isoDate(0, -3), isoMonthsAgo(2)].sort());
+  });
+
+  test("net-worth / Chart of net worth / Dates written out", async ({
+    page,
+  }) => {
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "Savings", "100", isoMonthsAgo(11));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    const recorded = [isoMonthsAgo(11)];
+    for (const [i, months] of [9, 7, 5, 3].entries()) {
+      await recordValues(
+        page,
+        { Savings: String(200 + i * 100) },
+        isoMonthsAgo(months),
+      );
+      recorded.push(isoMonthsAgo(months));
+    }
+    await expect(page.getByTestId("chart")).toBeVisible();
+    await expect
+      .poll(async () => (await markDates(page)).sort())
+      .toEqual([...recorded].sort());
+    const dates = page.getByTestId("chart-date");
+    const count = await dates.count();
+    expect(count).toBeGreaterThanOrEqual(2);
+    expect(showsDate(await dates.first().innerText(), isoMonthsAgo(12))).toBe(
+      true,
+    );
+    expect(showsDate(await dates.nth(count - 1).innerText(), isoDate())).toBe(
+      true,
+    );
+  });
+
+  test("net-worth / Chart of net worth / Assets above and debts below zero", async ({
+    page,
+  }) => {
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "House", "800000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await addHolding(page, "Mortgage", "-500000");
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    await goTo(page, "Overview");
+    await expect(page.getByTestId("chart-end-dot")).toBeVisible();
+    const zero = (await unionBox(page.getByTestId("chart-zero-line")))!;
+    const assets = (await unionBox(page.getByTestId("chart-assets-area")))!;
+    const debts = (await unionBox(page.getByTestId("chart-debts-area")))!;
+    const dot = (await unionBox(page.getByTestId("chart-end-dot")))!;
+    const zeroY = zero.y + zero.height / 2;
+    expect(assets.y + assets.height).toBeLessThanOrEqual(zeroY + 1.5);
+    expect(debts.y).toBeGreaterThanOrEqual(zeroY - 1.5);
+    const dotY = dot.y + dot.height / 2;
+    expect(dotY).toBeGreaterThan(assets.y);
+    expect(dotY).toBeLessThan(debts.y + debts.height);
+    expect(dotY).toBeLessThan(zeroY);
+  });
+
+  test("net-worth / Chart of net worth / Holding changes its sign", async ({
+    page,
+  }) => {
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "Account", "200", isoMonthsAgo(13));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await recordValues(page, { Account: "-100" }, isoMonthsAgo(2));
+    await expect(page.getByTestId("chart-mark")).toHaveCount(1);
+    const mark = (await unionBox(page.getByTestId("chart-mark")))!;
+    const markX = mark.x + mark.width / 2;
+    const assets = (await unionBox(page.getByTestId("chart-assets-area")))!;
+    const debts = (await unionBox(page.getByTestId("chart-debts-area")))!;
+    expect(Math.abs(assets.x + assets.width - markX)).toBeLessThanOrEqual(3);
+    expect(Math.abs(debts.x - markX)).toBeLessThanOrEqual(3);
+  });
+
+  test("net-worth / Chart of net worth / Negative net worth", async ({
+    page,
+  }) => {
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "Loan", "-300");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await goTo(page, "Overview");
+    await expect(page.getByTestId("chart-net-line")).toBeVisible();
+    const zero = (await unionBox(page.getByTestId("chart-zero-line")))!;
+    const line = (await unionBox(page.getByTestId("chart-net-line")))!;
+    const dot = (await unionBox(page.getByTestId("chart-end-dot")))!;
+    const zeroY = zero.y + zero.height / 2;
+    expect(line.y).toBeGreaterThanOrEqual(zeroY - 2);
+    expect(dot.y + dot.height / 2).toBeGreaterThan(zeroY);
+  });
+
+  test("net-worth / Chart of net worth / Without debts", async ({ page }) => {
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "Savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await goTo(page, "Overview");
+    await expect(page.getByTestId("chart-net-line")).toBeVisible();
+    const zero = (await unionBox(page.getByTestId("chart-zero-line")))!;
+    const zeroY = zero.y + zero.height / 2;
+    for (const id of [
+      "chart-debts-area",
+      "chart-net-line",
+      "chart-assets-area",
+    ]) {
+      const box = await unionBox(page.getByTestId(id));
+      if (box) {
+        expect(box.y + box.height, id).toBeLessThanOrEqual(zeroY + 2);
+      }
+    }
+    expect(await figure(page.getByTestId("chart-label-debts"))).toBe("0");
   });
 
   test("net-worth / Chart of net worth / No values in the period", async ({
@@ -449,14 +565,9 @@ test.describe("net-worth", () => {
     await goTo(page, "Overview");
     await expect(page.getByTestId("chart")).toBeVisible();
     await expect(page.getByLabel("Split by", { exact: true })).toHaveCount(0);
-    await expect(page.getByTestId("chart-part")).toHaveCount(1);
-    await expect(page.getByTestId("chart-line")).toHaveCount(1);
-    await openOverTime(page);
-    await expect(
-      page.getByLabel("Split by", { exact: true }).locator("option:checked"),
-    ).toHaveText("None");
-    const rows = await chartRows(page);
-    expect(cellFigure(rows[rows.length - 1][1])).toBe("100");
+    await expect(page.getByTestId("chart-legend")).toHaveCount(0);
+    await expect(page.getByTestId("chart-part")).toHaveCount(0);
+    await expect(page.getByTestId("chart-line")).toHaveCount(0);
   });
 
   test("net-worth / Chart split by a dimension / Part without holdings", async ({
@@ -480,6 +591,7 @@ test.describe("net-worth", () => {
     page,
   }) => {
     await savings(page);
+    await openOverTime(page);
     await page.getByTestId("chart").focus();
     await page.keyboard.press("ArrowRight");
     const readout = page.getByTestId("chart-readout");
@@ -549,5 +661,129 @@ test.describe("net-worth", () => {
     for (const s of strokes) expect(tints).toContain(s);
     expect(new Set(strokes).size).toBe(2);
     expect(new Set(dashes).size).toBe(2);
+  });
+
+  test("net-worth / Colours of the chart / Colours of the main chart", async ({
+    page,
+  }) => {
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "House", "800000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await addHolding(page, "Mortgage", "-500000");
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    await goTo(page, "Overview");
+    await expect(page.getByTestId("chart-net-line")).toBeVisible();
+    const props = ["fill", "fill-opacity", "opacity", "stroke", "stroke-width"];
+    const assets = await styleOf(page.getByTestId("chart-assets-area"), props);
+    expect(assets.fill).toBe("rgb(165, 208, 216)");
+    expect(Number(assets["fill-opacity"]) * Number(assets.opacity)).toBeCloseTo(
+      0.6,
+      2,
+    );
+    const debts = await styleOf(page.getByTestId("chart-debts-area"), props);
+    expect(debts.fill).toBe("rgb(255, 255, 255)");
+    expect(Number(debts["fill-opacity"]) * Number(debts.opacity)).toBe(1);
+    expect(debts.stroke).toBe("rgb(95, 141, 153)");
+    const zero = await styleOf(page.getByTestId("chart-zero-line"), props);
+    expect(zero.stroke).toBe("rgb(11, 59, 71)");
+    const net = await styleOf(page.getByTestId("chart-net-line"), props);
+    expect(net.stroke).toBe("rgb(4, 34, 42)");
+    expect(parseFloat(net["stroke-width"])).toBe(3);
+  });
+
+  test("net-worth / Labels of the chart / Labels with figures", async ({
+    page,
+  }) => {
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "House", "800000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await addHolding(page, "Mortgage", "-500000");
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    await goTo(page, "Overview");
+    const assets = page.getByTestId("chart-label-assets");
+    const netLabel = page.getByTestId("chart-label-net-worth");
+    const debts = page.getByTestId("chart-label-debts");
+    await expect(assets).toContainText("Assets");
+    await expect(netLabel).toContainText("Net worth");
+    await expect(debts).toContainText("Debts");
+    expect(await figure(assets)).toBe("800000");
+    expect(await figure(netLabel)).toBe("300000");
+    expect(await figure(debts)).toBe("-500000");
+    const dot = (await unionBox(page.getByTestId("chart-end-dot")))!;
+    for (const label of [assets, netLabel, debts]) {
+      const box = (await unionBox(label))!;
+      expect(box.x).toBeGreaterThanOrEqual(dot.x + dot.width / 2);
+    }
+    const weight = (l: typeof netLabel) =>
+      styleOf(l, ["font-weight"]).then((s) => Number(s["font-weight"]));
+    expect(await weight(netLabel)).toBeGreaterThanOrEqual(600);
+    expect(await weight(assets)).toBeLessThan(600);
+    expect(await weight(debts)).toBeLessThan(600);
+  });
+
+  test("net-worth / Labels of the chart / Labels with equal figures", async ({
+    page,
+  }) => {
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "Savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await goTo(page, "Overview");
+    const labels = ["assets", "net-worth", "debts"].map((n) =>
+      page.getByTestId(`chart-label-${n}`),
+    );
+    expect(await figure(labels[0])).toBe("1000");
+    expect(await figure(labels[1])).toBe("1000");
+    const boxes = await Promise.all(labels.map((l) => unionBox(l)));
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        expect(overlaps(boxes[i]!, boxes[j]!), `labels ${i} and ${j}`).toBe(
+          false,
+        );
+      }
+    }
+  });
+
+  test("net-worth / Debts carry a minus / Debts with a minus", async ({
+    page,
+  }) => {
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "Mortgage", "-500000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await goTo(page, "Overview");
+    expect(await figure(page.getByTestId("chart-label-debts"))).toBe("-500000");
+    expect(
+      norm(await page.getByTestId("chart-label-debts").innerText()),
+    ).toMatch(/-500000/);
+  });
+
+  test("net-worth / Chart leads to Over time / Open Over time by mouse", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await goTo(page, "Overview");
+    await page.getByTestId("overview-chart").click();
+    await expect(page).toHaveURL(/#\/over-time$/);
+    await expect(
+      menu(page).getByRole("link", { name: "Over time", exact: true }),
+    ).toHaveAttribute("aria-current", "page");
+    await expect(page.getByTestId("chart-table")).toBeVisible();
+  });
+
+  test("net-worth / Chart leads to Over time / Open Over time by keyboard", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await goTo(page, "Overview");
+    await page.getByTestId("overview-chart").focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/#\/over-time$/);
+    await expect(
+      menu(page).getByRole("link", { name: "Over time", exact: true }),
+    ).toHaveAttribute("aria-current", "page");
+    await expect(page.getByTestId("chart-table")).toBeVisible();
   });
 });

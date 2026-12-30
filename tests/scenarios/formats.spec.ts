@@ -92,8 +92,12 @@ test.describe("net-worth", () => {
     await expect(page.getByTestId("net-worth")).toContainText(
       /1['’]233['’]067/,
     );
-    await expect(page.getByTestId("assets")).toContainText(/1['’]234['’]567/);
-    await expect(page.getByTestId("debts")).toContainText(/1['’]500/);
+    await expect(page.getByTestId("chart-label-assets")).toContainText(
+      /1['’]234['’]567/,
+    );
+    await expect(page.getByTestId("chart-label-debts")).toContainText(
+      /-1['’]500/,
+    );
     await goTo(page, "Holdings");
     await expect(holdingRow(page, "House")).toContainText(/1['’]234['’]567/);
   });

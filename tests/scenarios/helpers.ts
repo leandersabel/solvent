@@ -655,8 +655,9 @@ export function isoMonthsAgo(months: number): string {
  * - The element with testid "change" shows the change of the net worth over the
  *   period as signed whole units with the currency, such as "+800 CHF" or
  *   "-600 CHF".
- * - The element with testid "start-net-worth" shows the net worth at the start
- *   of the period, in whole units.
+ * - Over time (not the main screen) has the elements with testid
+ *   "start-net-worth" and "end-net-worth", showing the net worth at the start
+ *   and at the end of the period, in whole units.
  * - Archiving a holding records the current day of the browser, so the tests
  *   set the browser clock to archive on an earlier day.
  */
@@ -873,4 +874,78 @@ export async function restoreBackup(
 /** The names of the active holdings in the list. */
 export async function holdingNames(page: Page): Promise<string[]> {
   return page.getByTestId("holding").allInnerTexts();
+}
+
+/*
+ * UI conventions the scenario tests rely on for the chart on the main screen.
+ *
+ * - The chart on the main screen is the element with testid "chart" inside a
+ *   link or button with testid "overview-chart" that can be focused and leads
+ *   to Over time on a click and on Enter.
+ * - The three labels at the right end have the testids "chart-label-assets",
+ *   "chart-label-net-worth" and "chart-label-debts". Each holds its name and
+ *   its figure with the currency. The net worth label is bold. The debts
+ *   figure carries a minus sign when it is not 0.
+ * - The area of the assets has testid "chart-assets-area" and the area of the
+ *   debts "chart-debts-area" (an area that is empty may be absent or have no
+ *   height). The zero line has testid "chart-zero-line", the net worth line
+ *   "chart-net-line" and its dot at the end "chart-end-dot". Their look is
+ *   read from the computed style (fill, fill-opacity, opacity, stroke,
+ *   stroke-width). A value stays in effect until the next recorded date, so
+ *   the areas change at the marked dates and not in between.
+ * - Every "chart-mark" has the attribute data-date with its date as
+ *   yyyy-mm-dd. Every written-out date of the chart has testid "chart-date",
+ *   in the order of the dates.
+ */
+
+export interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** The smallest box around every element matching `locator`, or undefined if none is drawn. */
+export async function unionBox(locator: Locator): Promise<Box | undefined> {
+  const boxes = await locator.evaluateAll((els) =>
+    els
+      .map((e) => e.getBoundingClientRect())
+      .map((r) => ({ x: r.x, y: r.y, width: r.width, height: r.height })),
+  );
+  if (boxes.length === 0) return undefined;
+  const x = Math.min(...boxes.map((b) => b.x));
+  const y = Math.min(...boxes.map((b) => b.y));
+  const right = Math.max(...boxes.map((b) => b.x + b.width));
+  const bottom = Math.max(...boxes.map((b) => b.y + b.height));
+  return { x, y, width: right - x, height: bottom - y };
+}
+
+/** Computed style of the first element matching `locator`. */
+export async function styleOf(
+  locator: Locator,
+  props: string[],
+): Promise<Record<string, string>> {
+  return locator.first().evaluate((el, names) => {
+    const cs = getComputedStyle(el);
+    return Object.fromEntries(
+      names.map((n) => [n, cs.getPropertyValue(n).trim()]),
+    );
+  }, props);
+}
+
+/** Whether two boxes overlap. */
+export function overlaps(a: Box, b: Box): boolean {
+  return (
+    a.x < b.x + b.width &&
+    b.x < a.x + a.width &&
+    a.y < b.y + b.height &&
+    b.y < a.y + a.height
+  );
+}
+
+/** The dates of the marks of the chart, yyyy-mm-dd. */
+export async function markDates(page: Page): Promise<string[]> {
+  return page
+    .getByTestId("chart-mark")
+    .evaluateAll((els) => els.map((e) => e.getAttribute("data-date") ?? ""));
 }
