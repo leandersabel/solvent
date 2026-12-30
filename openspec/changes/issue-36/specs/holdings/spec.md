@@ -34,8 +34,8 @@ Solvent SHALL let the user enter values for all active holdings on one date in o
 
 #### Scenario: Cancel
 - **GIVEN** an open vault with the holding "Savings" worth 1000
-- **WHEN** the user types 1200 for "Savings" and chooses "Cancel"
-- **THEN** Overview opens and "Savings" still shows 1000
+- **WHEN** the user opens the update from Overview, types 1200 for "Savings" and chooses "Cancel"
+- **THEN** Overview opens and the list of holdings still shows "Savings" with 1000
 
 ## ADDED Requirements
 
@@ -63,7 +63,7 @@ While the user updates all holdings, Solvent SHALL show beside the table the net
 - **THEN** the resulting net worth shows 1000 and a change of 0
 
 #### Scenario: Waiting for a rate
-- **GIVEN** a vault in CHF with the holding "Brokerage" in USD worth 100 at the rate 1, and the rate lookup fails
+- **GIVEN** a vault in CHF with the holding "Brokerage" in USD worth 100 for a date a month ago at the rate 1, and the rate lookup fails
 - **WHEN** the user types 200 for "Brokerage"
 - **THEN** the resulting net worth still shows 100
 - **AND WHEN** the user enters the rate 0.9

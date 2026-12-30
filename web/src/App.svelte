@@ -6,6 +6,7 @@
   import { chartData, hasValues, overviewData } from "./lib/chart";
   import OverviewChart from "./lib/OverviewChart.svelte";
   import OverTimeChart from "./lib/OverTimeChart.svelte";
+  import { resultingNetWorth } from "./lib/update";
   import { changeOver, monthsBack, netWorthOn, periodDates, type PeriodKind } from "./lib/period";
   import { format, formatUnits, parseRate, parseValue } from "./lib/money";
   import { age, formatDate } from "./lib/display";
@@ -149,6 +150,13 @@
     }
     return [...found];
   });
+  const upSheet = $derived(vault ? sheet(vault, active) : { assets: [] as Holding[], debts: [] as Holding[] });
+  const upResult = $derived(vault ? resultingNetWorth(vault, upValues, upRates, upDate, today()) : { net: 0n, change: 0n });
+  const upSince = $derived(active.reduce((d, h) => { const v = lastValue(h)?.date ?? ""; return v > d ? v : d; }, "") || today());
+  function signed(units: bigint): string {
+    const text = formatUnits(units, vault?.formats.thousands ?? "");
+    return units < 0n ? text : `+${text}`;
+  }
   const correctingValue = $derived(selected?.values.find((v) => v.id === correcting));
 
   function validDate(d: string): boolean {
@@ -614,7 +622,7 @@
       await recordValues(current, entries, upDate);
       upValues = {};
       upDate = today();
-      back("overview");
+      go("overview");
     });
   }
 
@@ -1301,43 +1309,69 @@
     {:else if screen === "update"}
       <h1>Update all holdings</h1>
       <section class="card">
-        <form onsubmit={saveValues} aria-label="Update all holdings" novalidate>
-            <label>Date <input type="date" bind:value={upDate} /></label>
-          {#each active as h (h.id)}
-            <div class="row" data-testid="update-row">
-              <span class="name">{h.name}</span>
-              {#if lastValue(h)}{@render when(lastValue(h)?.date ?? "")}<span class="fig">{format(lastValue(h)?.value ?? "0", vault.formats.thousands)}{#if unitOf(vault, h) !== vault.currency}<span class="unit">&nbsp;{unitLabel(unitOf(vault, h))}</span>{/if}</span>{/if}
-              <input
-                aria-label={h.name}
-                inputmode="decimal"
-                autocomplete="off"
-                bind:value={upValues[h.id]}
-              />
+        <form class="upd" onsubmit={saveValues} aria-label="Update all holdings" novalidate>
+          <label class="upd-date">Date <input type="date" bind:value={upDate} /></label>
+          <div class="sheet">
+            <div class="upd-main">
+              {#each [["Assets", upSheet.assets], ["Debts", upSheet.debts]] as [title, list] (title)}
+                {#if (list as Holding[]).length}
+                  <h2>{title}</h2>
+                  <table class="upd-table">
+                    <thead>
+                      <tr><th scope="col">Holding</th><th scope="col" class="r">Last value</th><th scope="col" class="r">New value</th></tr>
+                    </thead>
+                    <tbody>
+                      {#each list as Holding[] as h (h.id)}
+                        <tr data-testid="update-row">
+                          <th scope="row"><span class="name">{h.name}</span>{#if lastValue(h)}{@render when(lastValue(h)?.date ?? "")}{/if}</th>
+                          <td class="r fig">{#if lastValue(h)}{format(lastValue(h)?.value ?? "0", vault.formats.thousands)}{/if}</td>
+                          <td class="r">
+                            <input aria-label={h.name} inputmode="decimal" autocomplete="off" bind:value={upValues[h.id]} />
+                            <span class="unit">{unitCode(unitOf(vault, h))}</span>
+                          </td>
+                        </tr>
+                      {/each}
+                    </tbody>
+                  </table>
+                {/if}
+              {/each}
             </div>
-          {/each}
-          {#each upUnits as u (u)}
-            <div class="row" data-testid="rate-row">
-              <label>Rate {unitCode(u)}
-                <input
-                  inputmode="decimal"
-                  autocomplete="off"
-                  bind:value={upRates[u]}
-                  oninput={() => (upTouched[u] = true)}
-                />
-              </label>
-              {@render rateNote(recordedRate(vault, u, upDate)?.rate, market(u, upDate), upRates[u] ?? "", () => { upRates[u] = market(u, upDate)?.rate ?? ""; upTouched[u] = true; })}
-            </div>
-          {/each}
-          {#if upUnits.some((u) => failed(u, upDate))}
-            <p role="alert">The rates could not be looked up. Enter them yourself.</p>
-          {/if}
-          {#if problems.length}
-            <p role="alert">{problems.join(" ")}</p>
-          {/if}
-          <p class="acts">
-            <button class="main" disabled={busy}>Save values</button>
-            {@render back_("Back", "overview")}
-          </p>
+            <aside class="side upd-side">
+              <section class="card">
+                <h2 class="label">Net worth with these values</h2>
+                <p class="net" data-testid="result-net-worth">{formatUnits(upResult.net, vault.formats.thousands)}</p>
+                <p><strong data-testid="result-change">{signed(upResult.change)}</strong> <span class="date">since {formatDate(upSince, vault.formats.dateOrder)}</span></p>
+                {#if problems.length}
+                  <p role="alert">{problems.join(" ")}</p>
+                {/if}
+                <p class="acts">
+                  <button class="main" disabled={busy}>Save values</button>
+                  {@render back_("Cancel", "overview")}
+                </p>
+              </section>
+              {#if upUnits.length}
+                <section class="card">
+                  <h2>Rates</h2>
+                  {#each upUnits as u (u)}
+                    <div class="row" data-testid="rate-row">
+                      <label>Rate {unitCode(u)}
+                        <input
+                          inputmode="decimal"
+                          autocomplete="off"
+                          bind:value={upRates[u]}
+                          oninput={() => (upTouched[u] = true)}
+                        />
+                      </label>
+                      {@render rateNote(recordedRate(vault, u, upDate)?.rate, market(u, upDate), upRates[u] ?? "", () => { upRates[u] = market(u, upDate)?.rate ?? ""; upTouched[u] = true; })}
+                    </div>
+                  {/each}
+                  {#if upUnits.some((u) => failed(u, upDate))}
+                    <p role="alert">The rates could not be looked up. Enter them yourself.</p>
+                  {/if}
+                </section>
+              {/if}
+            </aside>
+          </div>
         </form>
       </section>
     {:else if screen === "add"}
@@ -1740,6 +1774,59 @@
   .unit {
     font-size: 14px;
     color: var(--muted);
+  }
+  .upd-date {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  .upd-date input {
+    width: auto;
+  }
+  .upd-table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .upd-table th,
+  .upd-table td {
+    border-top: 1px solid var(--line);
+    padding: 0.6rem 0;
+    font-weight: 400;
+    text-align: left;
+    vertical-align: middle;
+  }
+  .upd-table thead th {
+    border-top: 0;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .upd-table .r {
+    text-align: right;
+  }
+  .upd-table td input {
+    width: 9rem;
+    text-align: right;
+  }
+  .upd-table td .unit {
+    display: inline-block;
+    min-width: 3ch;
+    margin-left: 0.5rem;
+  }
+  .upd-table .fig {
+    color: var(--muted);
+  }
+  .upd-main {
+    flex: 3 1 480px;
+    min-width: 0;
+    background: #fff;
+    border-radius: 12px;
+    padding: 0.5rem 1.5rem 1rem;
+  }
+  @media (min-width: 900px) {
+    .upd-side {
+      position: sticky;
+      top: 1rem;
+    }
   }
   .row input {
     grid-column: 1 / -1;
