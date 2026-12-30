@@ -15,6 +15,8 @@ import {
   pastSaturday,
   signIn,
   updateAll,
+  goTo,
+  closeAccount,
 } from "./helpers";
 
 const OLD = /\b(old|stale|outdated|overdue|expired)\b/i;
@@ -33,6 +35,7 @@ test.describe("net-worth", () => {
     await addHolding(page, "Savings", "1000", "2026-03-07");
     await expect(holdingRow(page, "Savings")).toBeVisible();
     await chooseFormats(page, { order: "Day-month-year" });
+    await goTo(page, "Holdings");
     const row = holdingRow(page, "Savings");
     await expect(row).toContainText("07.03.2026");
     await expect(row).not.toContainText("2026-03-07");
@@ -43,6 +46,7 @@ test.describe("net-worth", () => {
     await addHolding(page, "Savings", "1000", "2026-03-07");
     await expect(holdingRow(page, "Savings")).toBeVisible();
     await chooseFormats(page, { order: "Month-day-year" });
+    await goTo(page, "Holdings");
     const row = holdingRow(page, "Savings");
     await expect(row).toContainText("03/07/2026");
     await expect(row).not.toContainText("2026-03-07");
@@ -74,6 +78,7 @@ test.describe("net-worth", () => {
     await createVault(page);
     await addHolding(page, "House", "1234567");
     await expect(holdingRow(page, "House")).toBeVisible();
+    await goTo(page, "Overview");
     await expect(page.getByTestId("net-worth")).toContainText("1234567");
   });
 
@@ -89,6 +94,7 @@ test.describe("net-worth", () => {
     );
     await expect(page.getByTestId("assets")).toContainText(/1['’]234['’]567/);
     await expect(page.getByTestId("debts")).toContainText(/1['’]500/);
+    await goTo(page, "Holdings");
     await expect(holdingRow(page, "House")).toContainText(/1['’]234['’]567/);
   });
 
@@ -112,14 +118,16 @@ test.describe("net-worth", () => {
     await addHolding(page, "Savings", "1234567", "2026-03-07");
     await expect(holdingRow(page, "Savings")).toBeVisible();
     await chooseFormats(page, { order: "Day-month-year", mark: "Point" });
+    await goTo(page, "Holdings");
     await expect(holdingRow(page, "Savings")).toContainText("07.03.2026");
     await lock(page);
     await signIn(page, username, password);
+    await expect(page.getByTestId("net-worth")).toContainText("1.234.567");
+    await goTo(page, "Holdings");
     const row = holdingRow(page, "Savings");
     await expect(row).toBeVisible();
     await expect(row).toContainText("07.03.2026");
     await expect(row).toContainText("1.234.567");
-    await expect(page.getByTestId("net-worth")).toContainText("1.234.567");
   });
 
   test("net-worth / Formats are kept / Saving fails", async ({ page }) => {
@@ -132,7 +140,8 @@ test.describe("net-worth", () => {
       .getByLabel("Date order", { exact: true })
       .selectOption({ label: "Day-month-year" });
     await expect(page.getByRole("alert").first()).toContainText(/not saved/i);
-    await account.getByRole("button", { name: "Close", exact: true }).click();
+    await closeAccount(page);
+    await goTo(page, "Holdings");
     const row = holdingRow(page, "Savings");
     await expect(row).toContainText("2026-03-07");
     await expect(row).not.toContainText("07.03.2026");

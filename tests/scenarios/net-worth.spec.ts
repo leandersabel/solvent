@@ -26,6 +26,8 @@ import {
   shownValues,
   signIn,
   valueRightEdge,
+  goTo,
+  openOverTime,
 } from "./helpers";
 
 test.describe("net-worth", () => {
@@ -152,8 +154,11 @@ test.describe("net-worth", () => {
     await addHolding(page, "Savings", "0.40", isoMonthsAgo(13));
     await expect(page.getByTestId("holding")).toHaveCount(1);
     await recordValues(page, { Savings: "0.60" });
-    expect(await figure(page.getByTestId("start-net-worth"))).toBe("0");
     expect(await net(page)).toBe("1");
+    expect(await changeFigure(page)).toBe("+1");
+    await openOverTime(page);
+    expect(await figure(page.getByTestId("start-net-worth"))).toBe("0");
+    expect(await figure(page.getByTestId("end-net-worth"))).toBe("1");
     expect(await changeFigure(page)).toBe("+1");
   });
   test("net-worth / Net worth on the main screen / Assets and debts", async ({
@@ -164,6 +169,7 @@ test.describe("net-worth", () => {
     await expect(page.getByTestId("holding")).toHaveCount(1);
     await addHolding(page, "Mortgage", "-500000");
     await expect(page.getByTestId("holding")).toHaveCount(2);
+    await goTo(page, "Overview");
     const net = page.getByTestId("net-worth");
     expect(await figure(net)).toBe("300000");
     expect(await figure(page.getByTestId("assets"))).toBe("800000");
@@ -181,6 +187,7 @@ test.describe("net-worth", () => {
     await createVault(page);
     await addHolding(page, "Savings", "1000");
     await expect(page.getByTestId("holding")).toHaveCount(1);
+    await goTo(page, "Overview");
     const sizes = await page.evaluate(() => {
       const size = (el: Element) => parseFloat(getComputedStyle(el).fontSize);
       const hasText = (el: Element) =>
@@ -241,6 +248,7 @@ test.describe("net-worth", () => {
       );
       expect(values).toEqual(["0"]);
     }
+    await goTo(page, "Overview");
     expect(await figure(page.getByTestId("net-worth"))).toBe("1");
   });
 
@@ -252,6 +260,7 @@ test.describe("net-worth", () => {
       await addHolding(page, `Part ${i}`, v);
       await expect(page.getByTestId("holding")).toHaveCount(i + 1);
     }
+    await goTo(page, "Overview");
     expect(await figure(page.getByTestId("net-worth"))).toBe("1");
   });
 
@@ -283,6 +292,9 @@ test.describe("net-worth", () => {
     expect(await hasNoHorizontalOverflow(page)).toBe(true);
 
     await signIn(page, username, STRONG);
+    await expect(page.getByTestId("net-worth")).toBeVisible();
+    expect(await hasNoHorizontalOverflow(page)).toBe(true);
+    await goTo(page, "Holdings");
     await expect(page.getByTestId("holding")).toHaveCount(1);
     expect(await hasNoHorizontalOverflow(page)).toBe(true);
   });
@@ -330,6 +342,7 @@ test.describe("net-worth", () => {
     await expect(page.getByTestId("holding")).toHaveCount(1);
     await addHolding(page, "Savings", "1000");
     await expect(page.getByTestId("holding")).toHaveCount(2);
+    await goTo(page, "Overview");
     const net = page.getByTestId("net-worth");
     expect(Number(await figure(net))).toBe(1090);
     await expect(net).toContainText("CHF");
@@ -342,6 +355,7 @@ test.describe("net-worth", () => {
     await createVault(page, { currency: "CHF" });
     await addHoldingIn(page, "Loan", "-1000", "EUR", "0.95");
     await expect(page.getByTestId("holding")).toHaveCount(1);
+    await goTo(page, "Overview");
     const debts = page.getByTestId("debts");
     expect(Math.abs(Number(await figure(debts)))).toBe(950);
     await expect(debts).toContainText("CHF");
@@ -356,6 +370,7 @@ test.describe("net-worth", () => {
     await expect(page.getByTestId("holding")).toHaveCount(1);
     await addHoldingIn(page, "B", "0.20", "USD", "10");
     await expect(page.getByTestId("holding")).toHaveCount(2);
+    await goTo(page, "Overview");
     expect(Number(await figure(page.getByTestId("net-worth")))).toBe(3);
   });
 
@@ -411,6 +426,7 @@ test.describe("net-worth", () => {
       { name: "Fund", value: "400", category: "Locked" },
       { name: "Misc", value: "50" },
     ]);
+    await openOverTime(page);
     await page
       .getByLabel("Split by", { exact: true })
       .selectOption("Liquidity");
@@ -430,12 +446,15 @@ test.describe("net-worth", () => {
   }) => {
     await createVault(page, { currency: "CHF" });
     await setupLiquidity(page, [{ name: "Wallet", value: "100" }]);
+    await goTo(page, "Overview");
     await expect(page.getByTestId("chart")).toBeVisible();
+    await expect(page.getByLabel("Split by", { exact: true })).toHaveCount(0);
+    await expect(page.getByTestId("chart-part")).toHaveCount(1);
+    await expect(page.getByTestId("chart-line")).toHaveCount(1);
+    await openOverTime(page);
     await expect(
       page.getByLabel("Split by", { exact: true }).locator("option:checked"),
     ).toHaveText("None");
-    await expect(page.getByTestId("chart-part")).toHaveCount(1);
-    await expect(page.getByTestId("chart-line")).toHaveCount(1);
     const rows = await chartRows(page);
     expect(cellFigure(rows[rows.length - 1][1])).toBe("100");
   });
@@ -447,6 +466,7 @@ test.describe("net-worth", () => {
     await setupLiquidity(page, [
       { name: "Wallet", value: "100", category: "Cash" },
     ]);
+    await openOverTime(page);
     await page
       .getByLabel("Split by", { exact: true })
       .selectOption("Liquidity");
@@ -493,6 +513,7 @@ test.describe("net-worth", () => {
       { name: "Wallet", value: "100", category: "Cash" },
       { name: "Fund", value: "400", category: "Locked" },
     ]);
+    await openOverTime(page);
     await page
       .getByLabel("Split by", { exact: true })
       .selectOption("Liquidity");
@@ -510,6 +531,7 @@ test.describe("net-worth", () => {
       { name: "Wallet", value: "100", category: "Cash" },
       { name: "Fund", value: "400", category: "Locked" },
     ]);
+    await openOverTime(page);
     await page
       .getByLabel("Split by", { exact: true })
       .selectOption("Liquidity");

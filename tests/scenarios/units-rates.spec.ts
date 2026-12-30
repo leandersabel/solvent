@@ -14,6 +14,8 @@ import {
   pastSaturday,
   showsDate,
   signIn,
+  goTo,
+  openAdd,
 } from "./helpers";
 
 const GOLD_G = "Gold (g)";
@@ -77,6 +79,7 @@ test.describe("holdings", () => {
     const other = await freshPage(browser, baseURL);
     await other.goto("/");
     await signIn(other, username, password);
+    await goTo(other, "Holdings");
     const row = holdingRow(other, "Dollars");
     await expect(row).toHaveCount(1);
     expect(await row.innerText()).toContain("USD");
@@ -94,6 +97,7 @@ test.describe("holdings", () => {
     const text = await row.innerText();
     expect(norm(text)).toContain("100");
     expect(text).toContain(GOLD_G);
+    await goTo(page, "Overview");
     await expect(page.getByTestId("net-worth")).toContainText(/7\D?000/);
   });
 
@@ -108,6 +112,7 @@ test.describe("holdings", () => {
     const text = await row.innerText();
     expect(norm(text)).toContain("2");
     expect(text).toContain(GOLD_OZ);
+    await goTo(page, "Overview");
     await expect(page.getByTestId("net-worth")).toContainText(/4\D?000/);
   });
 
@@ -146,6 +151,7 @@ test.describe("holdings", () => {
     await rate.fill("0.85");
     await form.getByLabel("Dollars", { exact: true }).fill("100");
     await form.getByRole("button", { name: "Save values" }).click();
+    await goTo(page, "Overview");
     await expect(page.getByTestId("net-worth")).toContainText(/\b85\b/);
     const history = await openHistory(page, "Dollars");
     const row = history.getByTestId("value").filter({ hasText: /\b100\b/ });
@@ -196,7 +202,9 @@ test.describe("holdings", () => {
     await expect(page.getByRole("alert")).toContainText(
       /could not be looked up/i,
     );
+    await goTo(page, "Holdings");
     await expect(holdingRow(page, "Dollars")).toContainText(/\b100\b/);
+    await goTo(page, "Overview");
     await expect(page.getByTestId("net-worth")).toContainText(/\b90\b/);
     const history = await openHistory(page, "Dollars");
     await expect(
@@ -230,6 +238,7 @@ test.describe("holdings", () => {
     await createVault(page);
     await addHoldingIn(page, "Dollars", "100", "USD");
     await expect(page.getByRole("alert")).toContainText(/rate/i);
+    await goTo(page, "Holdings");
     await expect(page.getByTestId("holding")).toHaveCount(0);
   });
 
@@ -240,6 +249,7 @@ test.describe("holdings", () => {
     await createVault(page);
     await addHoldingIn(page, "Dollars", "100", "USD", "abc");
     await expect(page.getByRole("alert")).toContainText(/rate/i);
+    await goTo(page, "Holdings");
     await expect(page.getByTestId("holding")).toHaveCount(0);
   });
 
@@ -268,6 +278,7 @@ test.describe("holdings", () => {
     await addHolding(page, "Savings", "1000", date);
     await expect(page.getByTestId("holding")).toHaveCount(1);
     mock.table = MARKET;
+    await openAdd(page);
     await page.getByLabel("Name", { exact: true }).fill("Dollars");
     await page.getByLabel("Value", { exact: true }).fill("100");
     await page.getByLabel("Date").fill(date);
@@ -332,12 +343,14 @@ test.describe("holdings", () => {
     const mock = await mockRates(page);
     const { username, password } = await createVault(page);
     await addHoldingIn(page, "Dollars", "100", "USD", "0.9", isoDate(-5));
+    await goTo(page, "Overview");
     await expect(page.getByTestId("net-worth")).toContainText(/\b90\b/);
     mock.table = { CHF: "0.8", USD: "1" };
     await lock(page);
     await signIn(page, username, password);
-    await expect(holdingRow(page, "Dollars")).toHaveCount(1);
     await expect(page.getByTestId("net-worth")).toContainText(/\b90\b/);
+    await goTo(page, "Holdings");
+    await expect(holdingRow(page, "Dollars")).toHaveCount(1);
     const history = await openHistory(page, "Dollars");
     const row = history.getByTestId("value");
     await expect(row).toContainText("0.9");
@@ -354,6 +367,7 @@ test.describe("holdings", () => {
     await lock(page);
     mock.requests.length = 0;
     await signIn(page, username, password);
+    await goTo(page, "Holdings");
     await expect(holdingRow(page, "Dollars")).toHaveCount(1);
     await openHistory(page, "Dollars");
     await page.waitForTimeout(500);

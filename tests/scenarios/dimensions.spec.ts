@@ -16,6 +16,8 @@ import {
   openHistory,
   openUpdate,
   signIn,
+  goTo,
+  openAdd,
 } from "./helpers";
 
 test.describe("dimensions", () => {
@@ -264,6 +266,7 @@ test.describe("dimensions", () => {
     const other = await freshPage(browser, baseURL);
     await other.goto("/");
     await signIn(other, username, password);
+    await goTo(other, "Holdings");
     const row = holdingRow(other, "Savings");
     await expect(row).toContainText("Liquidity");
     await expect(row).toContainText("Cash");
@@ -392,6 +395,7 @@ test.describe("dimensions", () => {
     await createVault(page);
     const noPrompt = /dimension|categor/i;
     // The add form asks for no dimension or category.
+    await openAdd(page);
     await expect(page.getByLabel(noPrompt)).toHaveCount(0);
     await addHolding(page, "Savings", "1000");
     await expect(page.getByTestId("holding")).toHaveCount(1);
@@ -405,8 +409,10 @@ test.describe("dimensions", () => {
     await form.getByLabel("Savings", { exact: true }).fill("1200");
     await form.getByRole("button", { name: "Save values" }).click();
     await expect(holdingRow(page, "Savings")).toContainText(/1\D?200/);
+    await goTo(page, "Overview");
     await expect(page.getByTestId("net-worth")).toContainText(/1\D?200/);
     await expect(page.getByRole("alert")).toHaveCount(0);
+    await goTo(page, "Holdings");
     await expect(page.getByTestId("holding")).toHaveCount(1);
     // No row shows a filing and nothing asks for one.
     await expect(page.getByTestId("dimensions")).toHaveCount(0);

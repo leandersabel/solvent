@@ -14,6 +14,7 @@ import {
   restoreBackup,
   signIn,
   defineDimensions,
+  goTo,
 } from "./helpers";
 
 const JSON_HEADERS = {
@@ -21,11 +22,12 @@ const JSON_HEADERS = {
   "X-Solvent-Request": "1",
 };
 
-/** Waits for the holdings of the main screen to be exactly these names. */
+/** Waits for the holdings on Holdings to be exactly these names. */
 async function expectHoldings(
   page: import("@playwright/test").Page,
   names: string[],
 ) {
+  await goTo(page, "Holdings");
   const rows = page.getByTestId("holding");
   await expect(rows).toHaveCount(names.length);
   for (const name of names) {
@@ -92,10 +94,10 @@ test.describe("backups", () => {
     await expect(page.getByRole("status")).toContainText("Backup restored");
     await closeAccount(page);
 
-    await expectHoldings(page, ["Savings"]);
     await expect(page.getByTestId("net-worth")).toContainText("CHF");
     await expect(page.getByTestId("net-worth")).not.toContainText("EUR");
     expect(await figure(page.getByTestId("net-worth"))).toBe("1250");
+    await expectHoldings(page, ["Savings"]);
     await openDimensions(page);
     await expect(dimensionEl(page, "Liquidity")).toHaveCount(0);
   });
@@ -118,8 +120,8 @@ test.describe("backups", () => {
     await lock(page);
     await signIn(page, ben.username, ben.password);
     await expect(page.getByTestId("net-worth")).toBeVisible();
-    await expectHoldings(page, ["Savings"]);
     expect(await figure(page.getByTestId("net-worth"))).toBe("1250");
+    await expectHoldings(page, ["Savings"]);
   });
 
   test("backups / Restore is all or nothing / Wrong password for the file", async ({
