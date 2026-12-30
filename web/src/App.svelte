@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { ApiError, api, type OpenInvite, type AccountRow } from "./lib/api";
+  import { groupAssets, sheet, worth } from "./lib/balance";
   import { chartData, hasValues, overviewData } from "./lib/chart";
   import OverviewChart from "./lib/OverviewChart.svelte";
   import { changeOver, monthsBack, netWorthOn, periodDates, type PeriodKind } from "./lib/period";
@@ -899,6 +900,16 @@
     event.preventDefault();
   }
 
+  let groupChoice = $state<string | undefined>(undefined);
+  const groupBy = $derived(
+    groupChoice === "none" ? "none" : (vault?.dimensions.find((d) => d.id === groupChoice) ?? vault?.dimensions[0])?.id ?? "none",
+  );
+  const balance = $derived(vault ? sheet(vault, active) : sheet({ currency: "", rates: [], dimensions: [], holdings: [] } as unknown as Vault, []));
+  const groups = $derived.by(() => {
+    const d = vault?.dimensions.find((x) => x.id === groupBy);
+    return vault && d ? groupAssets(vault, balance.assets, d) : null;
+  });
+
   const totals = $derived.by(() => {
     let assets = 0n;
     let debts = 0n;
@@ -1011,6 +1022,19 @@
     {#snippet when(date: string)}
       <span class="when"><span class="date">{formatDate(date, vault?.formats.dateOrder ?? "ymd")}</span>
       <span class="date" data-testid="age">{age(date, today())}</span></span>
+    {/snippet}
+    {#snippet row(h: Holding)}
+      <li data-testid="holding">
+        <button class="quiet name" onclick={() => openHistory(h)}>{h.name}</button>
+        {#if lastValue(h)}
+          {@render when(lastValue(h)?.date ?? "")}
+          {@const w = worth(vault!, h)}
+          <span class="fig">
+            {#if w !== null}<span data-testid="holding-value">{formatUnits(w, vault!.formats.thousands)}</span>{/if}
+            {#if unitOf(vault!, h) !== vault!.currency}<span class="unit" data-testid="holding-unit-value">{format(lastValue(h)?.value ?? "0", vault!.formats.thousands)}&nbsp;{unitLabel(unitOf(vault!, h))}</span>{/if}
+          </span>
+        {/if}
+      </li>
     {/snippet}
     {#snippet rateNote(rec: string | undefined, mkt: { rate: string; day: string } | null, current: string, use: () => void)}
       {#if mkt && rec !== undefined && mkt.rate !== rec}
@@ -1416,42 +1440,66 @@
       </section>
     {:else}
       <h1>Holdings</h1>
-      <section class="card">
-        <ul>
-          {#each active as h (h.id)}
-            <li data-testid="holding">
-              <button class="quiet name" onclick={() => openHistory(h)}>{h.name}</button>
-              {#if lastValue(h)}
-                {@render when(lastValue(h)?.date ?? "")}
-                <span class="fig">{format(lastValue(h)?.value ?? "0", vault.formats.thousands)}{#if unitOf(vault, h) !== vault.currency}<span class="unit">&nbsp;{unitLabel(unitOf(vault, h))}</span>{/if}</span>
-              {/if}
-              {#each vault.dimensions as d (d.id)}
-                {#if categoryOf(h, d)}<span class="date filing">{d.name}: {categoryOf(h, d)?.name}</span>{/if}
-              {/each}
-            </li>
-          {/each}
-        </ul>
-        <p class="acts">
-          <button class="main" onclick={() => go("add")}>Add holding</button>
-          {#if active.length}
-            <button class="quiet" onclick={() => go("update")}>Update all holdings</button>
+      <p class="acts bar">
+        {#if vault.dimensions.length}
+          <label class="inline"><span aria-hidden="true">Group by</span>
+            <select aria-label="Group by" value={groupBy} onchange={(e) => (groupChoice = e.currentTarget.value)}>
+              {#each vault.dimensions as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
+              <option value="none">None</option>
+            </select>
+          </label>
+        {/if}
+        <button class="quiet" onclick={() => go("add")}>Add holding</button>
+        {#if active.length}
+          <button class="main" onclick={() => go("update")}>Update all holdings</button>
+        {/if}
+      </p>
+      <div class="sheet">
+        <section class="card" data-testid="assets">
+          <div class="total"><h2>Assets</h2><span data-testid="assets-total" class="fig">{formatUnits(balance.assetsTotal, vault.formats.thousands)}</span></div>
+          {#if groups}
+            {#each groups as g (g.key)}
+              <section>
+                <div class="group" data-testid="group">
+                  <span class="swatch" data-testid="group-colour" aria-hidden="true" style:background-color={g.colour} style:background-image={g.pattern}></span>
+                  <h3>{g.name ?? "Not filed"}</h3>
+                  <span class="fig">{formatUnits(g.total, vault.formats.thousands)}</span>
+                </div>
+                <ul>{#each g.holdings as h (h.id)}{@render row(h)}{/each}</ul>
+              </section>
+            {/each}
+          {:else}
+            <ul>{#each balance.assets as h (h.id)}{@render row(h)}{/each}</ul>
           {/if}
-        </p>
-      </section>
-      {#if archived.length}
-        <section class="card">
-          <details>
-            <summary>Archived holdings</summary>
-            <ul>
-              {#each archived as h (h.id)}
-                <li data-testid="archived-holding">
-                  <button class="quiet name" onclick={() => openHistory(h)}>{h.name}</button>
-                </li>
-              {/each}
-            </ul>
-          </details>
         </section>
-      {/if}
+        <div class="side">
+          <section class="card" data-testid="debts">
+            <div class="total"><h2>Debts</h2><span data-testid="debts-total" class="fig">{formatUnits(balance.debtsTotal, vault.formats.thousands)}</span></div>
+            <ul>{#each balance.debts as h (h.id)}{@render row(h)}{/each}</ul>
+          </section>
+          <section class="card" data-testid="sum">
+            <dl>
+              <div><dt>Assets</dt><dd data-testid="sum-assets">{formatUnits(balance.assetsTotal, vault.formats.thousands)}</dd></div>
+              <div><dt>Debts</dt><dd data-testid="sum-debts">{formatUnits(balance.debtsTotal, vault.formats.thousands)}</dd></div>
+              <div class="net-row"><dt>Net worth</dt><dd data-testid="sum-net">{formatUnits(balance.net, vault.formats.thousands)}</dd></div>
+            </dl>
+          </section>
+          {#if archived.length}
+            <section class="card">
+              <details>
+                <summary>Archived holdings</summary>
+                <ul>
+                  {#each archived as h (h.id)}
+                    <li data-testid="archived-holding">
+                      <button class="quiet name" onclick={() => openHistory(h)}>{h.name}</button>
+                    </li>
+                  {/each}
+                </ul>
+              </details>
+            </section>
+          {/if}
+        </div>
+      </div>
     {/if}
     </div>
   {/if}
@@ -1635,9 +1683,6 @@
   li.block {
     display: block;
   }
-  .filing {
-    grid-column: 1 / -1;
-  }
   .name {
     min-width: 0;
     overflow-wrap: anywhere;
@@ -1677,6 +1722,84 @@
     gap: 0.25rem;
     font-size: 14px;
     color: var(--muted);
+  }
+  .sheet {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1.5rem;
+    align-items: flex-start;
+  }
+  .sheet > section {
+    flex: 3 1 480px;
+    min-width: 0;
+  }
+  .side {
+    flex: 2 1 320px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+  }
+  .total,
+  .group,
+  dl div {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.75rem;
+  }
+  .total h2,
+  .group h3 {
+    margin: 0;
+    flex-grow: 1;
+  }
+  .group {
+    padding-top: 1rem;
+    font-weight: 600;
+  }
+  .group h3 {
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .swatch {
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    flex: none;
+  }
+  dl {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+  }
+  dd {
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .net-row {
+    border-top: 2px solid var(--ink);
+    padding-top: 0.75rem;
+    font-weight: 600;
+  }
+  .net-row dt {
+    font-size: 18px;
+  }
+  .net-row dd {
+    font-size: 26px;
+  }
+  .bar {
+    margin-bottom: 1rem;
+    align-items: center;
+  }
+  .inline {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 14px;
+  }
+  .fig .unit {
+    display: block;
   }
   .unit {
     font-size: 14px;
