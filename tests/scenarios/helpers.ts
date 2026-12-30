@@ -466,6 +466,21 @@ export async function mockRates(page: Page, table: RateMock["table"] = {}) {
 /** The unit as the "Unit" select labels it, or a named unit of the user. */
 export type Unit = string | { named: string };
 
+/**
+ * Types a rate once the app has settled the proposed market rate into the
+ * field (it does so asynchronously and would otherwise land in the middle of
+ * typing). Without a market rate the field stays empty, so waiting is bounded.
+ */
+async function fillRate(input: Locator, rate: string): Promise<void> {
+  await expect(input)
+    .not.toHaveValue("", { timeout: 1500 })
+    .catch(() => {});
+  await expect(async () => {
+    await input.fill(rate);
+    await expect(input).toHaveValue(rate, { timeout: 300 });
+  }).toPass({ timeout: 5000 });
+}
+
 /** Adds a holding in any unit. `rate` is typed into the "Rate" field if given. */
 export async function addHoldingIn(
   page: Page,
@@ -487,7 +502,7 @@ export async function addHoldingIn(
     await page.getByLabel("Unit name", { exact: true }).fill(unit.named);
   }
   if (rate !== undefined) {
-    await page.getByLabel("Rate", { exact: true }).fill(rate);
+    await fillRate(page.getByLabel("Rate", { exact: true }), rate);
   }
   await page.getByRole("button", { name: "Add holding" }).click();
   await settledAfterAdding(page);
@@ -714,7 +729,7 @@ export async function recordValues(
   const form = await openUpdate(page, "Overview");
   if (date) await form.getByLabel("Date").fill(date);
   for (const [name, rate] of Object.entries(rates)) {
-    await form.getByLabel(`Rate ${name}`, { exact: true }).fill(rate);
+    await fillRate(form.getByLabel(`Rate ${name}`, { exact: true }), rate);
   }
   for (const [name, value] of Object.entries(values)) {
     await form.getByLabel(name, { exact: true }).fill(value);
