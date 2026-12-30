@@ -519,9 +519,10 @@ export function pastSaturday(): { saturday: string; friday: string } {
  *   with the option "Not filed" and one option per category. Choosing an option
  *   saves at once. After a failed save the select shows the old choice again and
  *   an alert appears.
- * - Rows of the list of holdings (testid "holding") show for each filed
- *   dimension its name and the category name as text; unfiled dimensions are
- *   not shown. The history of an archived holding shows the filing the same way.
+ * - The filing is read on the screen of the holding (its history), also for an
+ *   archived holding: the select of a dimension shows the chosen option, which
+ *   is "Not filed" for a holding not filed along it. Rows of the list of
+ *   holdings show no filing.
  */
 
 /** Opens Settings and returns its dimensions section. */
@@ -603,6 +604,22 @@ export async function fileHolding(
     .getByLabel(dimension, { exact: true })
     .selectOption({ label: category });
   await closeHistory(page);
+}
+
+/** The category a holding is filed in along a dimension, read on its screen ("Not filed" if none). */
+export async function filingOf(
+  page: Page,
+  holding: string,
+  dimension: string,
+): Promise<string> {
+  const history = await openHistory(page, holding);
+  const text = await history
+    .getByTestId("filing")
+    .getByLabel(dimension, { exact: true })
+    .locator("option:checked")
+    .innerText();
+  await closeHistory(page);
+  return text.trim();
 }
 
 /*
@@ -948,4 +965,53 @@ export async function markDates(page: Page): Promise<string[]> {
   return page
     .getByTestId("chart-mark")
     .evaluateAll((els) => els.map((e) => e.getAttribute("data-date") ?? ""));
+}
+
+/*
+ * UI conventions the scenario tests rely on for the list of holdings as a
+ * balance sheet.
+ *
+ * - Assets stand in an element with testid "assets" with its total in
+ *   "assets-total"; debts in "debts" with "debts-total". The assets are on the
+ *   left, the debts to the right of them. Rows keep testid "holding". The value
+ *   in the main currency is in "holding-value" inside the row, the value in the
+ *   own unit in "holding-unit-value" (absent for a holding in the main currency).
+ * - Below the debts, "sum" holds "sum-assets", "sum-debts" and "sum-net".
+ *   Archived holdings are folded away below the sum.
+ * - A select labelled "Group by" chooses the dimension that groups the assets,
+ *   with the option "None" for no grouping; it is absent without dimensions.
+ *   Each group heading has testid "group" and shows the category name (or
+ *   "Not filed") and its total; the rows of the group follow below it. Inside
+ *   it an element "group-colour" has the colour as CSS background-color, and a
+ *   pattern as background-image when the colour alone is not enough.
+ */
+
+/** The text of the group heading above a row of the assets, or undefined if none. */
+export async function groupOfRow(
+  page: Page,
+  name: string,
+): Promise<string | undefined> {
+  const row = await holdingRow(page, name).first().boundingBox();
+  if (!row) return undefined;
+  const heads = page.getByTestId("group");
+  const n = await heads.count();
+  let best: { y: number; text: string } | undefined;
+  for (let i = 0; i < n; i++) {
+    const box = await heads.nth(i).boundingBox();
+    if (box && box.y <= row.y && (!best || box.y > best.y)) {
+      best = { y: box.y, text: await heads.nth(i).innerText() };
+    }
+  }
+  return best?.text;
+}
+
+/** The heading of a group of the assets by its category name. */
+export function groupHeading(page: Page, category: string): Locator {
+  return page.getByTestId("group").filter({ hasText: category });
+}
+
+/** Converts #rrggbb to the computed form rgb(r, g, b). */
+export function rgb(hex: string): string {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`;
 }
