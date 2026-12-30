@@ -445,6 +445,7 @@ test.describe("holdings", () => {
     await form.getByLabel("Savings", { exact: true }).fill("1400");
     await form.getByLabel("Mortgage", { exact: true }).fill("-470000");
     await form.getByRole("button", { name: "Save values" }).click();
+    await goTo(page, "Holdings");
     await expect(holdingRow(page, "Savings")).toContainText(/1\D?400/);
     await expect(holdingRow(page, "Mortgage")).toContainText(/470\D?000/);
     // What the server holds: one value per holding for that date.

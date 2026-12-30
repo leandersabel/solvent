@@ -414,6 +414,7 @@ test.describe("dimensions", () => {
     await expect(form.getByLabel(noPrompt)).toHaveCount(0);
     await form.getByLabel("Savings", { exact: true }).fill("1200");
     await form.getByRole("button", { name: "Save values" }).click();
+    await goTo(page, "Holdings");
     await expect(holdingRow(page, "Savings")).toContainText(/1\D?200/);
     await goTo(page, "Overview");
     await expect(page.getByTestId("net-worth")).toContainText(/1\D?200/);

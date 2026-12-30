@@ -539,11 +539,12 @@ test.describe("screens", () => {
       "update of all holdings",
       form.getByLabel("Savings", { exact: true }),
       form.getByRole("button", { name: "Save values" }),
-      page.getByRole("button", { name: "Back", exact: true }),
+      form.getByRole("button", { name: "Cancel", exact: true }),
     );
     await form.getByLabel("Savings", { exact: true }).fill("1200");
     await form.getByRole("button", { name: "Save values" }).click();
     await expect(form).toHaveCount(0);
+    await goTo(page, "Holdings");
     await expect(holdingRow(page, "Savings")).toContainText(/1\D?200/);
     await openAdd(page);
     await usable(

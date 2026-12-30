@@ -390,6 +390,7 @@ test.describe("holdings", () => {
     const form = await openUpdate(page);
     await form.getByLabel("Dollars", { exact: true }).fill("120");
     await form.getByRole("button", { name: "Save values" }).click();
+    await goTo(page, "Holdings");
     await expect(holdingRow(page, "Dollars")).toContainText(/\b120\b/);
     expect(mock.requests.length).toBeGreaterThan(0);
     for (const r of mock.requests) {
