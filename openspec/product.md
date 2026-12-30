@@ -27,7 +27,7 @@ Solvent records what things are worth, not what happened. It has no transactions
 
 **Recording**
 
-8. The user records values by hand, for one holding or several, for today or any past date, and can correct them later. When updating all holdings, a table shows the last value beside each field, and Solvent shows the net worth that results, and its change, while the user types, before anything is saved.
+8. The user records values by hand, for one holding or several, for today or any past date, and can correct them later. While updating all holdings, the user sees the net worth that results before saving.
 9. Every value comes from the user. Solvent never estimates one or reminds them of holdings they left alone.
 10. Everything converts into one main currency, chosen when the vault is created and fixed from then on.
 11. Solvent proposes the market rate for the recorded date, and the user can always enter their own. Every value outside the main currency has a rate for its date.
@@ -35,10 +35,10 @@ Solvent records what things are worth, not what happened. It has no transactions
 
 **Net worth**
 
-13. The main screen shows the net worth with assets, debts and the change over a chosen period. The default is the last 12 months. Others, such as 5 years, everything or a custom range, are within easy reach.
-14. A chart shows the net worth over the same period, split by any dimension.
+13. The main screen shows the net worth and the change over a chosen period. The default is the last 12 months. Others, such as 5 years, everything or a custom range, are within easy reach.
+14. One chart on the main screen shows assets above zero, debts below zero and the net worth as the line between them, with their current figures beside it. It leads to a chart of the net worth over the same period, split by any dimension.
 15. Every value states its age, and none is flagged as too old.
-16. Money is shown in whole units. The user chooses how dates and numbers are written.
+16. Money is shown in whole units, and the total of the debts always with a minus sign. The user chooses how dates and numbers are written.
 
 **Backups**
 

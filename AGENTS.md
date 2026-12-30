@@ -15,7 +15,9 @@ Every fact has one home, and every file states what is true now. When something 
 
 A difference between `product.md` and the living spec is work to do, in both directions. Behavior that `product.md` no longer wants is removed from the spec, the tests and the code.
 
-`product.md` holds features and essential rules as a user would describe them, never edge cases. Everything else in `openspec/` is yours and is the detailed spec.
+`product.md` holds features and essential rules as a user would describe them. A statement belongs there only if the user would have a different product without it. The rest is detail, even when the product owner settled it. Everything else in `openspec/` is yours and is the detailed spec.
+
+Details settled in an issue stay there until they become requirements in the delta. `product.md` covers an enhancement once it states what the user gains, with or without its details.
 
 Writing rules for the detailed spec:
 
@@ -34,7 +36,7 @@ A pushed `product.md` edit updates the issues on GitHub and starts a build. In a
 Approval of `product.md` covers every later step up to the merge. Where an OpenSpec skill tells you to stop, wait or ask for confirmation before the next step, go on. Decide what it asks yourself, unless it is a case `product.md` leaves open.
 
 1. **Approve.** When intent comes from a session or an issue, write the edit to `product.md` and stop until the product owner approves it. Remotely, the edit is a pull request of its own. An edit the product owner made themselves needs no approval.
-2. **Propose.** Turn the difference between `product.md` and the living spec that the issue covers into a change with `/openspec-propose`. Before starting or continuing any change, bring its branch up to date with main and compare the change with `product.md` and the living spec. Correct what no longer fits, and delete the change if nothing is left of it. Ask the product owner about cases `product.md` leaves open, in business terms, each question with a default, in the session or as a comment on the issue. Write each answer as a requirement with scenarios in the delta, never into `product.md`. A detail the product owner settles for a later feature goes into the issue for that feature.
+2. **Propose.** Turn the difference between `product.md` and the living spec that the issue covers, together with the details settled in the issue, into a change with `/openspec-propose`. Before starting or continuing any change, bring its branch up to date with main and compare the change with `product.md` and the living spec. Correct what no longer fits, and delete the change if nothing is left of it. Ask the product owner about cases `product.md` leaves open, in business terms, each question with a default, in the session or as a comment on the issue. Write each answer as a requirement with scenarios in the delta, never into `product.md`. A detail the product owner settles for a later feature goes into the issue for that feature.
 3. **Build.** Implement with `/openspec-apply-change`, as described under Build.
 4. **Verify.** As described under Verify.
 5. **Merge.** Merge the delta into the living spec with `/openspec-archive-change`, then merge the branch into main. In a session with the product owner, push main when they tell you to. When you work on your own on GitHub, open a pull request instead. It merges when the checks pass.
