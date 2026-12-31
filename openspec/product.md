@@ -54,6 +54,7 @@ Solvent records what things are worth, not what happened. It has no transactions
 **Screens**
 
 22. A menu leads to the screens Overview, Holdings, Over time and Settings. Overview is the main screen. It shows where the user stands, with everything else one step away.
+23. On a computer, the user sees the recordings, the form and the resulting net worth at the same time while recording. Over time, Settings and adding a holding use the width of the screen.
 
 ## 2. Constraints
 
