@@ -9,7 +9,8 @@
   import { resultingNetWorth } from "./lib/update";
   import { changeOver, monthsBack, netWorthOn, periodDates, type PeriodKind } from "./lib/period";
   import { format, formatUnits, parseRate, parseValue } from "./lib/money";
-  import { age, formatDate } from "./lib/display";
+  import { DATE_FORMATS, age, formatDate } from "./lib/display";
+  import DateField from "./lib/DateField.svelte";
   import { marketRate, type Market } from "./lib/rates";
   import { CURRENCIES, METALS, NAMED, hasMarket, unitCode, unitLabel } from "./lib/units";
   import { passwordProblem } from "./lib/password";
@@ -1039,8 +1040,8 @@
         </div>
         {#if periodKind === "custom"}
           <div class="range">
-            <label>From <input type="date" bind:value={rangeFrom} max={today()} /></label>
-            <label>To <input type="date" bind:value={rangeTo} max={today()} /></label>
+            <DateField label="From" bind:value={rangeFrom} order={vault.formats.dateOrder} max={today()} />
+            <DateField label="To" bind:value={rangeTo} order={vault.formats.dateOrder} max={today()} />
           </div>
         {/if}
       {/if}
@@ -1177,11 +1178,11 @@
       </section>
       <section class="card">
         <h2>Dates and numbers</h2>
-        <label><span>Date order</span>
-          <select aria-label="Date order" value={vault.formats.dateOrder} onchange={(e) => chooseFormats(e.currentTarget, "dateOrder")} disabled={busy}>
-            <option value="dmy">Day-month-year</option>
-            <option value="mdy">Month-day-year</option>
-            <option value="ymd">Year-month-day</option>
+        <label><span>Date format</span>
+          <select aria-label="Date format" value={vault.formats.dateOrder} onchange={(e) => chooseFormats(e.currentTarget, "dateOrder")} disabled={busy}>
+            {#each DATE_FORMATS as f (f.id)}
+              <option value={f.id}>{f.example}</option>
+            {/each}
           </select>
         </label>
         <label><span>Thousands mark</span>
@@ -1310,7 +1311,7 @@
       <h1>Update all holdings</h1>
       <section class="card">
         <form class="upd" onsubmit={saveValues} aria-label="Update all holdings" novalidate>
-          <label class="upd-date">Date <input type="date" bind:value={upDate} /></label>
+          <div class="upd-date"><DateField label="Date" bind:value={upDate} order={vault.formats.dateOrder} max={today()} /></div>
           <div class="sheet">
             <div class="upd-main">
               {#each [["Assets", upSheet.assets], ["Debts", upSheet.debts]] as [title, list] (title)}
@@ -1380,7 +1381,7 @@
         <form onsubmit={add} novalidate>
             <label>Name <input name="name" autocomplete="off" bind:value={name} /></label>
             <label>Value <input name="value" inputmode="decimal" autocomplete="off" bind:value /></label>
-            <label>Date <input type="date" name="date" bind:value={date} /></label>
+            <DateField label="Date" name="date" bind:value={date} order={vault.formats.dateOrder} max={today()} />
             <div class="field-row">
               <label for="unit">Unit</label>
               <select id="unit" bind:value={unitPick}>

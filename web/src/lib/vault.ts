@@ -68,7 +68,8 @@ export function lastValue(h: Holding): Value | undefined {
   return h.values[0];
 }
 
-export type DateOrder = "ymd" | "dmy" | "mdy";
+/** ymd 2026-12-31, dmy 31.12.2026, dmy-slash 31/12/2026, mdy 12/31/2026, dmon 31 Dec 2026. */
+export type DateOrder = "ymd" | "dmy" | "dmy-slash" | "mdy" | "dmon";
 export type Thousands = "" | "'" | "," | "." | " ";
 
 /** How dates and numbers are written. Display only. */
