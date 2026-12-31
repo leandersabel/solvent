@@ -169,6 +169,10 @@ def create_app() -> Flask:
             return None, error("unauthorized", 401)
         if current_role(account) == "admin":
             return None, error("no_vault", 403)
+        # A tab says which vault it has open. Another sign-in may have replaced this one.
+        claimed = request.headers.get("X-Solvent-Account")
+        if claimed is not None and claimed != account:
+            return None, error("wrong_account", 409)
         return account, None
 
     def start_session(resp: Response, account_id: str) -> None:
@@ -399,6 +403,12 @@ def create_app() -> Flask:
         refused = prove_password(account, data)
         if refused:
             return refused
+        stored = conn.execute(
+            "SELECT wrapped_key FROM accounts WHERE id = ?", (account,)
+        ).fetchone()
+        # A key wrapped again never equals the old wrapping, so this one was not wrapped for the new password.
+        if stored is None or wrapped == stored["wrapped_key"]:
+            return error("invalid", 400)
         auth_hash = hasher.hash(base64.b64encode(new_key).decode())
         current = _hash(request.cookies.get(COOKIE, ""))
         conn.execute("BEGIN IMMEDIATE")

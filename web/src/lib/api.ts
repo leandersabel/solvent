@@ -9,6 +9,19 @@ export class ApiError extends Error {
   }
 }
 
+let openAccount: string | null = null;
+let onForeignAccount: (() => void) | null = null;
+
+/** Names the vault this tab has open, so the server can refuse a request meant for another account. */
+export function setOpenAccount(id: string | null): void {
+  openAccount = id;
+}
+
+/** Runs when the server says another account is signed in than the one this tab has open. */
+export function onWrongAccount(handler: () => void): void {
+  onForeignAccount = handler;
+}
+
 async function call<T>(
   method: string,
   path: string,
@@ -16,6 +29,7 @@ async function call<T>(
 ): Promise<T> {
   const headers: Record<string, string> = {};
   if (method !== "GET") headers["X-Solvent-Request"] = "1";
+  if (openAccount) headers["X-Solvent-Account"] = openAccount;
   if (body !== undefined) headers["Content-Type"] = "application/json";
   const res = await fetch(path, {
     method,
@@ -24,7 +38,11 @@ async function call<T>(
     credentials: "same-origin",
   });
   const json = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) throw new ApiError(res.status, json.error ?? "error");
+  if (!res.ok) {
+    const code = json.error ?? "error";
+    if (code === "wrong_account") onForeignAccount?.();
+    throw new ApiError(res.status, code);
+  }
   return json;
 }
 
