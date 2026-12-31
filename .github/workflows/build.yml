@@ -13,17 +13,25 @@ env:
 jobs:
   assign:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    # No agent runs here, so this job may write.
     permissions:
       actions: read
-      contents: read
-      issues: read
+      contents: write
+      issues: write
       pull-requests: read
+      security-events: write
     outputs:
       job: ${{ steps.state.outputs.job }}
       progress: ${{ steps.state.outputs.progress }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # GitHub starts no workflow for an alert, so each build looks for new ones.
+      # Without them, the approved issues can still be built.
+      - continue-on-error: true
+        run: .github/scripts/alerts.sh file
+        env:
+          GH_TOKEN: ${{ github.token }}
       - id: state
         run: |
           .github/scripts/state.sh "$RUNNER_TEMP/state"
@@ -38,6 +46,12 @@ jobs:
           path: ${{ runner.temp }}/state/
           retention-days: 1
           overwrite: true
+      - if: steps.state.outputs.job != ''
+        continue-on-error: true
+        run: .github/scripts/alerts.sh fix "$RUNNER_TEMP/state"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB: ${{ steps.state.outputs.job }}
   session:
     needs: assign
     if: needs.assign.outputs.job != ''
@@ -48,6 +62,7 @@ jobs:
       contents: read
       issues: read
       pull-requests: read
+      security-events: read
       id-token: write
     outputs:
       ended: ${{ steps.advisory.outputs.ended || steps.closing.outputs.ended }}
@@ -66,14 +81,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
       # Not part of the state above, because anyone can download that artifact.
-      # Without the advisory the issue waits for the product owner.
+      # Without the details the issue waits for the product owner.
       - id: advisory
         run: |
           if ! .github/scripts/advisory.sh "$RUNNER_TEMP/state"; then
             echo "ended=true" >> "$GITHUB_OUTPUT"
             echo "message=The private advisory of this issue could not be read. Check that the secret ADVISORY_TOKEN exists and that its token has not expired." >> "$GITHUB_OUTPUT"
+          elif ! .github/scripts/alerts.sh add "$RUNNER_TEMP/state"; then
+            echo "ended=true" >> "$GITHUB_OUTPUT"
+            echo "message=The code scanning alert of this issue could not be read. Check that it still exists and that code scanning is on." >> "$GITHUB_OUTPUT"
           fi
         env:
+          GH_TOKEN: ${{ github.token }}
           JOB: ${{ needs.assign.outputs.job }}
           ADVISORY_TOKEN: ${{ secrets.ADVISORY_TOKEN }}
       # The app token lasts an hour, so a session ends before it expires.
