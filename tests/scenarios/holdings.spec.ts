@@ -27,6 +27,28 @@ import {
   showsDate,
   signIn,
   updateAll,
+  cancelAndDiscard,
+  closeAccount,
+  downloadBackup,
+  fillDate,
+  gotoMonth,
+  calendarDay,
+  grayValue,
+  historyTexts,
+  isNoChange,
+  menu,
+  openCalendar,
+  openRecording,
+  pressRecordValues,
+  rateField,
+  recordValues,
+  recordingDate,
+  recordingEntries,
+  recordingEntry,
+  recordingForm,
+  restoreBackup,
+  updateRow,
+  valueField,
   goTo,
   openAdd,
 } from "./helpers";
@@ -139,7 +161,7 @@ test.describe("holdings", () => {
     await expect(page.getByTestId("holding")).toHaveCount(0);
   });
 
-  test("holdings / Updating all holdings / Several values in one pass", async ({
+  test("holdings / Recording values / Several values in one pass", async ({
     page,
   }) => {
     await createVault(page);
@@ -162,22 +184,23 @@ test.describe("holdings", () => {
     expect(await figure(page.getByTestId("net-worth"))).toBe("-488800");
   });
 
-  test("holdings / Updating all holdings / Last values in view", async ({
+  test("holdings / Recording values / Last values in view", async ({
     page,
   }) => {
     await createVault(page);
-    const past = isoDate(-30);
+    const past = isoMonthsAgo(1);
     await addHolding(page, "Savings", "1000", past);
     await expect(page.getByTestId("holding")).toHaveCount(1);
-    const form = await openUpdate(page);
-    const row = form.getByTestId("update-row").filter({ hasText: "Savings" });
-    const text = await row.innerText();
-    expect(norm(text)).toContain("1000");
-    expect(showsDate(text, past)).toBe(true);
+    await openUpdate(page);
+    const field = valueField(page, "Savings");
+    await expect(field).toHaveValue("");
+    expect(await grayValue(field)).toBe("1000");
+    const row = updateRow(page, "Savings");
+    expect(showsDate(await row.innerText(), past)).toBe(true);
     await expect(row.getByTestId("age")).toHaveText(/\d|month/i);
   });
 
-  test("holdings / Updating all holdings / Assets before debts", async ({
+  test("holdings / Recording values / Assets before debts", async ({
     page,
   }) => {
     await createVault(page);
@@ -192,27 +215,24 @@ test.describe("holdings", () => {
     await expect(rows.nth(1)).toContainText("Mortgage");
   });
 
-  test("holdings / Updating all holdings / Unit in the row", async ({
-    page,
-  }) => {
+  test("holdings / Recording values / Unit in the row", async ({ page }) => {
     const mock = await mockRates(page);
     await createVault(page, { currency: "CHF" });
     await addHoldingIn(page, "Brokerage", "100", "USD", "0.9");
     await expect(page.getByTestId("holding")).toHaveCount(1);
     mock.table = { CHF: "0.9", USD: "1" };
-    const form = await openUpdate(page);
-    const row = form.getByTestId("update-row").filter({ hasText: "Brokerage" });
-    await expect(row).toContainText("USD");
+    await openUpdate(page);
+    await expect(updateRow(page, "Brokerage")).toContainText("USD");
   });
 
-  test("holdings / Updating all holdings / Cancel", async ({ page }) => {
+  test("holdings / Recording values / Cancel", async ({ page }) => {
     await createVault(page);
     await addHolding(page, "Savings", "1000");
     await expect(page.getByTestId("holding")).toHaveCount(1);
     await goTo(page, "Overview");
     const form = await openUpdate(page, "Overview");
-    await form.getByLabel("Savings", { exact: true }).fill("1200");
-    await form.getByRole("button", { name: "Cancel", exact: true }).click();
+    await valueField(page, "Savings").fill("1200");
+    await cancelAndDiscard(page);
     await expect(form).toHaveCount(0);
     await expect(page).toHaveURL(/#\/overview$/);
     await goTo(page, "Holdings");
@@ -225,33 +245,35 @@ test.describe("holdings", () => {
     page,
   }) => {
     await createVault(page);
-    await addHolding(page, "Savings", "1000");
+    const past = isoMonthsAgo(1);
+    await addHolding(page, "Savings", "1000", past);
     await expect(page.getByTestId("holding")).toHaveCount(1);
-    await addHolding(page, "Gold", "500");
+    await addHolding(page, "Gold", "500", past);
     await expect(page.getByTestId("holding")).toHaveCount(2);
-    await addHolding(page, "Mortgage", "-500000");
+    await addHolding(page, "Mortgage", "-500000", past);
     await expect(page.getByTestId("holding")).toHaveCount(3);
-    const form = await openUpdate(page);
-    await form.getByLabel("Savings", { exact: true }).focus();
+    await openUpdate(page);
+    await valueField(page, "Savings").focus();
     await page.keyboard.press("Tab");
-    await expect(form.getByLabel("Gold", { exact: true })).toBeFocused();
+    await expect(valueField(page, "Gold")).toBeFocused();
     await page.keyboard.press("Tab");
-    await expect(form.getByLabel("Mortgage", { exact: true })).toBeFocused();
+    await expect(valueField(page, "Mortgage")).toBeFocused();
   });
 
   test("holdings / Resulting net worth / Follows the entries", async ({
     page,
   }) => {
     await createVault(page);
-    await addHolding(page, "Savings", "1000");
+    const past = isoMonthsAgo(1);
+    await addHolding(page, "Savings", "1000", past);
     await expect(page.getByTestId("holding")).toHaveCount(1);
-    await addHolding(page, "Mortgage", "-500000");
+    await addHolding(page, "Mortgage", "-500000", past);
     await expect(page.getByTestId("holding")).toHaveCount(2);
     const form = await openUpdate(page);
-    await form.getByLabel("Savings", { exact: true }).fill("1200");
+    await valueField(page, "Savings").fill("1200");
     await expect.poll(() => resultNetWorth(form)).toBe("-498800");
     await expect.poll(() => resultChange(form)).toBe("+200");
-    await form.getByLabel("Mortgage", { exact: true }).fill("-490000");
+    await valueField(page, "Mortgage").fill("-490000");
     await expect.poll(() => resultNetWorth(form)).toBe("-488800");
     await expect.poll(() => resultChange(form)).toBe("+10200");
   });
@@ -260,10 +282,10 @@ test.describe("holdings", () => {
     page,
   }) => {
     await createVault(page);
-    await addHolding(page, "Savings", "1000");
+    await addHolding(page, "Savings", "1000", isoMonthsAgo(1));
     await expect(page.getByTestId("holding")).toHaveCount(1);
     const form = await openUpdate(page);
-    await form.getByLabel("Savings", { exact: true }).fill("12x");
+    await valueField(page, "Savings").fill("12x");
     await expect.poll(() => resultNetWorth(form)).toBe("1000");
     await expect.poll(() => resultChange(form)).toMatch(/^[+-]?0$/);
   });
@@ -277,9 +299,9 @@ test.describe("holdings", () => {
     await expect(page.getByTestId("holding")).toHaveCount(1);
     mock.fail = true;
     const form = await openUpdate(page);
-    await form.getByLabel("Brokerage", { exact: true }).fill("200");
+    await valueField(page, "Brokerage").fill("200");
     await expect.poll(() => resultNetWorth(form)).toBe("100");
-    await form.getByLabel("Rate USD", { exact: true }).fill("0.9");
+    await rateField(page, "USD").fill("0.9");
     await expect.poll(() => resultNetWorth(form)).toBe("180");
   });
 
@@ -290,9 +312,9 @@ test.describe("holdings", () => {
     await expect(page.getByTestId("holding")).toHaveCount(1);
     mock.table = { CHF: "0.9", USD: "1" };
     const form = await openUpdate(page);
-    const rate = form.getByLabel("Rate USD", { exact: true });
+    const rate = rateField(page, "USD");
     await expect(rate).toHaveValue("0.9");
-    await form.getByLabel("Brokerage", { exact: true }).fill("100");
+    await valueField(page, "Brokerage").fill("100");
     await rate.fill("0.85");
     await expect.poll(() => resultNetWorth(form)).toBe("85");
   });
@@ -304,9 +326,9 @@ test.describe("holdings", () => {
     await addHolding(page, "Savings", "1000");
     await expect(page.getByTestId("holding")).toHaveCount(1);
     const form = await openUpdate(page);
-    await form.getByLabel("Savings", { exact: true }).fill("1200");
+    await valueField(page, "Savings").fill("1200");
     await expect.poll(() => resultNetWorth(form)).toBe("1200");
-    await form.getByRole("button", { name: "Cancel", exact: true }).click();
+    await cancelAndDiscard(page);
     await goTo(page, "Overview");
     await expect.poll(() => figure(page.getByTestId("net-worth"))).toBe("1000");
   });
@@ -317,14 +339,18 @@ test.describe("holdings", () => {
     await createVault(page);
     await addHolding(page, "Savings", "1000");
     await expect(page.getByTestId("holding")).toHaveCount(1);
-    await addHolding(page, "Gold", "500", isoDate(-30));
+    await addHolding(page, "Gold", "500", isoMonthsAgo(1));
     await expect(page.getByTestId("holding")).toHaveCount(2);
     const form = await openUpdate(page);
-    await form.getByLabel("Date").fill(isoMonthsAgo(3));
-    await form.getByLabel("Savings", { exact: true }).fill("800");
-    await form.getByLabel("Gold", { exact: true }).fill("300");
-    await expect.poll(() => resultNetWorth(form)).toBe("1500");
-    await expect.poll(() => resultChange(form)).toBe("+0");
+    await fillDate(recordingDate(page), isoMonthsAgo(3));
+    await valueField(page, "Savings").fill("800");
+    await valueField(page, "Gold").fill("300");
+    await expect.poll(() => resultNetWorth(form)).toBe("1100");
+    await expect
+      .poll(async () =>
+        isNoChange(await page.getByTestId("result-change").innerText()),
+      )
+      .toBe(true);
   });
 
   test("holdings / Resulting net worth / Past date without a later value", async ({
@@ -334,8 +360,8 @@ test.describe("holdings", () => {
     await addHolding(page, "Savings", "1000", isoDate(0, -1));
     await expect(page.getByTestId("holding")).toHaveCount(1);
     const form = await openUpdate(page);
-    await form.getByLabel("Date").fill(isoDate(-30));
-    await form.getByLabel("Savings", { exact: true }).fill("1300");
+    await fillDate(recordingDate(page), isoMonthsAgo(1));
+    await valueField(page, "Savings").fill("1300");
     await expect.poll(() => resultNetWorth(form)).toBe("1300");
     await expect.poll(() => resultChange(form)).toBe("+300");
   });
@@ -344,21 +370,17 @@ test.describe("holdings", () => {
     page,
   }) => {
     await createVault(page);
-    await addHolding(page, "Savings", "1000");
+    const past = isoMonthsAgo(1);
+    await addHolding(page, "Savings", "1000", past);
     await expect(page.getByTestId("holding")).toHaveCount(1);
-    await addHolding(page, "Mortgage", "-500000");
+    await addHolding(page, "Mortgage", "-500000", past);
     await expect(page.getByTestId("holding")).toHaveCount(2);
     const form = await openUpdate(page);
-    await form.getByLabel("Savings", { exact: true }).fill("1200");
+    await valueField(page, "Savings").fill("1200");
     await expect.poll(() => resultNetWorth(form)).toBe("-498800");
     const flags =
       /missing|not updated|outdated|overdue|stale|remind|pending|skipped|\bleft\b|required|empty/i;
-    expect(
-      await form
-        .getByTestId("update-row")
-        .filter({ hasText: "Mortgage" })
-        .innerText(),
-    ).not.toMatch(flags);
+    expect(await updateRow(page, "Mortgage").innerText()).not.toMatch(flags);
     await expect(page.getByRole("alert")).toHaveCount(0);
   });
 
@@ -367,8 +389,8 @@ test.describe("holdings", () => {
     await addHolding(page, "Savings", "1000");
     await expect(page.getByTestId("holding")).toHaveCount(1);
     const form = await openUpdate(page);
-    await form.getByLabel("Savings", { exact: true }).fill("1200");
-    await form.getByRole("button", { name: "Save values" }).click();
+    await valueField(page, "Savings").fill("1200");
+    await page.getByRole("button", { name: "Save values" }).click();
     await expect(form).toHaveCount(0);
     await expect(page).toHaveURL(/#\/overview$/);
     await expect.poll(() => figure(page.getByTestId("net-worth"))).toBe("1200");
@@ -395,11 +417,11 @@ test.describe("holdings", () => {
       await expect(locator).toBeInViewport({ ratio: 1 });
     };
     await inView(page.getByTestId("result-net-worth"));
-    await inView(form.getByRole("button", { name: "Save values" }));
-    await inView(form.getByRole("button", { name: "Cancel", exact: true }));
+    await inView(page.getByRole("button", { name: "Save values" }));
+    await inView(page.getByRole("button", { name: "Cancel", exact: true }));
   });
 
-  test("holdings / Updating all holdings / Not a number", async ({ page }) => {
+  test("holdings / Recording values / Not a number", async ({ page }) => {
     await createVault(page);
     await addHolding(page, "Savings", "1000");
     await expect(page.getByTestId("holding")).toHaveCount(1);
@@ -411,7 +433,7 @@ test.describe("holdings", () => {
     );
   });
 
-  test("holdings / Updating all holdings / Saving fails", async ({
+  test("holdings / Recording values / Saving fails", async ({
     page,
     browser,
     baseURL,
@@ -421,30 +443,22 @@ test.describe("holdings", () => {
     await expect(page.getByTestId("holding")).toHaveCount(1);
     await addHolding(page, "Mortgage", "-500000");
     await expect(page.getByTestId("holding")).toHaveCount(2);
-    // The server is unreachable from the second save on: the first value of
-    // the pass is stored, the second is not.
-    let puts = 0;
-    await page.route(/\/api\/records/, (route) => {
-      if (route.request().method() !== "PUT") return route.continue();
-      puts += 1;
-      return puts === 1 ? route.continue() : route.abort();
-    });
-    const form = await updateAll(page, {
+    // The server cannot be reached for anything that writes.
+    await page.route(/\/api\/records/, (route) =>
+      route.request().method() === "GET" ? route.continue() : route.abort(),
+    );
+    await updateAll(page, {
       Savings: "1300",
       Mortgage: "-480000",
     });
     await expect(page.getByRole("alert")).toContainText(/not saved/i);
-    await expect(form.getByLabel("Savings", { exact: true })).toHaveValue(
-      "1300",
-    );
-    await expect(form.getByLabel("Mortgage", { exact: true })).toHaveValue(
-      "-480000",
-    );
+    await expect(valueField(page, "Savings")).toHaveValue("1300");
+    await expect(valueField(page, "Mortgage")).toHaveValue("-480000");
     // The server works again and the user retries with other numbers.
     await page.unroute(/\/api\/records/);
-    await form.getByLabel("Savings", { exact: true }).fill("1400");
-    await form.getByLabel("Mortgage", { exact: true }).fill("-470000");
-    await form.getByRole("button", { name: "Save values" }).click();
+    await valueField(page, "Savings").fill("1400");
+    await valueField(page, "Mortgage").fill("-470000");
+    await page.getByRole("button", { name: "Save values" }).click();
     await goTo(page, "Holdings");
     await expect(holdingRow(page, "Savings")).toContainText(/1\D?400/);
     await expect(holdingRow(page, "Mortgage")).toContainText(/470\D?000/);
@@ -633,9 +647,9 @@ test.describe("holdings", () => {
     await expect(page.getByTestId("holding")).toHaveCount(1);
     await goTo(page, "Overview");
     expect(await figure(page.getByTestId("net-worth"))).toBe("200");
-    const form = await openUpdate(page);
-    await expect(form.getByLabel("Savings", { exact: true })).toHaveCount(0);
-    await expect(form.getByLabel("Cash", { exact: true })).toHaveCount(1);
+    await openUpdate(page);
+    await expect(valueField(page, "Savings")).toHaveCount(0);
+    await expect(valueField(page, "Cash")).toHaveCount(1);
     await goTo(page, "Holdings");
     await page.getByText("Archived holdings", { exact: true }).click();
     const archived = page.getByTestId("archived-holding");
@@ -964,5 +978,695 @@ test.describe("holdings", () => {
     await addHolding(page, "Savings", "1000");
     await goTo(page, "Holdings");
     expect(await figure(page.getByTestId("assets-total"))).toBe("1090");
+  });
+  test("holdings / Recordings / Existing values are recordings", async ({
+    page,
+  }) => {
+    await createVault(page);
+    const past = isoMonthsAgo(1);
+    await addHolding(page, "Savings", "1000", past);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await recordValues(page, { Savings: "1200" });
+    await addHolding(page, "Cash", "300");
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    await openUpdate(page);
+    const entries = recordingEntries(page);
+    await expect(entries).toHaveCount(2);
+    expect(showsDate(await entries.nth(0).innerText(), isoDate())).toBe(true);
+    expect(showsDate(await entries.nth(1).innerText(), past)).toBe(true);
+    const fresh = page.getByRole("button", {
+      name: "New recording",
+      exact: true,
+    });
+    const top = (await fresh.boundingBox())!;
+    const first = (await entries.nth(0).boundingBox())!;
+    expect(top.y).toBeLessThan(first.y);
+  });
+
+  test("holdings / Recordings / Entry of the list", async ({ page }) => {
+    await createVault(page);
+    const past = isoMonthsAgo(1);
+    await addHolding(page, "Savings", "1000", past);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await recordValues(page, { Savings: "1200" });
+    await openRecording(page, isoDate());
+    const today = recordingEntry(page, isoDate());
+    expect(showsDate(await today.innerText(), isoDate())).toBe(true);
+    expect(await figure(today.getByTestId("recording-net-worth"))).toBe("1200");
+    expect(
+      norm(await today.getByTestId("recording-change").innerText()),
+    ).toMatch(/\+200/);
+    const older = recordingEntry(page, past);
+    expect(await figure(older.getByTestId("recording-net-worth"))).toBe("1000");
+    expect(
+      isNoChange(await older.getByTestId("recording-change").innerText()),
+    ).toBe(true);
+  });
+
+  test("holdings / Recordings / Open recording marked", async ({ page }) => {
+    await createVault(page);
+    const past = isoMonthsAgo(1);
+    await addHolding(page, "Savings", "1000", past);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await recordValues(page, { Savings: "1200" });
+    await openRecording(page, past);
+    await expect(recordingEntry(page, past)).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+    await expect(recordingEntry(page, isoDate())).not.toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+  });
+
+  test("holdings / Recordings / List folded on a phone", async ({ page }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000", isoMonthsAgo(1));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await recordValues(page, { Savings: "1200" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    const form = await pressRecordValues(page);
+    await expect(form).toHaveAccessibleName(/existing recording/i);
+    const toggle = page.getByText("Recordings", { exact: true });
+    await expect(toggle).toBeVisible();
+    await expect(recordingEntries(page).first()).toBeHidden();
+    const toggleBox = (await toggle.boundingBox())!;
+    const formBox = (await form.boundingBox())!;
+    expect(toggleBox.y).toBeLessThan(formBox.y);
+    await toggle.click();
+    await expect(recordingEntries(page)).toHaveCount(2);
+    await expect(recordingEntries(page).first()).toBeVisible();
+  });
+
+  test("holdings / Opening a recording / Recorded values filled in", async ({
+    page,
+  }) => {
+    await createVault(page);
+    const past = isoMonthsAgo(1);
+    await addHolding(page, "Savings", "1000.50", past);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    const form = await openRecording(page, past);
+    await expect(form).toHaveAccessibleName(
+      new RegExp(`existing recording.*${past}`, "i"),
+    );
+    await expect(valueField(page, "Savings")).toHaveValue("1000.50");
+  });
+
+  test("holdings / Opening a recording / Recorded rate shown", async ({
+    page,
+  }) => {
+    await mockRates(page, { CHF: "0.88", USD: "1" });
+    await createVault(page, { currency: "CHF" });
+    const past = isoDate(-10);
+    await addHoldingIn(page, "Dollars", "100", "USD", "0.9", past);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await openRecording(page, past);
+    await expect(rateField(page, "USD")).toHaveValue("0.9");
+  });
+
+  test("holdings / Opening a recording / Looking makes no lookup", async ({
+    page,
+  }) => {
+    const mock = await mockRates(page, { CHF: "0.88", USD: "1" });
+    await createVault(page, { currency: "CHF" });
+    const past = isoDate(-10);
+    await addHoldingIn(page, "Dollars", "100", "USD", "0.9", past);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    mock.requests.length = 0;
+    await openRecording(page, past);
+    await expect(valueField(page, "Dollars")).toHaveValue("100");
+    await page.waitForTimeout(700);
+    const dates = () =>
+      mock.requests.map((r) => new URL(r.url).searchParams.get("date"));
+    expect(dates()).not.toContain(past);
+    await valueField(page, "Dollars").fill("120");
+    await expect
+      .poll(() =>
+        mock.requests.map((r) => new URL(r.url).searchParams.get("date")),
+      )
+      .toContain(past);
+  });
+
+  test("holdings / Opening a recording / Title of a new recording", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000", isoMonthsAgo(1));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    const form = await pressRecordValues(page, "Overview");
+    await expect(form).toHaveAccessibleName(
+      new RegExp(`new recording.*${isoDate()}`, "i"),
+    );
+  });
+
+  test("holdings / Record values / New recording for today", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000", isoMonthsAgo(1));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    const form = await pressRecordValues(page, "Overview");
+    await expect(form).toHaveAccessibleName(/new recording/i);
+    await expect(recordingDate(page)).toHaveValue(isoDate());
+    await goTo(page, "Holdings");
+    await page
+      .getByRole("button", { name: "Record values", exact: true })
+      .click();
+    await expect(form).toHaveAccessibleName(/new recording/i);
+  });
+
+  test("holdings / Record values / Recording of today", async ({ page }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1200");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    const form = await pressRecordValues(page);
+    await expect(form).toHaveAccessibleName(
+      new RegExp(`existing recording.*${isoDate()}`, "i"),
+    );
+    await expect(valueField(page, "Savings")).toHaveValue("1200");
+  });
+
+  test("holdings / Last values as a start / Gray last value", async ({
+    page,
+  }) => {
+    await createVault(page);
+    const past = isoMonthsAgo(1);
+    await addHolding(page, "Savings", "1000", past);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await openUpdate(page);
+    const field = valueField(page, "Savings");
+    await expect(field).toHaveValue("");
+    expect(await grayValue(field)).toBe("1000");
+    expect(showsDate(await updateRow(page, "Savings").innerText(), past)).toBe(
+      true,
+    );
+  });
+
+  test("holdings / Last values as a start / Typing replaces gray", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000", isoMonthsAgo(1));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await openUpdate(page);
+    const field = valueField(page, "Savings");
+    expect(await grayValue(field)).toBe("1000");
+    await field.fill("1200");
+    await expect(field).toHaveValue("1200");
+    expect(await field.evaluate((el) => el.matches(":placeholder-shown"))).toBe(
+      false,
+    );
+  });
+
+  test("holdings / Last values as a start / Latest value before the date", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "800", isoDate(0, -3));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await recordValues(page, { Savings: "900" }, isoDate(0, -2));
+    await recordValues(page, { Savings: "1000" });
+    await openUpdate(page);
+    await fillDate(recordingDate(page), isoDate(0, -1));
+    await expect.poll(() => grayValue(valueField(page, "Savings"))).toBe("900");
+  });
+
+  test("holdings / Last values as a start / No earlier value", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000", isoMonthsAgo(1));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await openUpdate(page);
+    const field = valueField(page, "Savings");
+    expect(await grayValue(field)).toBe("1000");
+    await fillDate(recordingDate(page), isoDate(0, -3));
+    await expect
+      .poll(() => field.evaluate((el) => (el as HTMLInputElement).placeholder))
+      .toBe("");
+    await expect(field).toHaveValue("");
+  });
+
+  test("holdings / Last values as a start / Gray values are not recorded", async ({
+    page,
+  }) => {
+    await createVault(page);
+    const past = isoMonthsAgo(1);
+    await addHolding(page, "Savings", "1000", past);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await addHolding(page, "Cash", "200", past);
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    await updateAll(page, { Savings: "1200" });
+    const rows = await historyTexts(page, "Cash");
+    expect(rows).toHaveLength(1);
+    expect(showsDate(rows[0], past)).toBe(true);
+    expect(showsDate(rows[0], isoDate())).toBe(false);
+  });
+
+  test("holdings / Confirming a gray value / Unchanged by button", async ({
+    page,
+  }) => {
+    await createVault(page);
+    const past = isoMonthsAgo(1);
+    await addHolding(page, "Savings", "1000", past);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await openUpdate(page);
+    const row = updateRow(page, "Savings");
+    await row.getByRole("button", { name: "Unchanged" }).click();
+    await expect(valueField(page, "Savings")).toHaveValue("1000");
+    await expect(row.getByRole("button", { name: "Unchanged" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Save values" }).click();
+    await expect(page).toHaveURL(/#\/overview$/);
+    const rows = await historyTexts(page, "Savings");
+    expect(rows).toHaveLength(2);
+    for (const text of rows) expect(norm(text)).toContain("1000");
+    expect(rows.some((t) => showsDate(t, isoDate()))).toBe(true);
+    expect(rows.some((t) => showsDate(t, past))).toBe(true);
+  });
+
+  test("holdings / Confirming a gray value / Unchanged by keyboard", async ({
+    page,
+  }) => {
+    await createVault(page);
+    const past = isoMonthsAgo(1);
+    await addHolding(page, "Savings", "1000", past);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await addHolding(page, "Gold", "500", past);
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    await openUpdate(page);
+    await valueField(page, "Savings").focus();
+    await page.keyboard.press("Enter");
+    await expect(valueField(page, "Savings")).toHaveValue("1000");
+    await expect(
+      updateRow(page, "Savings").getByRole("button", { name: "Unchanged" }),
+    ).toHaveCount(0);
+    await expect(valueField(page, "Gold")).toBeFocused();
+  });
+
+  test("holdings / Clearing a value / Value cleared", async ({ page }) => {
+    await createVault(page);
+    const past = isoMonthsAgo(1);
+    await addHolding(page, "Savings", "800", past);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await recordValues(page, { Savings: "1000" });
+    await openRecording(page, isoDate());
+    await valueField(page, "Savings").fill("");
+    await page.getByRole("button", { name: "Save values" }).click();
+    await goTo(page, "Holdings");
+    const text = await holdingRow(page, "Savings").innerText();
+    expect(norm(text)).toContain("800");
+    expect(showsDate(text, past)).toBe(true);
+    await pressRecordValues(page);
+    await expect(recordingEntry(page, isoDate())).toHaveCount(0);
+    await expect(recordingEntry(page, past)).toHaveCount(1);
+  });
+
+  test("holdings / Clearing a value / Not removed before saving", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await openRecording(page, isoDate());
+    await valueField(page, "Savings").fill("");
+    await cancelAndDiscard(page);
+    await goTo(page, "Holdings");
+    expect(norm(await holdingRow(page, "Savings").innerText())).toContain(
+      "1000",
+    );
+  });
+
+  test("holdings / Archived holdings in recordings / Archived holding with a value", async ({
+    page,
+  }) => {
+    await createVault(page);
+    const past = isoMonthsAgo(1);
+    await addHolding(page, "Old", "500", past);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await addHolding(page, "Savings", "100", past);
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    await archiveOn(page, "Old", isoDate());
+    await openRecording(page, past);
+    await expect(valueField(page, "Old")).toHaveCount(1);
+    await page
+      .getByRole("button", { name: "New recording", exact: true })
+      .click();
+    await expect(recordingForm(page)).toHaveAccessibleName(/new recording/i);
+    await expect(valueField(page, "Old")).toHaveCount(0);
+    await expect(valueField(page, "Savings")).toHaveCount(1);
+  });
+
+  test("holdings / Recording on a date that has one / Note and recorded values", async ({
+    page,
+  }) => {
+    await createVault(page);
+    const past = isoMonthsAgo(1);
+    await addHolding(page, "Savings", "1000", past);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await addHolding(page, "Cash", "50", isoMonthsAgo(2));
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    await openUpdate(page);
+    await valueField(page, "Savings").fill("1500");
+    await fillDate(recordingDate(page), past);
+    await expect(page.getByTestId("recording-note")).toBeVisible();
+    await expect(valueField(page, "Savings")).toHaveValue("1500");
+    const beside = updateRow(page, "Savings").getByTestId("recorded-beside");
+    await expect(beside).toBeVisible();
+    expect(norm(await beside.innerText())).toContain("1000");
+  });
+
+  test("holdings / Recording on a date that has one / Only differing values show", async ({
+    page,
+  }) => {
+    await createVault(page);
+    const past = isoMonthsAgo(1);
+    await addHolding(page, "Savings", "1000", past);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await addHolding(page, "Cash", "200", past);
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    await openUpdate(page);
+    await valueField(page, "Savings").fill("1500");
+    await valueField(page, "Cash").fill("200");
+    await fillDate(recordingDate(page), past);
+    await expect(page.getByTestId("recording-note")).toBeVisible();
+    await expect(
+      updateRow(page, "Savings").getByTestId("recorded-beside"),
+    ).toHaveCount(1);
+    await expect(
+      updateRow(page, "Cash").getByTestId("recorded-beside"),
+    ).toHaveCount(0);
+  });
+
+  test("holdings / Recording on a date that has one / Recorded values survive", async ({
+    page,
+  }) => {
+    await createVault(page);
+    const past = isoMonthsAgo(1);
+    await addHolding(page, "Savings", "1000", past);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await addHolding(page, "Cash", "200", past);
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    await openUpdate(page);
+    await valueField(page, "Savings").fill("1500");
+    await fillDate(recordingDate(page), past);
+    await page.getByRole("button", { name: "Save values" }).click();
+    await expect(page).toHaveURL(/#\/overview$/);
+    const savings = await historyTexts(page, "Savings");
+    expect(savings).toHaveLength(1);
+    expect(norm(savings[0])).toContain("1500");
+    expect(showsDate(savings[0], past)).toBe(true);
+    const cash = await historyTexts(page, "Cash");
+    expect(cash).toHaveLength(1);
+    expect(norm(cash[0])).toContain("200");
+    expect(showsDate(cash[0], past)).toBe(true);
+  });
+
+  test("holdings / Calendar marks recordings / Marked days", async ({
+    page,
+  }) => {
+    await createVault(page);
+    const past = isoMonthsAgo(1);
+    await addHolding(page, "Savings", "1000", past);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await openUpdate(page);
+    const calendar = await openCalendar(recordingDate(page));
+    await gotoMonth(calendar, past);
+    const marked = calendarDay(calendar, past);
+    await expect(marked).toHaveAttribute("data-recorded", "true");
+    await expect(marked).toHaveAccessibleName(/recording/i);
+    const day = Number(past.slice(8));
+    for (const other of [day - 1, day + 1].filter((d) => d >= 1 && d <= 28)) {
+      const around = calendar.getByRole("button", {
+        name: new RegExp(`^${other}\\b`),
+      });
+      await expect(around).not.toHaveAttribute("data-recorded", "true");
+      await expect(around).not.toHaveAccessibleName(/recording/i);
+    }
+  });
+
+  test("holdings / Calendar marks recordings / Picking a marked day", async ({
+    page,
+  }) => {
+    await createVault(page);
+    const past = isoMonthsAgo(1);
+    await addHolding(page, "Savings", "1000", past);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await openUpdate(page);
+    const calendar = await openCalendar(recordingDate(page));
+    await gotoMonth(calendar, past);
+    await calendarDay(calendar, past).click();
+    await expect(recordingForm(page)).toHaveAccessibleName(
+      new RegExp(`existing recording.*${past}`, "i"),
+    );
+    await expect(valueField(page, "Savings")).toHaveValue("1000");
+  });
+
+  test("holdings / Changing the date of a recording / Recording moved", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000", isoDate(-1));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await openRecording(page, isoDate(-1));
+    await fillDate(recordingDate(page), isoDate(-3));
+    await page.getByRole("button", { name: "Change date" }).click();
+    const rows = await historyTexts(page, "Savings");
+    expect(rows).toHaveLength(1);
+    expect(norm(rows[0])).toContain("1000");
+    expect(showsDate(rows[0], isoDate(-3))).toBe(true);
+    expect(showsDate(rows[0], isoDate(-1))).toBe(false);
+  });
+
+  test("holdings / Changing the date of a recording / Typed rate moves along", async ({
+    page,
+  }) => {
+    await mockRates(page, { CHF: "0.88", USD: "1" });
+    await createVault(page, { currency: "CHF" });
+    await addHoldingIn(page, "Dollars", "100", "USD", "0.9", isoDate(-1));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await openRecording(page, isoDate(-1));
+    await fillDate(recordingDate(page), isoDate(-3));
+    await page.getByRole("button", { name: "Change date" }).click();
+    const rows = await historyTexts(page, "Dollars");
+    expect(rows).toHaveLength(1);
+    expect(showsDate(rows[0], isoDate(-3))).toBe(true);
+    expect(rows[0]).toContain("0.9");
+    expect(rows[0]).not.toContain("0.88");
+  });
+
+  test("holdings / Changing the date of a recording / Market rate proposed again", async ({
+    page,
+  }) => {
+    await mockRates(page, (date) =>
+      date === isoDate(-3)
+        ? { CHF: "0.86", USD: "1" }
+        : { CHF: "0.88", USD: "1" },
+    );
+    await createVault(page, { currency: "CHF" });
+    await addHoldingIn(page, "Dollars", "100", "USD", "0.88", isoDate(-1));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await openRecording(page, isoDate(-1));
+    await fillDate(recordingDate(page), isoDate(-3));
+    await page.getByRole("button", { name: "Change date" }).click();
+    const rows = await historyTexts(page, "Dollars");
+    expect(rows).toHaveLength(1);
+    expect(showsDate(rows[0], isoDate(-3))).toBe(true);
+    expect(rows[0]).toContain("0.86");
+    expect(rows[0]).not.toContain("0.88");
+  });
+
+  test("holdings / Changing the date of a recording / Date taken", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000", isoDate(-3));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await recordValues(page, { Savings: "1100" }, isoDate(-1));
+    await openRecording(page, isoDate(-1));
+    await fillDate(recordingDate(page), isoDate(-3));
+    await page.getByRole("button", { name: "Change date" }).click();
+    await expect(page.getByRole("alert")).toContainText(
+      /already has a recording/i,
+    );
+    const rows = await historyTexts(page, "Savings");
+    expect(rows).toHaveLength(2);
+    expect(
+      rows.some((t) => showsDate(t, isoDate(-1)) && /1\D?100/.test(norm(t))),
+    ).toBe(true);
+    expect(
+      rows.some((t) => showsDate(t, isoDate(-3)) && norm(t).includes("1000")),
+    ).toBe(true);
+  });
+
+  test("holdings / Saving a recording / New recording saved", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await openUpdate(page);
+    await valueField(page, "Savings").fill("1200");
+    await page.getByRole("button", { name: "Save values" }).click();
+    await expect(page).toHaveURL(/#\/overview$/);
+    await expect.poll(() => figure(page.getByTestId("net-worth"))).toBe("1200");
+  });
+
+  test("holdings / Saving a recording / Existing recording saved", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    const form = await openRecording(page, isoDate());
+    await valueField(page, "Savings").fill("1100");
+    await page.getByRole("button", { name: "Save values" }).click();
+    await expect(form).toHaveAccessibleName(
+      new RegExp(`existing recording.*${isoDate()}`, "i"),
+    );
+    await expect(valueField(page, "Savings")).toHaveValue("1100");
+    await expect
+      .poll(async () =>
+        figure(
+          recordingEntry(page, isoDate()).getByTestId("recording-net-worth"),
+        ),
+      )
+      .toBe("1100");
+  });
+
+  test("holdings / Unsaved changes / Asked before opening another", async ({
+    page,
+  }) => {
+    await createVault(page);
+    const past = isoMonthsAgo(1);
+    await addHolding(page, "Savings", "800", past);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await recordValues(page, { Savings: "1000" });
+    await openRecording(page, isoDate());
+    await valueField(page, "Savings").fill("1100");
+    await recordingEntry(page, past).click();
+    const discard = page.getByRole("button", { name: "Discard", exact: true });
+    await expect(discard).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Save", exact: true }),
+    ).toBeVisible();
+    await discard.click();
+    await expect(recordingForm(page)).toHaveAccessibleName(
+      new RegExp(`existing recording.*${past}`, "i"),
+    );
+    await expect(valueField(page, "Savings")).toHaveValue("800");
+    await recordingEntry(page, isoDate()).click();
+    await expect(valueField(page, "Savings")).toHaveValue("1000");
+  });
+
+  test("holdings / Unsaved changes / Saved from the question", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await openRecording(page, isoDate());
+    await valueField(page, "Savings").fill("1100");
+    await menu(page)
+      .getByRole("link", { name: "Holdings", exact: true })
+      .click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page).toHaveURL(/#\/holdings$/);
+    await expect(holdingRow(page, "Savings")).toContainText(/1\D?100/);
+  });
+
+  test("holdings / Unsaved changes / No question without changes", async ({
+    page,
+  }) => {
+    await createVault(page);
+    const past = isoMonthsAgo(1);
+    await addHolding(page, "Savings", "800", past);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await recordValues(page, { Savings: "1000" });
+    await openRecording(page, isoDate());
+    await recordingEntry(page, past).click();
+    await expect(recordingForm(page)).toHaveAccessibleName(
+      new RegExp(`existing recording.*${past}`, "i"),
+    );
+    await expect(
+      page.getByRole("button", { name: "Discard", exact: true }),
+    ).toHaveCount(0);
+  });
+
+  test("holdings / Deleting a recording / Recording deleted", async ({
+    page,
+  }) => {
+    await createVault(page);
+    const past = isoMonthsAgo(1);
+    await addHolding(page, "Savings", "800", past);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await recordValues(page, { Savings: "1000" });
+    await openRecording(page, isoDate());
+    await page.getByRole("button", { name: "Delete recording" }).click();
+    await page.getByRole("button", { name: "Confirm delete" }).click();
+    await goTo(page, "Holdings");
+    const text = await holdingRow(page, "Savings").innerText();
+    expect(norm(text)).toContain("800");
+    expect(norm(text)).not.toContain("1000");
+    await pressRecordValues(page);
+    await expect(recordingEntry(page, isoDate())).toHaveCount(0);
+    await expect(recordingEntry(page, past)).toHaveCount(1);
+  });
+
+  test("holdings / Deleting a recording / Not confirmed", async ({ page }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await openRecording(page, isoDate());
+    await page.getByRole("button", { name: "Delete recording" }).click();
+    await expect(
+      page.getByRole("button", { name: "Confirm delete" }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(
+      page.getByRole("button", { name: "Confirm delete" }),
+    ).toHaveCount(0);
+    await expect(recordingEntry(page, isoDate())).toHaveCount(1);
+    await goTo(page, "Holdings");
+    expect(norm(await holdingRow(page, "Savings").innerText())).toContain(
+      "1000",
+    );
+  });
+
+  test("holdings / Deleting a recording / Holdings stay", async ({ page }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await openRecording(page, isoDate());
+    await page.getByRole("button", { name: "Delete recording" }).click();
+    await page.getByRole("button", { name: "Confirm delete" }).click();
+    await goTo(page, "Holdings");
+    await expect(holdingRow(page, "Savings")).toHaveCount(1);
+  });
+
+  test("holdings / Vaults stay as they are / Older vault", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    const past = isoMonthsAgo(1);
+    const source = await freshPage(browser, baseURL);
+    const { password } = await createVault(source);
+    await addHolding(source, "Savings", "1000", past);
+    await expect(source.getByTestId("holding")).toHaveCount(1);
+    await recordValues(source, { Savings: "1200" });
+    const file = await downloadBackup(source);
+    await source.context().close();
+    await createVault(page);
+    await restoreBackup(page, file, password);
+    await expect(page.getByRole("status")).toContainText("Backup restored");
+    await closeAccount(page);
+    await pressRecordValues(page);
+    const entries = recordingEntries(page);
+    await expect(entries).toHaveCount(2);
+    const today = recordingEntry(page, isoDate());
+    const older = recordingEntry(page, past);
+    expect(await figure(today.getByTestId("recording-net-worth"))).toBe("1200");
+    expect(await figure(older.getByTestId("recording-net-worth"))).toBe("1000");
   });
 });

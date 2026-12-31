@@ -55,18 +55,146 @@ export function showsDate(text: string, iso: string): boolean {
 }
 
 /*
- * UI conventions the scenario tests rely on for updating and managing holdings.
+ * UI conventions the scenario tests rely on for date fields and date formats.
  *
- * - Button "Update all holdings" opens a form with the accessible name
- *   "Update all holdings" (role form). In it: a "Date" field (starts as today),
- *   one row per active holding (testid "update-row", assets before debts) showing
- *   the name, the date and age (testid "age") of the last value, the last value,
- *   one input labelled exactly by the holding's name, and the unit. Rates are
- *   inputs labelled "Rate <CODE>". Beside the table: the resulting net worth
- *   (testid "result-net-worth") and its change (testid "result-change", written
- *   like "+200", "+0" or "-50"), and the buttons "Save values" and "Cancel".
- *   Saving leads to Overview, "Cancel" to Overview or Holdings, wherever the form
- *   was opened from. Errors and failures appear in an element with role alert.
+ * - A date field (labelled "Date", "From" or "To") is a text input with the
+ *   accessible name of its label. It shows and accepts dates in the format the
+ *   vault uses, so a test types the date written in that format. Without a
+ *   chosen format the format is 2026-12-31, so typing an ISO date works.
+ * - Next to every date field, inside the same parent element, is a button
+ *   "Open calendar". It opens an element with role dialog that holds the
+ *   buttons "Previous month" and "Next month", column headers for the weekdays
+ *   starting with Monday (role columnheader) and one button per day of the shown
+ *   month, named by the day number ("7"). Days after today are disabled. Picking
+ *   a day closes the dialog and fills the field. The calendar starts on the
+ *   month of the date in the field.
+ * - Settings has a select labelled "Date format" whose options are labelled by
+ *   example dates: "31.12.2026", "31/12/2026", "12/31/2026", "2026-12-31" and
+ *   "31 Dec 2026".
+ * - A date that cannot be read leaves the field marked invalid and shows an
+ *   element with role alert that names the expected format, such as 31.12.2026.
+ */
+
+export type DateFormat =
+  "31.12.2026" | "31/12/2026" | "12/31/2026" | "2026-12-31" | "31 Dec 2026";
+
+const MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+
+/** An ISO date written in one of the date formats, such as "07.03.2026". */
+export function formatDate(
+  iso: string,
+  format: DateFormat = "2026-12-31",
+): string {
+  const [y, m, d] = iso.split("-");
+  switch (format) {
+    case "31.12.2026":
+      return `${d}.${m}.${y}`;
+    case "31/12/2026":
+      return `${d}/${m}/${y}`;
+    case "12/31/2026":
+      return `${m}/${d}/${y}`;
+    case "31 Dec 2026":
+      return `${d} ${MONTHS[Number(m) - 1]} ${y}`;
+    default:
+      return iso;
+  }
+}
+
+/** Types an ISO date, written in the date format, into a date field and moves on. */
+export async function fillDate(
+  field: Locator,
+  iso: string,
+  format: DateFormat = "2026-12-31",
+): Promise<void> {
+  await field.fill(formatDate(iso, format));
+  await field.press("Tab");
+}
+
+/** Types text as it is into a date field and moves on. */
+export async function typeDate(field: Locator, text: string): Promise<void> {
+  await field.fill(text);
+  await field.press("Tab");
+}
+
+/** Opens the calendar of a date field and returns it. */
+export async function openCalendar(field: Locator): Promise<Locator> {
+  await field
+    .locator("xpath=..")
+    .getByRole("button", { name: "Open calendar" })
+    .click();
+  const calendar = field.page().getByRole("dialog");
+  await expect(calendar).toBeVisible();
+  return calendar;
+}
+
+/*
+ * UI conventions the scenario tests rely on for recordings and for managing
+ * holdings.
+ *
+ * Recordings (all values of one date, with their rates):
+ * - "Record values" (Overview and Holdings) opens the recording screen: a new
+ *   recording for today, or the recording of today if there is one. The screen
+ *   shows, from left to right on a computer, the list of recordings, the form
+ *   and the resulting net worth with the rates; on a phone they stack.
+ * - The form has the role form, and its accessible name is its title:
+ *   "New recording <date>" or "Existing recording <date>", the date written in
+ *   the date format of the vault.
+ * - The list has testid "recordings". It starts with a button "New recording",
+ *   then one entry per recording, newest first, each with testid "recording"
+ *   (a button; clicking it opens the recording). An entry shows the date and
+ *   holds "recording-net-worth" (figure) and "recording-change" (signed
+ *   figure; nothing but zero, or no digit at all, when no recording lies
+ *   before). The open entry has aria-current="true", no other entry has it. On
+ *   a phone the list is folded away behind a toggle with the text "Recordings"
+ *   until the user opens it.
+ * - The form has a field labelled "Date" (a date field, see below). In an
+ *   existing recording a button "Change date" moves the whole recording at
+ *   once to the date in the field (no "Save values" needed); a date that has a
+ *   recording, or one in the future, is refused with an element of role alert.
+ * - One row per active holding, plus the archived holdings that have a value in
+ *   the recording (testid "update-row", assets before debts), showing the name,
+ *   the unit, the date (any written form) and age (testid "age") of the last
+ *   value before the date of the recording (only when there is one), and one
+ *   input labelled exactly by the name of the holding. A last value that is not
+ *   part of the recording is the placeholder of the input (the gray value),
+ *   and the row then has a button "Unchanged". Enter in such a field confirms
+ *   it and moves to the next field. After confirming, the input holds the value
+ *   and the row has no "Unchanged" button. The buttons never take the Tab key.
+ * - A new recording on a date that has a recording shows an element with
+ *   testid "recording-note" saying that this date has a recording. Inside the
+ *   row of a holding whose typed value differs from the recorded one, an
+ *   element "recorded-beside" shows the recorded value; there is none in other
+ *   rows.
+ * - Rates are inputs labelled "Rate <CODE>" in elements with testid "rate-row",
+ *   beside the table (not necessarily inside the form).
+ * - Beside the form: the resulting net worth (testid "result-net-worth") and
+ *   its change (testid "result-change", written like "+200", "+0" or "-50", or
+ *   without a digit for no change), and the buttons "Save values", "Cancel"
+ *   and, in an existing recording, "Delete recording" (asks for confirmation
+ *   with a button "Confirm delete"; Escape cancels).
+ * - Saving a new recording leads to Overview, an existing one stays open.
+ *   "Cancel" leads to the screen the user came from. When there are unsaved
+ *   changes, leaving the form (another recording, "New recording", the menu,
+ *   "Cancel") asks with buttons "Save" and "Discard"; without changes nothing
+ *   is asked. Errors and failures appear in an element with role alert.
+ * - In the calendar of the date field, a day that has a recording has
+ *   data-recorded="true" and "recording" in its accessible name (such as
+ *   "7, recording"); other days have neither.
+ *
+ * Holdings:
  * - Opening a holding's history: a button named exactly after the holding. The
  *   history (testid "history") holds one row per recorded value (testid "value")
  *   with its value and date, plus buttons "Rename", "Archive", "Delete" and "Back".
@@ -102,7 +230,12 @@ export function menu(page: Page): Locator {
 export async function goTo(page: Page, screen: Screen): Promise<void> {
   if (new URL(page.url()).hash !== SCREEN_HASH[screen]) {
     await menu(page).getByRole("link", { name: screen, exact: true }).click();
-    await page.waitForURL((u) => u.hash === SCREEN_HASH[screen]);
+    // Unsaved changes of a recording are asked about first: discard them.
+    const discard = page.getByRole("button", { name: "Discard", exact: true });
+    await expect(async () => {
+      if (await discard.isVisible()) await discard.click();
+      expect(new URL(page.url()).hash).toBe(SCREEN_HASH[screen]);
+    }).toPass();
   }
   await expect(
     menu(page).getByRole("link", { name: screen, exact: true }),
@@ -115,44 +248,132 @@ export async function openOverTime(page: Page): Promise<void> {
   await expect(page.getByTestId("start-net-worth")).toBeVisible();
 }
 
-/** Opens the update-all form from Overview or Holdings. */
-export async function openUpdate(
+/** The form of the recording that is open. */
+export function recordingForm(page: Page): Locator {
+  return page.getByRole("form", { name: /recording/i });
+}
+
+/** The entries of the list of recordings, newest first. */
+export function recordingEntries(page: Page): Locator {
+  return page.getByTestId("recording");
+}
+
+/** The entry of the list for the recording of `iso`. */
+export function recordingEntry(
+  page: Page,
+  iso: string,
+  format: DateFormat = "2026-12-31",
+): Locator {
+  return recordingEntries(page).filter({ hasText: formatDate(iso, format) });
+}
+
+/** The row of a holding in the form of a recording. */
+export function updateRow(page: Page, name: string): Locator {
+  return recordingForm(page)
+    .getByTestId("update-row")
+    .filter({ hasText: name });
+}
+
+/** The field for the value of a holding in the form of a recording. */
+export function valueField(page: Page, name: string): Locator {
+  return recordingForm(page).getByLabel(name, { exact: true });
+}
+
+/** The date field of the form of a recording. */
+export function recordingDate(page: Page): Locator {
+  return recordingForm(page).getByLabel("Date", { exact: true });
+}
+
+/** The field for the rate of a unit beside the table, such as "USD". */
+export function rateField(page: Page, code: string): Locator {
+  return page.getByLabel(`Rate ${code}`, { exact: true });
+}
+
+/** The gray last value in a field (its placeholder), without grouping. */
+export async function grayValue(field: Locator): Promise<string> {
+  return norm((await field.getAttribute("placeholder")) ?? "");
+}
+
+/** Unfolds the list of recordings where it is folded away, as on a phone. */
+export async function unfoldRecordings(page: Page): Promise<void> {
+  if (await page.getByTestId("recording").first().isVisible()) return;
+  await page.getByText("Recordings", { exact: true }).click();
+  await expect(page.getByTestId("recording").first()).toBeVisible();
+}
+
+/** Opens the recording screen with "Record values" from Overview or Holdings. */
+export async function pressRecordValues(
   page: Page,
   from: "Overview" | "Holdings" = "Holdings",
 ): Promise<Locator> {
-  const form = page.getByRole("form", { name: "Update all holdings" });
-  if (!(await form.isVisible())) {
-    await goTo(page, from);
-    await page.getByRole("button", { name: "Update all holdings" }).click();
-  }
+  await goTo(page, from);
+  await page
+    .getByRole("button", { name: "Record values", exact: true })
+    .click();
+  const form = recordingForm(page);
   await expect(form).toBeVisible();
   return form;
 }
 
-/** Updates all holdings in one pass: opens the form, fills the values and saves. */
+/** Opens a new recording (for today) from Overview or Holdings. */
+export async function openUpdate(
+  page: Page,
+  from: "Overview" | "Holdings" = "Holdings",
+): Promise<Locator> {
+  const form = recordingForm(page);
+  if (!(await form.isVisible())) await pressRecordValues(page, from);
+  const existing = page.getByRole("button", { name: "Delete recording" });
+  if ((await existing.count()) > 0) {
+    await unfoldRecordings(page);
+    await page
+      .getByRole("button", { name: "New recording", exact: true })
+      .click();
+  }
+  await expect(form).toHaveAccessibleName(/new recording/i);
+  return form;
+}
+
+/** Opens the existing recording of `iso` from the list of recordings. */
+export async function openRecording(
+  page: Page,
+  iso: string,
+  format: DateFormat = "2026-12-31",
+): Promise<Locator> {
+  const form = recordingForm(page);
+  if (!(await form.isVisible())) await pressRecordValues(page);
+  await unfoldRecordings(page);
+  await recordingEntry(page, iso, format).click();
+  await expect(form).toHaveAccessibleName(
+    new RegExp(`existing recording.*${formatDate(iso, format)}`, "i"),
+  );
+  return form;
+}
+
+/** Records values in a new recording, optionally for a date, and saves it. */
 export async function updateAll(
   page: Page,
   values: Record<string, string>,
   date?: string,
+  format: DateFormat = "2026-12-31",
 ): Promise<Locator> {
   const form = await openUpdate(page);
-  if (date) await form.getByLabel("Date").fill(date);
+  if (date) await fillDate(recordingDate(page), date, format);
   for (const [name, value] of Object.entries(values)) {
-    await form.getByLabel(name, { exact: true }).fill(value);
+    await valueField(page, name).fill(value);
   }
-  await form.getByRole("button", { name: "Save values" }).click();
-  // Saving closes the form; a failure keeps it open with an alert.
+  await page.getByRole("button", { name: "Save values" }).click();
+  // Saving a new recording leads to Overview; a failure keeps the form with an alert.
   await page.waitForFunction(
     () =>
-      document.querySelector('form[aria-label="Update all holdings"]') ===
-        null || document.querySelector('[role="alert"]') !== null,
+      document.querySelector('form[aria-label*="recording" i]') === null ||
+      document.querySelector('[role="alert"]') !== null,
   );
   if ((await page.getByRole("alert").count()) === 0)
     await goTo(page, "Holdings");
   return form;
 }
 
-/** The figure of the resulting net worth shown while updating all holdings. */
+/** The figure of the resulting net worth shown while a recording is open. */
 export async function resultNetWorth(
   form: Locator,
 ): Promise<string | undefined> {
@@ -163,6 +384,28 @@ export async function resultNetWorth(
 export async function resultChange(form: Locator): Promise<string | undefined> {
   const text = norm(await form.page().getByTestId("result-change").innerText());
   return text.match(/[+-]\d+(\.\d+)?/)?.[0];
+}
+
+/** Whether a written change says there is none: no digit other than zero. */
+export function isNoChange(text: string): boolean {
+  return !/[1-9]/.test(norm(text));
+}
+
+/** Chooses "Cancel" and then "Discard" in the question about unsaved changes. */
+export async function cancelAndDiscard(page: Page): Promise<void> {
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.getByRole("button", { name: "Discard", exact: true }).click();
+}
+
+/** The dates of a holding's history rows, as the history shows them, with its values. */
+export async function historyTexts(
+  page: Page,
+  name: string,
+): Promise<string[]> {
+  const history = await openHistory(page, name);
+  const rows = await history.getByTestId("value").allInnerTexts();
+  await closeHistory(page);
+  return rows;
 }
 
 /** Opens the history of a holding, active or archived, from Holdings. */
@@ -250,11 +493,12 @@ export async function addHolding(
   name: string,
   value: string,
   date?: string,
+  format: DateFormat = "2026-12-31",
 ): Promise<void> {
   await openAdd(page);
   await page.getByLabel("Name", { exact: true }).fill(name);
   await page.getByLabel("Value", { exact: true }).fill(value);
-  if (date) await page.getByLabel("Date").fill(date);
+  if (date) await fillDate(page.getByLabel("Date"), date, format);
   await page.getByRole("button", { name: "Add holding" }).click();
   await settledAfterAdding(page);
 }
@@ -666,8 +910,8 @@ export async function filingOf(
 /*
  * UI conventions the scenario tests rely on for formats and ages.
  *
- * - Settings has a select labelled "Date order" (options
- *   "Day-month-year", "Month-day-year", "Year-month-day") and a select
+ * - Settings has a select labelled "Date format" (options as described for
+ *   date fields) and a select
  *   labelled "Thousands mark" (options "None", "Apostrophe", "Comma", "Point",
  *   "Space"). A choice is saved at once; a failed save shows role alert
  *   containing "not saved" and the select shows the old choice again.
@@ -679,13 +923,13 @@ export async function filingOf(
 /** Chooses formats in Settings and returns to Overview. */
 export async function chooseFormats(
   page: Page,
-  formats: { order?: string; mark?: string },
+  formats: { date?: DateFormat; mark?: string },
 ): Promise<void> {
   const account = await openAccount(page);
-  if (formats.order) {
+  if (formats.date) {
     await account
-      .getByLabel("Date order", { exact: true })
-      .selectOption({ label: formats.order });
+      .getByLabel("Date format", { exact: true })
+      .selectOption({ label: formats.date });
   }
   if (formats.mark) {
     await account
@@ -707,9 +951,9 @@ export function isoMonthsAgo(months: number): string {
  *
  * - The main screen has the buttons "12 months", "5 years", "Everything" and
  *   "Custom range" to choose the period. "Custom range" shows fields labelled
- *   "From" and "To" (ISO date inputs) that apply on change.
+ *   "From" and "To" (date fields) that apply on change.
  * - The element with testid "period" states the dates the period covers, start
- *   and end, in the chosen date order.
+ *   and end, in the chosen date format.
  * - The element with testid "change" shows the change of the net worth over the
  *   period as signed whole units with the currency, such as "+800 CHF" or
  *   "-600 CHF".
@@ -728,15 +972,16 @@ export async function choosePeriod(
   await page.getByRole("button", { name, exact: true }).click();
 }
 
-/** Chooses a custom range from `from` to `to`, both yyyy-mm-dd. */
+/** Chooses a custom range from `from` to `to`, both yyyy-mm-dd, typed in `format`. */
 export async function chooseRange(
   page: Page,
   from: string,
   to: string,
+  format: DateFormat = "2026-12-31",
 ): Promise<void> {
   await page.getByRole("button", { name: "Custom range", exact: true }).click();
-  await page.getByLabel("From", { exact: true }).fill(from);
-  await page.getByLabel("To", { exact: true }).fill(to);
+  await fillDate(page.getByLabel("From", { exact: true }), from, format);
+  await fillDate(page.getByLabel("To", { exact: true }), to, format);
 }
 
 /** The change shown for the period, as a signed whole number such as "+800". */
@@ -745,7 +990,7 @@ export async function changeFigure(page: Page): Promise<string | undefined> {
   return text.match(/[+-]\d+/)?.[0];
 }
 
-/** Records new values of holdings on a date from Overview and waits until the form closes and Overview is back. */
+/** Records new values of holdings on a date in a new recording and waits until Overview is back. */
 export async function recordValues(
   page: Page,
   values: Record<string, string>,
@@ -753,14 +998,14 @@ export async function recordValues(
   rates: Record<string, string> = {},
 ): Promise<void> {
   const form = await openUpdate(page, "Overview");
-  if (date) await form.getByLabel("Date").fill(date);
+  if (date) await fillDate(recordingDate(page), date);
   for (const [name, rate] of Object.entries(rates)) {
-    await fillRate(form.getByLabel(`Rate ${name}`, { exact: true }), rate);
+    await fillRate(rateField(page, name), rate);
   }
   for (const [name, value] of Object.entries(values)) {
-    await form.getByLabel(name, { exact: true }).fill(value);
+    await valueField(page, name).fill(value);
   }
-  await form.getByRole("button", { name: "Save values" }).click();
+  await page.getByRole("button", { name: "Save values" }).click();
   await expect(form).toHaveCount(0);
   await expect(page).toHaveURL(/#\/overview$/);
 }
@@ -1108,4 +1353,41 @@ export function groupHeading(page: Page, category: string): Locator {
 export function rgb(hex: string): string {
   const n = parseInt(hex.slice(1), 16);
   return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`;
+}
+
+/**
+ * Makes a vault in a browser of its own, chooses the date format, adds a holding
+ * "Savings" with a value recorded on `iso`, and returns its backup.
+ */
+export async function makeBackupWithFormat(
+  browser: Browser,
+  baseURL: string | undefined,
+  format: DateFormat,
+  iso: string,
+): Promise<Backup> {
+  const page = await freshPage(browser, baseURL);
+  const { password } = await createVault(page);
+  await chooseFormats(page, { date: format });
+  await addHolding(page, "Savings", "1250", iso, format);
+  await expect(page.getByTestId("holding")).toHaveCount(1);
+  const file = await downloadBackup(page);
+  await page.context().close();
+  return { file, password };
+}
+
+/** Goes back in an open calendar to the month of `iso`, from the month of today. */
+export async function gotoMonth(calendar: Locator, iso: string): Promise<void> {
+  const now = new Date();
+  const [y, m] = iso.split("-").map(Number);
+  const back = now.getFullYear() * 12 + now.getMonth() + 1 - (y * 12 + m);
+  for (let i = 0; i < back; i++) {
+    await calendar.getByRole("button", { name: "Previous month" }).click();
+  }
+}
+
+/** The button of a day, by its number, in an open calendar. */
+export function calendarDay(calendar: Locator, iso: string): Locator {
+  return calendar.getByRole("button", {
+    name: new RegExp(`^${Number(iso.slice(8))}\\b`),
+  });
 }

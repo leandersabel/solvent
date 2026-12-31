@@ -17,7 +17,7 @@ Solvent records what things are worth, not what happened. It has no transactions
 1. Each person has their own vault, readable only with their password and only in their own browser.
 2. Nobody can recover or reset a lost password.
 3. The user can lock the vault at any moment. It also locks when left idle and when the page is closed or reloaded.
-4. The user can change their password and delete their account with everything in it.
+4. The user can change their password and delete their account with everything in it. The user sees the sign-ins open on their account and ends any or all of them.
 
 **Holdings**
 
@@ -27,11 +27,11 @@ Solvent records what things are worth, not what happened. It has no transactions
 
 **Recording**
 
-8. The user records values by hand, for one holding or several, for today or any past date, and can correct them later. While updating all holdings, the user sees the net worth that results before saving.
+8. The user records values by hand, for one holding or several, for today or any past date, and can correct them later. Everything recorded for one date is a recording, which the user sees in a list, opens, changes and deletes. A new recording starts from the last values. While recording all holdings, the user sees the net worth that results before saving.
 9. Every value comes from the user. Solvent never estimates one or reminds them of holdings they left alone.
 10. Everything converts into one main currency, chosen when the vault is created and fixed from then on.
 11. Solvent proposes the market rate for the recorded date, and the user can always enter their own.
-12. A recorded value or rate never changes without the user.
+12. A recorded value or rate never changes without the user, and never without the user seeing it.
 
 **Net worth**
 
@@ -48,13 +48,14 @@ Solvent records what things are worth, not what happened. It has no transactions
 **Administration**
 
 19. Accounts exist only by invite.
-20. Administrators invite and remove people. They hold no vault, cannot read one and cannot reset a password. Removing an account destroys its vault.
+20. Administrators invite and remove people, and can end all sign-ins of an account without touching its vault. They hold no vault, cannot read one and cannot reset a password. Removing an account destroys its vault.
 21. Whoever installs Solvent creates the first administrator on the machine it runs on.
 
 **Screens**
 
 22. A menu leads to the screens Overview, Holdings, Over time and Settings. Overview is the main screen. It shows where the user stands, with everything else one step away.
 23. The computer is the main device and the phone the second. On a computer the menu stands at the left edge, the screens use the full width, and controls are compact. Holdings and a single holding read like tables. On a touch screen controls are large.
+24. On a computer, the user sees the recordings, the form and the resulting net worth at the same time while recording. Over time, Settings and adding a holding use the width of the screen.
 
 ## 2. Constraints
 

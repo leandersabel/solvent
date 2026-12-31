@@ -68,7 +68,8 @@ export function lastValue(h: Holding): Value | undefined {
   return h.values[0];
 }
 
-export type DateOrder = "ymd" | "dmy" | "mdy";
+/** ymd 2026-12-31, dmy 31.12.2026, dmy-slash 31/12/2026, mdy 12/31/2026, dmon 31 Dec 2026. */
+export type DateOrder = "ymd" | "dmy" | "dmy-slash" | "mdy" | "dmon";
 export type Thousands = "" | "'" | "," | "." | " ";
 
 /** How dates and numbers are written. Display only. */
@@ -397,6 +398,74 @@ function setValue(holding: Holding, value: Value): void {
     ...holding.values.filter((v) => v.id !== value.id),
     value,
   ].sort(byDateDesc);
+}
+
+/**
+ * Saves a recording: its rates first, then the values that are new or differ from the recorded one,
+ * then the removal of cleared values.
+ */
+export async function saveRecording(
+  vault: Vault,
+  date: string,
+  entries: { holding: Holding; value: string }[],
+  cleared: Holding[],
+  rates: { unit: string; date: string; rate: string }[],
+): Promise<void> {
+  await saveRates(vault, rates);
+  await recordValues(
+    vault,
+    entries.filter(
+      (e) => e.holding.values.find((v) => v.date === date)?.value !== e.value,
+    ),
+    date,
+  );
+  for (const holding of cleared) {
+    const old = holding.values.find((v) => v.date === date);
+    if (old) await removeValue(holding, old);
+  }
+}
+
+/**
+ * Moves a whole recording to another date. The rates for the new date are written first,
+ * then every value is written with the new date, then the old rates go. A failure in between
+ * leaves duplicates that do no harm and can be moved again.
+ */
+export async function moveRecording(
+  vault: Vault,
+  from: string,
+  to: string,
+  rates: { unit: string; rate: string }[],
+): Promise<void> {
+  await saveRates(
+    vault,
+    rates.map((r) => ({ ...r, date: to })),
+  );
+  for (const holding of vault.holdings) {
+    const old = holding.values.find((v) => v.date === from);
+    if (!old) continue;
+    const next = { ...old, date: to, version: old.version + 1 };
+    await putValue(vault, holding.id, next);
+    setValue(holding, next);
+  }
+  for (const rate of vault.rates.filter((r) => r.date === from)) {
+    await api.remove(rate.id);
+    vault.rates = vault.rates.filter((r) => r.id !== rate.id);
+  }
+}
+
+/** Deletes the values and the rates of a date. The holdings stay. */
+export async function deleteRecording(
+  vault: Vault,
+  date: string,
+): Promise<void> {
+  for (const holding of vault.holdings) {
+    const old = holding.values.find((v) => v.date === date);
+    if (old) await removeValue(holding, old);
+  }
+  for (const rate of vault.rates.filter((r) => r.date === date)) {
+    await api.remove(rate.id);
+    vault.rates = vault.rates.filter((r) => r.id !== rate.id);
+  }
 }
 
 export async function correctValue(

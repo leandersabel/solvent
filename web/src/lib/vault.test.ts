@@ -1,0 +1,86 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const calls: string[] = [];
+vi.mock("./api", () => ({
+  api: {
+    put: vi.fn(async (rec: { id: string }) => {
+      calls.push(`put ${rec.id}`);
+    }),
+    remove: vi.fn(async (id: string) => {
+      calls.push(`remove ${id}`);
+    }),
+  },
+}));
+vi.mock("./crypto", async (orig) => ({
+  ...(await orig<typeof import("./crypto")>()),
+  sealRecord: vi.fn(async (_k: unknown, m: { id: string }) => ({
+    id: m.id,
+    type: "x",
+    version: 1,
+    data: "",
+  })),
+}));
+
+import { deleteRecording, moveRecording, saveRecording } from "./vault";
+import type { Holding, Vault } from "./vault";
+
+function make(): { vault: Vault; s: Holding; c: Holding } {
+  const s: Holding = {
+    id: "s",
+    name: "s",
+    version: 1,
+    values: [{ id: "vs1", date: "2026-03-01", value: "1000", version: 1 }],
+  };
+  const c: Holding = {
+    id: "c",
+    name: "c",
+    unit: "USD",
+    version: 1,
+    values: [{ id: "vc1", date: "2026-03-01", value: "100", version: 1 }],
+  };
+  const vault = {
+    accountId: "a",
+    currency: "CHF",
+    holdings: [s, c],
+    rates: [
+      { id: "r1", unit: "USD", date: "2026-03-01", rate: "0.9", version: 1 },
+    ],
+  } as unknown as Vault;
+  return { vault, s, c };
+}
+
+beforeEach(() => {
+  calls.length = 0;
+});
+
+describe("recordings in the vault", () => {
+  it("writes only values that differ and removes cleared ones", async () => {
+    const { vault, s, c } = make();
+    await saveRecording(
+      vault,
+      "2026-03-01",
+      [{ holding: s, value: "1000" }],
+      [c],
+      [],
+    );
+    expect(calls).toEqual(["remove vc1"]);
+    expect(c.values).toEqual([]);
+  });
+  it("moves values, rates first and old rates last", async () => {
+    const { vault, s } = make();
+    await moveRecording(vault, "2026-03-01", "2026-02-01", [
+      { unit: "USD", rate: "0.9" },
+    ]);
+    expect(calls[0]).toMatch(/^put /);
+    expect(calls.at(-1)).toBe("remove r1");
+    expect(s.values[0]?.date).toBe("2026-02-01");
+    expect(vault.rates.map((r) => r.date)).toEqual(["2026-02-01"]);
+  });
+  it("deletes values and rates of a date and keeps holdings", async () => {
+    const { vault, s } = make();
+    await deleteRecording(vault, "2026-03-01");
+    expect(s.values).toEqual([]);
+    expect(vault.rates).toEqual([]);
+    expect(vault.holdings).toHaveLength(2);
+  });
+});
