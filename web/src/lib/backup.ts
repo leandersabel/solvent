@@ -20,6 +20,52 @@ export interface BackupFile {
   salt: string;
   wrapped_key: string;
   records: StoredRecord[];
+  /** The list of records with their versions, sealed with the data key. Missing in older files. */
+  manifest?: string;
+}
+
+const MANIFEST_ID = "manifest0000";
+
+interface Entry {
+  id: string;
+  type: string;
+  version: number;
+}
+
+const entryKey = (e: Entry) => `${e.type}\x1f${e.id}\x1f${e.version}`;
+
+function sameList(a: Entry[], b: Entry[]): boolean {
+  const x = a.map(entryKey).sort();
+  const y = b.map(entryKey).sort();
+  return x.length === y.length && x.every((k, i) => k === y[i]);
+}
+
+const isObj = (x: unknown): x is Record<string, unknown> =>
+  !!x && typeof x === "object" && !Array.isArray(x);
+const isNumber = (x: unknown) =>
+  isText(x) && /^-?\d+(\.\d+)?$/.test((x as string).trim());
+
+/** Whether the contents are what loadVault reads for that type. */
+function usable(type: string, c: unknown): boolean {
+  if (!isObj(c)) return false;
+  switch (type) {
+    case "settings":
+      return isText(c.currency) && c.currency !== "";
+    case "holding":
+      return isText(c.name);
+    case "dimension":
+      return (
+        isText(c.name) &&
+        Array.isArray(c.categories) &&
+        c.categories.every((k) => isObj(k) && isText(k.id) && isText(k.name))
+      );
+    case "rate":
+      return isText(c.unit) && isText(c.date) && isNumber(c.rate);
+    case "value":
+      return isText(c.holding_id) && isText(c.date) && isNumber(c.value);
+    default:
+      return true;
+  }
 }
 
 export type RestoreFailure =
@@ -35,12 +81,23 @@ export class RestoreError extends Error {
 export async function makeBackup(vault: Vault): Promise<BackupFile> {
   const own = await api.account();
   const records = await api.records();
+  const list: Entry[] = records.map((r) => ({
+    id: r.id,
+    type: r.type,
+    version: r.version,
+  }));
+  const manifest = await sealRecord(
+    vault.key,
+    { accountId: vault.accountId, type: "manifest", id: MANIFEST_ID, version: 1 },
+    list,
+  );
   return {
     format: BACKUP_FORMAT,
     account_id: vault.accountId,
     salt: own.salt,
     wrapped_key: own.wrapped_key,
     records,
+    manifest: manifest.data,
   };
 }
 
@@ -81,6 +138,8 @@ export function parseBackup(text: string): BackupFile {
     if (r.schema_version > SCHEMA_VERSION)
       throw new RestoreError("newer_version");
   }
+  if (f.manifest !== undefined && !isText(f.manifest))
+    throw new RestoreError("not_a_backup");
   return f as BackupFile;
 }
 
@@ -111,6 +170,26 @@ export async function restoreBackup(
   }
   const sealed: StoredRecord[] = [];
   try {
+    if (file.manifest !== undefined) {
+      const list = await openRecord<unknown>(
+        source,
+        {
+          accountId: file.account_id,
+          type: "manifest",
+          id: MANIFEST_ID,
+          version: 1,
+        },
+        file.manifest,
+      );
+      if (
+        !Array.isArray(list) ||
+        !list.every(
+          (e) => isObj(e) && isText(e.id) && isText(e.type) && isCount(e.version),
+        ) ||
+        !sameList(list as Entry[], file.records)
+      )
+        throw new Error("records differ from the list");
+    }
     for (const r of file.records) {
       const content = await openRecord<unknown>(
         source,
@@ -123,6 +202,7 @@ export async function restoreBackup(
         },
         r.data,
       );
+      if (!usable(r.type, content)) throw new Error("unusable contents");
       sealed.push(
         await sealRecord(
           vault.key,
@@ -136,6 +216,17 @@ export async function restoreBackup(
   }
   if (!sealed.some((r) => r.type === "settings"))
     throw new RestoreError("damaged");
-  await api.replaceRecords(sealed);
+  try {
+    await api.replaceRecords(sealed);
+  } catch (e) {
+    // The answer is unclear: the server may have replaced the records. Read them before saying what happened.
+    const held = await api.records().catch(() => null);
+    if (
+      !held ||
+      !sameList(held, sealed) ||
+      !held.every((h) => sealed.find((r) => r.id === h.id)?.data === h.data)
+    )
+      throw e;
+  }
   return loadVault(vault.accountId, vault.key);
 }

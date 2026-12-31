@@ -48,7 +48,7 @@ export async function dataKeyOf(
   const argon2id = (await setupWasm(
     wasm("simd.wasm"),
     wasm("no-simd.wasm"),
-  )) as (input: Record<string, unknown>) => Uint8Array;
+  )) as unknown as (input: Record<string, unknown>) => Uint8Array;
   const raw = argon2id({
     password: enc.encode(password),
     salt: unb64(doc.salt),
