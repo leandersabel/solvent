@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -707,6 +707,73 @@ test.describe("administration", () => {
           "admin-screen",
         ),
       ).toBe(true);
+    });
+  });
+
+  test("administration / An idle administration screen locks / Left idle", async ({
+    page,
+    browser,
+  }) => {
+    await withServer(async (s) => {
+      const userPage = await freshPage(browser, s.base);
+      await createVault(userPage, { username: "anna", link: userLink(s) });
+      await userPage.context().close();
+      await page.clock.install();
+      await createAdmin(s, page, "boss");
+      await page.clock.fastForward("05:01");
+      await expect(page.getByTestId("admin-screen")).toHaveCount(0);
+      await expect(page.getByLabel("Password", { exact: true })).toBeVisible();
+      const html = await page.content();
+      const text = await page.evaluate(() => document.body.innerText);
+      expect(html).not.toContain("anna");
+      expect(text).not.toContain("anna");
+      const list = await page.request.get(`${s.base}/api/accounts`);
+      expect(list.status()).toBe(401);
+    });
+  });
+
+  test("administration / An idle administration screen locks / Leaving the page", async ({
+    page,
+  }) => {
+    await withServer(async (s) => {
+      await createAdmin(s, page, "boss");
+      await page.goto("about:blank");
+      const fresh = await page.context().newPage();
+      await fresh.goto(s.base);
+      await expect(fresh.getByTestId("admin-screen")).toHaveCount(0);
+      await expect(fresh.getByLabel("Password", { exact: true })).toBeVisible();
+      const list = await fresh.request.get(`${s.base}/api/accounts`);
+      expect(list.status()).toBe(401);
+    });
+  });
+
+  test("administration / An idle administration screen locks / Server ends an unused sign-in", async ({
+    page,
+  }) => {
+    await withServer(async (s) => {
+      await createAdmin(s, page, "boss");
+      expect((await page.request.get(`${s.base}/api/accounts`)).status()).toBe(
+        200,
+      );
+      // The server clock cannot be moved from here, so the time since the
+      // last request is moved instead: every timestamp of a session goes
+      // 31 minutes into the past.
+      execFileSync(
+        "python3",
+        [
+          "-c",
+          `import sqlite3,sys
+c=sqlite3.connect(sys.argv[1],timeout=30)
+cols=[r[1] for r in c.execute("pragma table_info(sessions)") if r[1].endswith("_at") or r[1].endswith("_seen")]
+for col in cols:
+    c.execute(f"update sessions set {col} = {col} - 1860")
+c.commit()`,
+          s.db,
+        ],
+        { encoding: "utf8" },
+      );
+      const list = await page.request.get(`${s.base}/api/accounts`);
+      expect(list.status()).toBe(401);
     });
   });
 });
