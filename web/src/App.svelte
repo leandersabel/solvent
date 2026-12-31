@@ -125,7 +125,6 @@
   /** What to do once the user has answered the question about unsaved changes. */
   let pending = $state<(() => void) | null>(null);
   let deletingRec = $state(false);
-  const wide = typeof window !== "undefined" && window.innerWidth >= 900;
   let upValues = $state<Record<string, string>>({});
   let openId = $state<string | null>(null);
   let correcting = $state<string | null>(null);
@@ -157,7 +156,7 @@
   const rowsDate = $derived(recOpen ?? upDate);
   const recList = $derived(vault ? recordings(vault) : []);
   const recDates = $derived(new Set(recList.map((r) => r.date)));
-  const recRows = $derived(vault ? holdingsOf(vault, rowsDate) : []);
+  const recRows = $derived(vault ? (recOpen === null ? vault.holdings.filter((h) => !h.archived) : holdingsOf(vault, rowsDate)) : []);
   /** The units outside the main currency that the recording needs rates for. */
   const upUnits = $derived.by(() => {
     const main = vault?.currency;
@@ -760,6 +759,7 @@
       upKey = "";
       ratesEdited = false;
       deletingRec = false;
+      forgetMarket(date);
       recOpen = date;
       upDate = date;
       recBase = recordedValues(current, date);
@@ -1547,7 +1547,7 @@
         </section>
       {/if}
       <div class="rec">
-        <details class="rec-list" open={wide}>
+        <details class="rec-list" open={window.innerWidth >= 900}>
           <summary>Recordings</summary>
           <div data-testid="recordings">
             <button type="button" class="quiet new" onclick={() => newRecording()}>New recording</button>
