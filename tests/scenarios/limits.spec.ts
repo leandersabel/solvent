@@ -114,6 +114,27 @@ test.describe("vault-access", () => {
     expect(recordState(a)).toBe(before);
   });
 
+  test("vault-access / Size limits / Malformed request that fails halfway", async () => {
+    const a = await newAccount();
+    const bad = await fetch(`${BASE}/api/records/bad-record-1`, {
+      method: "PUT",
+      headers: { ...JSON_HEADERS, Cookie: a.cookie },
+      body: `{"id":"bad-record-1","type":"holding","version":${2n ** 70n},"schema_version":1,"data":"x"}`,
+    });
+    expect(bad.status).toBeGreaterThanOrEqual(400);
+    const good = await put(a, "good-record-1", 1, "y");
+    expect(good.status).toBe(200);
+    const ids = () =>
+      sql(
+        `print(",".join(r[0] for r in c.execute("select id from records where account_id=? order by id",(args[0],))))`,
+        a.id,
+      );
+    expect(ids()).toBe("good-record-1");
+    const later = await put(a, "good-record-2", 1, "z");
+    expect(later.status).toBe(200);
+    expect(ids()).toBe("good-record-1,good-record-2");
+  });
+
   test("vault-access / Size limits / Changing a record in a full account", async () => {
     const a = await newAccount();
     fill(a, 50_000, 1);

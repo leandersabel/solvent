@@ -23,6 +23,7 @@ SESSION_LIFETIME = 12 * 3600
 COOKIE = "solvent_session"
 MAX_RECORD = 64 * 1024
 MAX_RECORDS = 50_000
+MAX_VERSION = 2**53 - 1
 MAX_ACCOUNT_BYTES = 32 * 1024 * 1024
 ATTEMPT_WINDOW = 15 * 60
 VERIFY_SLOTS = 4
@@ -97,8 +98,13 @@ def create_app() -> Flask:
 
     @app.teardown_request
     def give_turn(_exc: BaseException | None) -> None:
-        if g.pop("holds_turn", False):
-            turn.release()
+        # A request that failed halfway must not leave its writes pending for the next one.
+        try:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK")
+        finally:
+            if g.pop("holds_turn", False):
+                turn.release()
 
     def sweeper() -> None:
         while True:
@@ -194,7 +200,7 @@ def create_app() -> Flask:
             and rec.get("type") in RECORD_TYPES
             and isinstance(rec.get("version"), int)
             and not isinstance(rec.get("version"), bool)
-            and rec["version"] >= 1
+            and 1 <= rec["version"] <= MAX_VERSION
             and isinstance(rec.get("schema_version"), int)
             and not isinstance(rec.get("schema_version"), bool)
             and isinstance(rec.get("data"), str)

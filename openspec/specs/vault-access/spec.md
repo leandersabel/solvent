@@ -155,6 +155,11 @@ Solvent MUST refuse a stored record larger than 64 KiB, and MUST refuse a new re
 - **WHEN** the browser sends one more new record
 - **THEN** the server refuses it with the status 413 and the account's records are unchanged
 
+#### Scenario: Malformed request that fails halfway
+- **GIVEN** a signed-in account
+- **WHEN** the browser sends a record whose version no database can store, and then a valid record
+- **THEN** the server refuses the first, accepts the second, and the account holds only the second
+
 #### Scenario: Changing a record in a full account
 - **GIVEN** a signed-in account that holds 50,000 records
 - **WHEN** the browser sends a newer version of a record it already holds
