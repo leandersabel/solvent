@@ -17,7 +17,9 @@ const MIB = 1024 * 1024;
 type Server = { base: string; db: string; dir: string };
 type Account = { id: string; cookie: string };
 
-let nextPort = 8900;
+// Each worker process gets its own port range, so that a restarted worker
+// cannot collide with a server left over from an earlier one.
+let nextPort = 8900 + (process.pid % 500) * 20;
 
 /** Starts a server of its own, so that floods and database changes touch nothing else. */
 async function withServer(
@@ -233,6 +235,7 @@ test.describe("vault-access", () => {
               body: JSON.stringify(
                 registration(randomBytes(24).toString("hex")),
               ),
+              signal: AbortSignal.timeout(5000),
             });
           } catch {
             // The flood may hit a closed connection. It goes on.
