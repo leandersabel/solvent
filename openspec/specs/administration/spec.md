@@ -68,6 +68,24 @@ An administrator SHALL sign in with a username and password, under the same limi
 - **WHEN** the user locks it
 - **THEN** the sign-in screen appears and the page contains no username of another account
 
+### Requirement: An idle administration screen locks
+Solvent SHALL lock an open administration screen after 5 minutes without use, and when the page is closed or left. Once locked, the server MUST refuse the administrator's requests until they sign in again. The server MUST also end any sign-in, of an administrator or a user, that has gone 30 minutes without a request.
+
+#### Scenario: Left idle
+- **GIVEN** an open administration screen
+- **WHEN** 5 minutes pass without any use
+- **THEN** the sign-in screen appears, the page contains no username of another account, and the server refuses a request to list accounts with the status 401
+
+#### Scenario: Leaving the page
+- **GIVEN** an open administration screen
+- **WHEN** the user opens Solvent in a new tab after closing the page
+- **THEN** the sign-in screen appears and the server refuses a request to list accounts with the status 401
+
+#### Scenario: Server ends an unused sign-in
+- **GIVEN** a signed-in administrator
+- **WHEN** their browser makes no request for 31 minutes and then asks to list accounts
+- **THEN** the server refuses with the status 401
+
 ### Requirement: Inviting a user
 Solvent SHALL let an administrator create an invite link for a user. The link is shown once, when it is created.
 

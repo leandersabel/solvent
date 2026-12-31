@@ -24,7 +24,8 @@ CREATE TABLE IF NOT EXISTS accounts (
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
   account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-  expires_at INTEGER NOT NULL
+  expires_at INTEGER NOT NULL,
+  last_seen_at INTEGER
 );
 CREATE TABLE IF NOT EXISTS records (
   account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
@@ -68,6 +69,7 @@ def upgrade(conn: sqlite3.Connection) -> None:
         ("invites", "kind", "kind TEXT NOT NULL DEFAULT 'user'"),
         ("invites", "id", "id TEXT"),
         ("invites", "created_at", "created_at INTEGER"),
+        ("sessions", "last_seen_at", "last_seen_at INTEGER"),
     ):
         have = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
         if column not in have:

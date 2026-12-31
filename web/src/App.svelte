@@ -463,13 +463,21 @@
   function restartIdle() {
     clearTimeout(idleTimer);
     if (vault) idleTimer = setTimeout(() => void lockVault(), IDLE_MS);
+    else if (view === "admin") idleTimer = setTimeout(() => void lockAdmin(), IDLE_MS);
   }
 
   $effect(() => {
-    if (!vault) return;
+    if (!vault && view !== "admin") return;
     restartIdle();
     const leave = () => {
       lockOnLeave();
+      if (!vault) {
+        openInvites = [];
+        accounts = [];
+        newLink = "";
+        view = "signin";
+        return;
+      }
       forgetMarkets();
       vault = null;
       name = value = "";

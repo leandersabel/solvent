@@ -20,6 +20,8 @@ from flask import Flask, Response, g, jsonify, request, send_from_directory
 from . import db, invites, limits, rates
 
 SESSION_LIFETIME = 12 * 3600
+# A sign-in that makes no request for this long ends. A missing time counts as just used.
+SESSION_IDLE = 30 * 60
 COOKIE = "solvent_session"
 MAX_RECORD = 64 * 1024
 MAX_RECORDS = 50_000
@@ -194,11 +196,18 @@ def create_app() -> Flask:
         token = request.cookies.get(COOKIE)
         if not token:
             return None
+        now = int(time.time())
         row = conn.execute(
-            "SELECT account_id FROM sessions WHERE token_hash = ? AND expires_at > ?",
-            (_hash(token), int(time.time())),
+            "SELECT account_id FROM sessions WHERE token_hash = ? AND expires_at > ?"
+            " AND COALESCE(last_seen_at, ?) > ?",
+            (_hash(token), now, now, now - SESSION_IDLE),
         ).fetchone()
-        return str(row["account_id"]) if row else None
+        if row is None:
+            return None
+        conn.execute(
+            "UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?", (now, _hash(token))
+        )
+        return str(row["account_id"])
 
     def current_role(account_id: str) -> str:
         row = conn.execute("SELECT role FROM accounts WHERE id = ?", (account_id,)).fetchone()
@@ -220,8 +229,9 @@ def create_app() -> Flask:
     def start_session(resp: Response, account_id: str) -> None:
         token = secrets.token_urlsafe(32)
         conn.execute(
-            "INSERT INTO sessions (token_hash, account_id, expires_at) VALUES (?, ?, ?)",
-            (_hash(token), account_id, int(time.time()) + SESSION_LIFETIME),
+            "INSERT INTO sessions (token_hash, account_id, expires_at, last_seen_at)"
+            " VALUES (?, ?, ?, ?)",
+            (_hash(token), account_id, int(time.time()) + SESSION_LIFETIME, int(time.time())),
         )
         resp.set_cookie(
             COOKIE,
