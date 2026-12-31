@@ -54,6 +54,7 @@ Solvent records what things are worth, not what happened. It has no transactions
 **Screens**
 
 22. A menu leads to the screens Overview, Holdings, Over time and Settings. Overview is the main screen. It shows where the user stands, with everything else one step away.
+23. The computer is the main device and the phone the second. On a computer the menu stands at the left edge, the screens use the full width, and controls are compact. Holdings and a single holding read like tables. On a touch screen controls are large.
 
 ## 2. Constraints
 
