@@ -18,43 +18,44 @@ Solvent records what things are worth, not what happened. It has no transactions
 2. Nobody can recover or reset a lost password.
 3. The user can lock the vault at any moment. It also locks when left idle and when the page is closed or reloaded.
 4. The user can change their password and delete their account with everything in it.
+5. Solvent tells the user when records of the vault are missing, were added or were replaced by earlier versions, and says how many. The vault still opens and a backup can still be restored. Bringing back a complete earlier state of the whole vault stays unnoticed.
 
 **Holdings**
 
-5. A holding is anything the user owns or owes, measured in a currency, a metal or a unit they name. A debt is a holding with a negative value.
-6. The user can file holdings along dimensions they define, such as Liquidity. The holdings read like a balance sheet: assets and debts side by side, the assets grouped by any dimension, each holding with its worth in the main currency, and everything adding up to the net worth.
-7. A holding that ends is either archived, which keeps its history, or deleted with all of it.
+6. A holding is anything the user owns or owes, measured in a currency, a metal or a unit they name. A debt is a holding with a negative value.
+7. The user can file holdings along dimensions they define, such as Liquidity. The holdings read like a balance sheet: assets and debts side by side, the assets grouped by any dimension, each holding with its worth in the main currency, and everything adding up to the net worth.
+8. A holding that ends is either archived, which keeps its history, or deleted with all of it.
 
 **Recording**
 
-8. The user records values by hand, for one holding or several, for today or any past date, and can correct them later. Everything recorded for one date is a recording, which the user sees in a list, opens, changes and deletes. A new recording starts from the last values. While recording all holdings, the user sees the net worth that results before saving.
-9. Every value comes from the user. Solvent never estimates one or reminds them of holdings they left alone.
-10. Everything converts into one main currency, chosen when the vault is created and fixed from then on.
-11. Solvent proposes the market rate for the recorded date, and the user can always enter their own.
-12. A recorded value or rate never changes without the user, and never without the user seeing it.
+9. The user records values by hand, for one holding or several, for today or any past date, and can correct them later. Everything recorded for one date is a recording, which the user sees in a list, opens, changes and deletes. A new recording starts from the last values. While recording all holdings, the user sees the net worth that results before saving.
+10. Every value comes from the user. Solvent never estimates one or reminds them of holdings they left alone.
+11. Everything converts into one main currency, chosen when the vault is created and fixed from then on.
+12. Solvent proposes the market rate for the recorded date, and the user can always enter their own.
+13. A recorded value or rate never changes without the user, and never without the user seeing it.
 
 **Net worth**
 
-13. The main screen shows the net worth and how it changed over a period the user chooses.
-14. The main screen charts assets above zero, debts below zero and the net worth between them. A second chart over the same period splits the assets by any dimension and shows each debt.
-15. Every value states its age, and none is flagged as too old.
-16. Money is shown in whole units. The user chooses how dates and numbers are written.
+14. The main screen shows the net worth and how it changed over a period the user chooses.
+15. The main screen charts assets above zero, debts below zero and the net worth between them. A second chart over the same period splits the assets by any dimension and shows each debt.
+16. Every value states its age, and none is flagged as too old.
+17. Money is shown in whole units. The user chooses how dates and numbers are written.
 
 **Backups**
 
-17. The user can download the vault as one file locked with their password, and restore it into the same or a newer version.
-18. Restoring replaces the whole vault or changes nothing at all.
+18. The user can download the vault as one file locked with their password, and restore it into the same or a newer version.
+19. Restoring replaces the whole vault or changes nothing at all.
 
 **Administration**
 
-19. Accounts exist only by invite.
-20. Administrators invite and remove people. They hold no vault, cannot read one and cannot reset a password. Removing an account destroys its vault.
-21. Whoever installs Solvent creates the first administrator on the machine it runs on.
+20. Accounts exist only by invite.
+21. Administrators invite and remove people. They hold no vault, cannot read one and cannot reset a password. Removing an account destroys its vault.
+22. Whoever installs Solvent creates the first administrator on the machine it runs on.
 
 **Screens**
 
-22. A menu leads to the screens Overview, Holdings, Over time and Settings. Overview is the main screen. It shows where the user stands, with everything else one step away.
-23. On a computer, the user sees the recordings, the form and the resulting net worth at the same time while recording. Over time, Settings and adding a holding use the width of the screen.
+23. A menu leads to the screens Overview, Holdings, Over time and Settings. Overview is the main screen. It shows where the user stands, with everything else one step away.
+24. On a computer, the user sees the recordings, the form and the resulting net worth at the same time while recording. Over time, Settings and adding a holding use the width of the screen.
 
 ## 2. Constraints
 
