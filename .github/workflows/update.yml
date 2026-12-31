@@ -1,0 +1,17 @@
+name: update
+on: pull_request
+permissions: {}
+jobs:
+  # An update merges once its checks pass. GitHub holds back one that changes a
+  # file in CODEOWNERS until the product owner approves it.
+  merge:
+    if: github.actor == 'dependabot[bot]' && github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - run: gh pr merge --auto --merge "$URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          URL: ${{ github.event.pull_request.html_url }}

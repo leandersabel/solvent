@@ -95,7 +95,7 @@ On failure, the build agent fixes the blockers, takes along remarks that are qui
 
 On a pull request, `check` runs `make check` and `verify` runs the reviewer, and both must pass before a merge. When the review passes, bugs it noticed on main become issues. After a push to main, it runs `make check` again.
 
-The product owner also approves every change to a file that `.github/CODEOWNERS` names. Dependabot proposes updates of dependencies, base images and actions. `check` tests them, the review is skipped, and the product owner merges them.
+The product owner also approves every change to a file that `.github/CODEOWNERS` names. Dependabot proposes updates of dependencies, base images and actions. `check` tests them, the review is skipped, and they merge by themselves, after that approval where one is needed. A new major version of Node or a new minor version of Python is a change of yours, in `mise.toml` and `Dockerfile` together.
 
 ## Deliver
 
