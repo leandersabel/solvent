@@ -10,13 +10,8 @@ set -eu
 dir=${1:?usage: advisory.sh <dir>}
 repo=${GH_REPO:?}
 
-case ${JOB:?} in
-  "build issue "*) issue=${JOB##* } ;;
-  "fix pull request "*) issue=$(sed -n "s|^${JOB##* } change/issue-\([0-9]*\).*|\1|p" "$dir/pulls") ;;
-  *) issue= ;;
-esac
-file=$dir/issues/$issue.md
-if [ ! -f "$file" ]; then exit 0; fi
+file=$("$(dirname "$0")/issue.sh" "$dir")
+if [ -z "$file" ]; then exit 0; fi
 
 grep -oE 'GHSA(-[0-9a-z]{4}){3}' "$file" | sort -u | while read -r id; do
   # Anyone can report a hole. The product owner accepts a report by making it a draft.

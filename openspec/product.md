@@ -14,7 +14,7 @@ Solvent records what things are worth, not what happened. It has no transactions
 
 **Vault**
 
-1. Each person has their own vault, readable only with their password and only in their own browser.
+1. Each person has their own vault, readable only with their password and only in their own browser. Solvent tells the user when records of the vault are missing, damaged, were added or were replaced by earlier versions, and says how many. The vault opens with every record that is readable. A backup can still be restored. Bringing back a complete earlier state of the whole vault stays unnoticed.
 2. Nobody can recover or reset a lost password.
 3. The user can lock the vault at any moment. It also locks when left idle and when the page is closed or reloaded.
 4. The user can change their password and delete their account with everything in it. The user sees the sign-ins open on their account and ends any or all of them.
@@ -50,11 +50,13 @@ Solvent records what things are worth, not what happened. It has no transactions
 19. Accounts exist only by invite.
 20. Administrators invite and remove people, and can end all sign-ins of an account without touching its vault. They hold no vault, cannot read one and cannot reset a password. Removing an account destroys its vault.
 21. Whoever installs Solvent creates the first administrator on the machine it runs on.
+22. Whoever runs Solvent can let it serve HTTPS itself, either with a certificate and key they provide, or with a certificate that Solvent gets from Let's Encrypt for their domain and renews by itself. Both are optional, and behind a reverse proxy Solvent works as before.
 
 **Screens**
 
-22. A menu leads to the screens Overview, Holdings, Over time and Settings. Overview is the main screen. It shows where the user stands, with everything else one step away.
-23. On a computer, the user sees the recordings, the form and the resulting net worth at the same time while recording. Over time, Settings and adding a holding use the width of the screen.
+23. A menu leads to the screens Overview, Holdings, Over time and Settings. Overview is the main screen. It shows where the user stands, with everything else one step away.
+24. The computer is the main device and the phone the second. On a computer the menu stands at the left edge, the screens use the full width, and controls are compact. Holdings and a single holding read like tables. On a touch screen controls are large.
+25. On a computer, the user sees the recordings, the form and the resulting net worth at the same time while recording. Over time, Settings and adding a holding use the width of the screen.
 
 ## 2. Constraints
 
@@ -64,7 +66,7 @@ Solvent records what things are worth, not what happened. It has no transactions
 - **Monitoring:** a daily check on GitHub that the rate sources still answer in the expected form. An installation reports nothing to anyone.
 - **Platform:** installs with Docker or entirely through the TrueNAS screens, with as few settings as possible. Runs in current browsers on computers, tablets and phones.
 - **Language:** English, built so that another language can be added without reworking the screens.
-- **Data location:** the user's own server. The only outside contact is the rate lookup, and only when the user records or changes something.
+- **Data location:** the user's own server. The only outside contacts are the rate lookup, and only when the user records or changes something, and Let's Encrypt, and only when the operator has chosen it.
 - **Budget:** free public rate sources only.
 
 ## 10. Quality requirements
