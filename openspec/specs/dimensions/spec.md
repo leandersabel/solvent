@@ -114,8 +114,8 @@ Solvent SHALL work fully without dimensions and with holdings that are not filed
 
 #### Scenario: No dimensions
 - **GIVEN** an open vault without dimensions
-- **WHEN** the user adds the holding "Savings" worth 1000 and updates all holdings
-- **THEN** the net worth, the list of holdings and the update form work as usual and nothing asks for a dimension
+- **WHEN** the user adds the holding "Savings" worth 1000 and records values
+- **THEN** the net worth, the list of holdings and the recording work as usual and nothing asks for a dimension
 
 #### Scenario: Holding left unfiled
 - **GIVEN** a dimension "Liquidity" with the category "Cash" and the holdings "Savings" and "Cash box"
