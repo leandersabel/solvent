@@ -135,6 +135,7 @@ test.describe("net-worth", () => {
     page,
   }) => {
     await createVault(page);
+    await addHolding(page, "Savings", "1000");
     await chooseFormats(page, { date: "31.12.2026" });
     const form = await openUpdate(page);
     await expect(form.getByLabel("Date")).toHaveValue(
@@ -250,9 +251,7 @@ test.describe("net-worth", () => {
     expect(heads[6]).toMatch(/^su/i);
   });
 
-  test("net-worth / Order of dates / No days after today", async ({
-    page,
-  }) => {
+  test("net-worth / Order of dates / No days after today", async ({ page }) => {
     await createVault(page);
     await openAdd(page);
     const calendar = await openCalendar(page.getByLabel("Date"));
@@ -320,9 +319,6 @@ test.describe("net-worth", () => {
     const box = await field.boundingBox();
     expect(box!.x).toBeGreaterThanOrEqual(0);
     expect(box!.x + box!.width).toBeLessThanOrEqual(375);
-    await typeDate(field, "7.3.2026");
-    await expect(field).toHaveValue("07.03.2026");
-
     const calendar = await openCalendar(field);
     const cal = await calendar.boundingBox();
     expect(cal!.x).toBeGreaterThanOrEqual(0);
@@ -341,6 +337,8 @@ test.describe("net-worth", () => {
     );
     const iso = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}-01`;
     await expect(field).toHaveValue(formatDate(iso, "31.12.2026"));
+    await typeDate(field, "7.3.2026");
+    await expect(field).toHaveValue("07.03.2026");
   });
 
   test("net-worth / Order of dates / Stored as year-month-day", async ({
