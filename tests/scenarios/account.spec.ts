@@ -256,6 +256,39 @@ test.describe("vault-access account", () => {
     });
   });
 
+  test("vault-access / Changing the password / Key not wrapped again", async ({
+    page,
+  }) => {
+    const { username, password } = await createVault(page);
+    await addHolding(page, "Zurich savings", "1000");
+    const stored = (await (await page.request.get("/api/account")).json())
+      .wrapped_key as string;
+    // The browser sends the right current password but the key as stored.
+    let status = 0;
+    await page.route("**/api/account/password", async (route) => {
+      const sent = route.request().postDataJSON();
+      const res = await route.fetch({
+        postData: JSON.stringify({ ...sent, wrapped_key: stored }),
+      });
+      status = res.status();
+      await route.fulfill({ response: res });
+    });
+    const account = await openAccount(page);
+    await account.getByLabel("Current password").fill(password);
+    await account.getByLabel("New password").fill(NEW);
+    await account.getByRole("button", { name: "Change password" }).click();
+    await expect(page.getByRole("alert")).toBeVisible();
+    expect(status).toBe(400);
+    await page.unroute("**/api/account/password");
+    await closeAccount(page);
+    await lock(page);
+    await signIn(page, username, NEW);
+    await expect(page.getByTestId("net-worth")).toHaveCount(0);
+    await signIn(page, username, password);
+    await goTo(page, "Holdings");
+    await expect(page.getByTestId("holding")).toContainText("Zurich savings");
+  });
+
   test("vault-access / Changing the password / Passwords stay in the browser", async ({
     page,
   }) => {

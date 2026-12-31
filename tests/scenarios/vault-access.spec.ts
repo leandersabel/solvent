@@ -333,6 +333,46 @@ test.describe("vault-access", () => {
     await other.context().close();
   });
 
+  test("vault-access / Vaults are separate / Another account signed in in the same browser", async ({
+    page,
+  }) => {
+    const first = await createVault(page);
+    await addHolding(page, "Alpha holding", "111");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+
+    // A second tab of the same browser shares the cookies of the first.
+    const tab = await page.context().newPage();
+    const second = await createVault(tab);
+    await addHolding(tab, "Beta holding", "222");
+    await expect(tab.getByTestId("holding")).toHaveCount(1);
+
+    // The first tab still shows its vault. Recording a value there is refused.
+    await openAdd(page);
+    await page.getByLabel("Name", { exact: true }).fill("Gamma holding");
+    await page.getByLabel("Value", { exact: true }).fill("333");
+    await page.getByRole("button", { name: "Add holding" }).click();
+    await expect(
+      page.getByRole("button", { name: "Open vault" }),
+    ).toBeVisible();
+    await expect(page.getByTestId("net-worth")).toHaveCount(0);
+
+    // The second account's vault opens with its own records unchanged.
+    await tab.goto("/");
+    await signIn(tab, second.username, second.password);
+    await goTo(tab, "Holdings");
+    await expect(tab.getByTestId("holding")).toHaveCount(1);
+    await expect(tab.getByTestId("holding")).toContainText("Beta holding");
+    await expect(tab.getByText("Alpha holding")).toHaveCount(0);
+    await expect(tab.getByText("Gamma holding")).toHaveCount(0);
+
+    // Nothing of the refused value reached the first account either.
+    await signIn(page, first.username, first.password);
+    await goTo(page, "Holdings");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await expect(page.getByTestId("holding")).toContainText("Alpha holding");
+    await expect(page.getByText("Gamma holding")).toHaveCount(0);
+  });
+
   test("vault-access / Limited sign-in attempts / Too many wrong passwords", async ({
     page,
     request,
