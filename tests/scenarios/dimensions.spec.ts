@@ -16,6 +16,8 @@ import {
   openDimensions,
   openHistory,
   openUpdate,
+  updateRow,
+  valueField,
   signIn,
   goTo,
   openAdd,
@@ -407,13 +409,10 @@ test.describe("dimensions", () => {
     await expect(page.getByTestId("holding")).toHaveCount(1);
     await expect(page.getByLabel(noPrompt)).toHaveCount(0);
     const form = await openUpdate(page);
-    const updateRow = form.getByTestId("update-row").filter({
-      hasText: "Savings",
-    });
-    await expect(updateRow).toContainText(/1\D?000/);
+    await expect(updateRow(page, "Savings")).toBeVisible();
     await expect(form.getByLabel(noPrompt)).toHaveCount(0);
-    await form.getByLabel("Savings", { exact: true }).fill("1200");
-    await form.getByRole("button", { name: "Save values" }).click();
+    await valueField(page, "Savings").fill("1200");
+    await page.getByRole("button", { name: "Save values" }).click();
     await goTo(page, "Holdings");
     await expect(holdingRow(page, "Savings")).toContainText(/1\D?200/);
     await goTo(page, "Overview");

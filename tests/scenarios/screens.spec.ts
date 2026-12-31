@@ -19,6 +19,12 @@ import {
   openHistory,
   openOverTime,
   openUpdate,
+  recordingForm,
+  openRecording,
+  valueField,
+  addHoldingIn,
+  mockRates,
+  rateField,
   recordValues,
   showsDate,
   signIn,
@@ -71,7 +77,7 @@ test.describe("screens", () => {
     await goTo(page, "Settings");
     await expectChrome(page, "Settings");
     await openUpdate(page, "Holdings");
-    await expectChrome(page, "update of all holdings");
+    await expectChrome(page, "a recording");
     await openAdd(page);
     await expectChrome(page, "adding a holding");
     await openHistory(page, "Savings");
@@ -131,7 +137,7 @@ test.describe("screens", () => {
     const buttons = (await page.getByRole("button").allInnerTexts())
       .map((t) => t.trim())
       .filter((t) => t && t !== "Lock" && !periodChoice.includes(t));
-    expect(buttons).toEqual(["Update all holdings"]);
+    expect(buttons).toEqual(["Record values"]);
   });
 
   test("screens / Overview / No separate figures", async ({ page }) => {
@@ -169,7 +175,7 @@ test.describe("screens", () => {
       page.getByRole("button", { name: "Add holding", exact: true }),
     ).toBeVisible();
     await expect(
-      page.getByRole("button", { name: "Update all holdings" }),
+      page.getByRole("button", { name: "Record values", exact: true }),
     ).toHaveCount(0);
   });
 
@@ -198,7 +204,7 @@ test.describe("screens", () => {
       page.getByRole("button", { name: "Add holding", exact: true }),
     ).toBeVisible();
     await expect(
-      page.getByRole("button", { name: "Update all holdings", exact: true }),
+      page.getByRole("button", { name: "Record values", exact: true }),
     ).toBeVisible();
     const archived = page.getByTestId("archived-holding");
     await expect(archived).toHaveCount(1);
@@ -277,21 +283,68 @@ test.describe("screens", () => {
   }) => {
     await savingsVault(page);
     await goTo(page, "Overview");
-    await page.getByRole("button", { name: "Update all holdings" }).click();
-    const form = page.getByRole("form", { name: "Update all holdings" });
+    await page
+      .getByRole("button", { name: "Record values", exact: true })
+      .click();
+    const form = recordingForm(page);
     await expect(form).toBeVisible();
-    await expect(page).toHaveURL(/#\/update$/);
     await expect(page.getByTestId("net-worth")).toHaveCount(0);
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(form).toHaveCount(0);
     await expect(page).toHaveURL(/#\/overview$/);
 
     await goTo(page, "Holdings");
-    await page.getByRole("button", { name: "Update all holdings" }).click();
+    await page
+      .getByRole("button", { name: "Record values", exact: true })
+      .click();
     await expect(form).toBeVisible();
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(form).toHaveCount(0);
     await expect(page).toHaveURL(/#\/holdings$/);
+  });
+
+  test("screens / Recording on a computer / Side by side", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await savingsVault(page);
+    const form = await openRecording(page, isoDate());
+    const list = page.getByTestId("recordings");
+    const result = page.getByTestId("result-net-worth");
+    for (const part of [list, form, result]) {
+      await expect(part).toBeVisible();
+      await expect(part).toBeInViewport();
+    }
+    const l = (await list.boundingBox())!;
+    const f = (await form.boundingBox())!;
+    expect(l.x + l.width).toBeLessThanOrEqual(f.x + 1);
+    expect(await hasNoHorizontalOverflow(page)).toBe(true);
+  });
+
+  test("screens / Recording on a computer / Stacked on a phone", async ({
+    page,
+  }) => {
+    await mockRates(page, { CHF: "0.9", USD: "1" });
+    await createVault(page, { currency: "CHF" });
+    const past = isoMonthsAgo(1);
+    await addHoldingIn(page, "Dollars", "100", "USD", "0.9", past);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await addHolding(page, "Savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openRecording(page, past);
+    const parts = [
+      valueField(page, "Dollars"),
+      page.getByTestId("result-net-worth"),
+      rateField(page, "USD"),
+    ];
+    for (const part of parts) {
+      await part.scrollIntoViewIfNeeded();
+      await expect(part).toBeVisible();
+      const box = await part.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(390.5);
+    }
+    expect(await hasNoHorizontalOverflow(page)).toBe(true);
   });
 
   test("screens / Screens without a menu entry / Adding a holding", async ({
@@ -508,7 +561,7 @@ test.describe("screens", () => {
       "Overview",
       page.getByTestId("net-worth"),
       page.getByTestId("chart"),
-      page.getByRole("button", { name: "Update all holdings" }),
+      page.getByRole("button", { name: "Record values", exact: true }),
       menu(page).getByRole("link", { name: "Settings", exact: true }),
     );
     await goTo(page, "Holdings");
@@ -516,7 +569,7 @@ test.describe("screens", () => {
       "Holdings",
       holdingRow(page, "Savings"),
       page.getByRole("button", { name: "Add holding", exact: true }),
-      page.getByRole("button", { name: "Update all holdings" }),
+      page.getByRole("button", { name: "Record values", exact: true }),
     );
     await defineDimensions(page, { Liquidity: ["Cash"] });
     await goTo(page, "Over time");
@@ -536,13 +589,14 @@ test.describe("screens", () => {
     );
     const form = await openUpdate(page, "Holdings");
     await usable(
-      "update of all holdings",
-      form.getByLabel("Savings", { exact: true }),
-      form.getByRole("button", { name: "Save values" }),
-      form.getByRole("button", { name: "Cancel", exact: true }),
+      "a recording",
+      valueField(page, "Savings"),
+      page.getByTestId("result-net-worth"),
+      page.getByRole("button", { name: "Save values" }),
+      page.getByRole("button", { name: "Cancel", exact: true }),
     );
-    await form.getByLabel("Savings", { exact: true }).fill("1200");
-    await form.getByRole("button", { name: "Save values" }).click();
+    await valueField(page, "Savings").fill("1200");
+    await page.getByRole("button", { name: "Save values" }).click();
     await expect(form).toHaveCount(0);
     await goTo(page, "Holdings");
     await expect(holdingRow(page, "Savings")).toContainText(/1\D?200/);
