@@ -50,11 +50,15 @@ jobs:
           fetch-depth: 0
       - id: scope
         run: |
-          if git diff --quiet "$BASE...$HEAD" -- . ':(exclude)openspec/product.md'; then
+          if [ "$DEPENDABOT" = true ] || git diff --quiet "$BASE...$HEAD" -- . ':(exclude)openspec/product.md'; then
             echo "code=false" >> "$GITHUB_OUTPUT"
           else
             echo "code=true" >> "$GITHUB_OUTPUT"
           fi
+        env:
+          # GitHub gives Dependabot no login for the reviewer. The product owner merges its updates.
+          # A push by anyone else to its branch is reviewed.
+          DEPENDABOT: ${{ github.actor == 'dependabot[bot]' && github.event.pull_request.user.login == 'dependabot[bot]' }}
       # The criteria come from main, so a change cannot loosen its own review.
       - name: Collect the criteria, the approved bugs and the last review of this pull request
         if: steps.scope.outputs.code == 'true'
