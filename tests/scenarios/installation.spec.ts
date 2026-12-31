@@ -62,6 +62,7 @@ test.describe("installation: running from source", () => {
         SOLVENT_STATIC: join(process.cwd(), "dist"),
       },
       detached: true,
+      stdio: "ignore",
     });
     try {
       expect(await waitUp(base)).toBe(true);

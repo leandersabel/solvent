@@ -48,6 +48,7 @@ async function withServer(body: (s: Server) => Promise<void>): Promise<void> {
         SOLVENT_BASE_URL: base,
       },
       detached: true,
+      stdio: "ignore",
     },
   );
   try {

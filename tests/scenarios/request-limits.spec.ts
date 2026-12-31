@@ -45,6 +45,7 @@ async function withServer(
         ...env,
       },
       detached: true,
+      stdio: "ignore",
     },
   );
   try {
