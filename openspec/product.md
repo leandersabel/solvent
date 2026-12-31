@@ -89,7 +89,7 @@ Solvent records what things are worth, not what happened. It has no transactions
 
 **Security**
 
-- Solvent MUST meet OWASP ASVS 5.0.0 level 2, apart from these accepted deviations: the password is the only sign-in factor, it is not checked against lists of leaked passwords, the server's secret key comes from the environment, and logs stay on the server.
+- Solvent MUST meet OWASP ASVS 5.0.0 level 2, apart from these accepted deviations: the password is the only sign-in factor, it cannot be reset, its strength is checked only in the browser, it is not checked against lists of leaked passwords, the server's secret key comes from the environment, and logs stay on the server.
 - Vault contents and passwords MUST stay unreadable to anyone holding the server, its disk or its database. An operator who changes the code Solvent serves is outside this protection.
 - A locked vault MUST be unreadable in the browser, and nothing that opens a vault MUST ever be stored on the device.
 - Signing in MUST NOT reveal which usernames exist.
