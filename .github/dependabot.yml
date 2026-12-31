@@ -6,12 +6,6 @@ updates:
     directory: /
     schedule:
       interval: daily
-    # The tests run on the Node and Python that mise.toml names, so both move together.
-    ignore:
-      - dependency-name: node
-        update-types: ["version-update:semver-major"]
-      - dependency-name: python
-        update-types: ["version-update:semver-major", "version-update:semver-minor"]
   - package-ecosystem: uv
     directory: /server
     schedule:
@@ -19,9 +13,10 @@ updates:
     # A release that turns out to be malicious is usually withdrawn within days.
     cooldown:
       default-days: 7
+    # A new major version comes alone, so that it cannot hold back the others.
     groups:
       server:
-        patterns: ["*"]
+        update-types: [minor, patch]
   - package-ecosystem: npm
     directory: /web
     schedule:
@@ -30,13 +25,11 @@ updates:
       default-days: 7
     groups:
       web:
-        patterns: ["*"]
+        update-types: [minor, patch]
+  # The product owner approves every change to a workflow, so these come only when an
+  # action has a known hole.
   - package-ecosystem: github-actions
     directories: [/, /.github/actions/setup]
     schedule:
       interval: weekly
-    cooldown:
-      default-days: 7
-    groups:
-      actions:
-        patterns: ["*"]
+    open-pull-requests-limit: 0

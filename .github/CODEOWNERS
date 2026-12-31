@@ -1,7 +1,6 @@
 /openspec/product.md @leandersabel
 /.github/ @leandersabel
-# What builds and publishes the image.
-/Dockerfile @leandersabel
+# What builds and publishes the image, on a machine that may publish.
 /Makefile @leandersabel
 /mise.toml @leandersabel
 /scripts/ @leandersabel
