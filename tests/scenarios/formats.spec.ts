@@ -32,7 +32,7 @@ import {
 const OLD = /\b(old|stale|outdated|overdue|expired)\b/i;
 
 test.describe("net-worth", () => {
-  test("net-worth / Format of dates / Default order", async ({ page }) => {
+  test("net-worth / Order of dates / Default order", async ({ page }) => {
     await createVault(page);
     await addHolding(page, "Savings", "1000", "2026-03-07");
     const row = holdingRow(page, "Savings");
@@ -55,25 +55,25 @@ test.describe("net-worth", () => {
     await expect(row).not.toContainText("2026-03-07");
   }
 
-  test("net-worth / Format of dates / Order chosen", async ({ page }) => {
+  test("net-worth / Order of dates / Order chosen", async ({ page }) => {
     await showsDateAs(page, "31.12.2026", "07.03.2026");
   });
 
-  test("net-worth / Format of dates / Month first", async ({ page }) => {
+  test("net-worth / Order of dates / Month first", async ({ page }) => {
     await showsDateAs(page, "12/31/2026", "03/07/2026");
   });
 
-  test("net-worth / Format of dates / Slashes with day first", async ({
+  test("net-worth / Order of dates / Slashes with day first", async ({
     page,
   }) => {
     await showsDateAs(page, "31/12/2026", "07/03/2026");
   });
 
-  test("net-worth / Format of dates / Month as a word", async ({ page }) => {
+  test("net-worth / Order of dates / Month as a word", async ({ page }) => {
     await showsDateAs(page, "31 Dec 2026", "07 Mar 2026");
   });
 
-  test("net-worth / Format of dates / Formats shown as examples", async ({
+  test("net-worth / Order of dates / Formats shown as examples", async ({
     page,
   }) => {
     await createVault(page);
@@ -95,7 +95,7 @@ test.describe("net-worth", () => {
     expect(await settings.innerText()).not.toMatch(/year-month-day/i);
   });
 
-  test("net-worth / Format of dates / Day of a rate", async ({ page }) => {
+  test("net-worth / Order of dates / Day of a rate", async ({ page }) => {
     const { saturday, friday } = pastSaturday();
     await mockRates(page, {
       CHF: { per_eur: "0.9", day: friday },
@@ -116,7 +116,7 @@ test.describe("net-worth", () => {
     expect(text).not.toContain(friday);
   });
 
-  test("net-worth / Format of dates / Date field shows the format", async ({
+  test("net-worth / Order of dates / Date field shows the format", async ({
     browser,
     baseURL,
   }) => {
@@ -131,7 +131,7 @@ test.describe("net-worth", () => {
     await context.close();
   });
 
-  test("net-worth / Format of dates / Date field in the update", async ({
+  test("net-worth / Order of dates / Date field in the update", async ({
     page,
   }) => {
     await createVault(page);
@@ -142,7 +142,7 @@ test.describe("net-worth", () => {
     );
   });
 
-  test("net-worth / Format of dates / Date field in the custom range", async ({
+  test("net-worth / Order of dates / Date field in the custom range", async ({
     page,
   }) => {
     await createVault(page);
@@ -160,7 +160,7 @@ test.describe("net-worth", () => {
     );
   });
 
-  test("net-worth / Format of dates / Typing without leading zeros", async ({
+  test("net-worth / Order of dates / Typing without leading zeros", async ({
     page,
   }) => {
     await createVault(page);
@@ -179,7 +179,7 @@ test.describe("net-worth", () => {
     await expect(holdingRow(page, "Savings")).toContainText("2026-03-07");
   });
 
-  test("net-worth / Format of dates / Typing a month as a number", async ({
+  test("net-worth / Order of dates / Typing a month as a number", async ({
     page,
   }) => {
     await createVault(page);
@@ -198,7 +198,7 @@ test.describe("net-worth", () => {
     await expect(holdingRow(page, "Savings")).toContainText("2026-03-07");
   });
 
-  test("net-worth / Format of dates / Date that cannot be read", async ({
+  test("net-worth / Order of dates / Date that cannot be read", async ({
     page,
   }) => {
     await createVault(page);
@@ -214,7 +214,7 @@ test.describe("net-worth", () => {
     await expect(page.getByTestId("holding")).toHaveCount(0);
   });
 
-  test("net-worth / Format of dates / Picking from the calendar", async ({
+  test("net-worth / Order of dates / Picking from the calendar", async ({
     page,
   }) => {
     await createVault(page);
@@ -238,7 +238,7 @@ test.describe("net-worth", () => {
     await expect(field).toHaveValue(formatDate(iso, "31.12.2026"));
   });
 
-  test("net-worth / Format of dates / Calendar starts on Monday", async ({
+  test("net-worth / Order of dates / Calendar starts on Monday", async ({
     page,
   }) => {
     await createVault(page);
@@ -250,7 +250,7 @@ test.describe("net-worth", () => {
     expect(heads[6]).toMatch(/^su/i);
   });
 
-  test("net-worth / Format of dates / No days after today", async ({
+  test("net-worth / Order of dates / No days after today", async ({
     page,
   }) => {
     await createVault(page);
@@ -282,7 +282,7 @@ test.describe("net-worth", () => {
     }
   });
 
-  test("net-worth / Format of dates / Keyboard only", async ({ page }) => {
+  test("net-worth / Order of dates / Keyboard only", async ({ page }) => {
     await createVault(page);
     await chooseFormats(page, { date: "31.12.2026" });
     await openAdd(page);
@@ -310,7 +310,7 @@ test.describe("net-worth", () => {
     await expect(field).toHaveValue("06.03.2026");
   });
 
-  test("net-worth / Format of dates / Phone width", async ({ page }) => {
+  test("net-worth / Order of dates / Phone width", async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 700 });
     await createVault(page);
     await chooseFormats(page, { date: "31.12.2026" });
@@ -343,7 +343,7 @@ test.describe("net-worth", () => {
     await expect(field).toHaveValue(formatDate(iso, "31.12.2026"));
   });
 
-  test("net-worth / Format of dates / Stored as year-month-day", async ({
+  test("net-worth / Order of dates / Stored as year-month-day", async ({
     page,
     browser,
     baseURL,
@@ -389,7 +389,7 @@ test.describe("net-worth", () => {
     );
   }
 
-  test("net-worth / Format of dates / Old vault keeps its format", async ({
+  test("net-worth / Order of dates / Old vault keeps its format", async ({
     page,
     browser,
     baseURL,
@@ -397,7 +397,7 @@ test.describe("net-worth", () => {
     await oldVaultKeeps(page, browser, baseURL, "31.12.2026");
   });
 
-  test("net-worth / Format of dates / Old month-first vault keeps its format", async ({
+  test("net-worth / Order of dates / Old month-first vault keeps its format", async ({
     page,
     browser,
     baseURL,
@@ -405,7 +405,7 @@ test.describe("net-worth", () => {
     await oldVaultKeeps(page, browser, baseURL, "12/31/2026");
   });
 
-  test("net-worth / Format of dates / Old year-first vault keeps its format", async ({
+  test("net-worth / Order of dates / Old year-first vault keeps its format", async ({
     page,
     browser,
     baseURL,
