@@ -102,6 +102,50 @@ test.describe("backups", () => {
     await expect(dimensionEl(page, "Liquidity")).toHaveCount(0);
   });
 
+  test("backups / A restore does not outlive its vault / Locked during a restore", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    const backup = await makeBackup(browser, baseURL, {
+      "Restored savings": "1250",
+    });
+    await createVault(page);
+    await addHolding(page, "Own holding", "9000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+
+    // The server takes the restore, but its answer reaches the page late.
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/api/records", async (route) => {
+      if (route.request().method() !== "PUT") return route.continue();
+      const response = await route.fetch();
+      await gate;
+      await route.fulfill({ response });
+    });
+    const sent = page.waitForRequest(
+      (r) => r.method() === "PUT" && r.url().endsWith("/api/records"),
+    );
+    await restoreBackup(page, backup.file, backup.password);
+    await sent;
+    await page.getByRole("button", { name: "Lock", exact: true }).click();
+    await expect(
+      page.getByRole("button", { name: "Open vault" }),
+    ).toBeVisible();
+    release();
+    await page.waitForTimeout(1500);
+
+    await expect(
+      page.getByRole("button", { name: "Open vault" }),
+    ).toBeVisible();
+    await expect(page.getByTestId("net-worth")).toHaveCount(0);
+    const text = await page.evaluate(
+      () => document.documentElement.textContent ?? "",
+    );
+    for (const secret of ["Restored savings", "Own holding", "1250", "9000"])
+      expect(text).not.toContain(secret);
+  });
+
   test("backups / Restore a backup / Restore into another account", async ({
     page,
     browser,

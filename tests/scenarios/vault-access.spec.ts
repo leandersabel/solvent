@@ -11,6 +11,8 @@ import {
   goTo,
   openAdd,
   menu,
+  openAccount,
+  closeAccount,
 } from "./helpers";
 
 const CONFIRM = "I understand that a lost password cannot be recovered";
@@ -565,5 +567,179 @@ test.describe("vault-access", () => {
     await expect(page.getByLabel("Name", { exact: true })).toHaveValue("");
     await expect(page.getByLabel("Value", { exact: true })).toHaveValue("");
     expect(first.username).not.toBe(second.username);
+  });
+
+  test("vault-access / An idle vault locks / Computer asleep", async ({
+    page,
+  }) => {
+    await page.clock.install();
+    await createVault(page);
+    await addHolding(page, "Sleep holding", "6417");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    // The computer sleeps: its clock moves on while the page's timers stand still.
+    await page.clock.setSystemTime(new Date(Date.now() + 8 * 3600_000));
+    await page.clock.runFor(60_000);
+    await expect(
+      page.getByRole("button", { name: "Open vault" }),
+    ).toBeVisible();
+    const text = await page.evaluate(() => document.body.innerText);
+    expect(text).not.toContain("Sleep holding");
+    expect(text).not.toContain("6417");
+    await expect(page.getByTestId("holding")).toHaveCount(0);
+  });
+
+  test("vault-access / An idle vault locks / First use after sleep", async ({
+    page,
+  }) => {
+    await page.clock.install();
+    await createVault(page);
+    await addHolding(page, "Wake holding", "6418");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await page.clock.setSystemTime(new Date(Date.now() + 8 * 3600_000));
+    await page.mouse.click(5, 5);
+    await expect(
+      page.getByRole("button", { name: "Open vault" }),
+    ).toBeVisible();
+    const text = await page.evaluate(() => document.body.innerText);
+    expect(text).not.toContain("Wake holding");
+    expect(text).not.toContain("6418");
+    await expect(page.getByTestId("holding")).toHaveCount(0);
+  });
+
+  test("vault-access / Locking a vault / Locking without a connection", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Offline holding", "3141");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await page.context().setOffline(true);
+    await lock(page);
+    await page.context().setOffline(false);
+    await expect
+      .poll(
+        async () =>
+          (
+            await page.request.get("/api/records", { failOnStatusCode: false })
+          ).status(),
+        { timeout: 20_000 },
+      )
+      .toBe(401);
+  });
+
+  test("vault-access / Locking a vault / Opening fails after the password was accepted", async ({
+    page,
+  }) => {
+    const { username, password } = await createVault(page);
+    await addHolding(page, "Unopened holding", "2718");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await lock(page);
+    await page.route("**/api/records", (route) => route.abort());
+    const accepted = page.waitForResponse("**/api/login");
+    await signIn(page, username, password);
+    expect((await accepted).status()).toBe(200);
+    await expect(page.getByTestId("net-worth")).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Open vault" }),
+    ).toBeVisible();
+    await expect
+      .poll(
+        async () =>
+          (
+            await page.request.get("/api/records", { failOnStatusCode: false })
+          ).status(),
+        { timeout: 20_000 },
+      )
+      .toBe(401);
+  });
+
+  test("vault-access / Locking a vault / The sign-in ended on the server", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Ended holding", "1618");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await openAdd(page);
+    await page.getByLabel("Name", { exact: true }).fill("Next holding");
+    await page.getByLabel("Value", { exact: true }).fill("1619");
+    // The server no longer knows this sign-in.
+    await page.context().clearCookies();
+    await page.getByRole("button", { name: "Add holding" }).click();
+    await expect(
+      page.getByRole("button", { name: "Open vault" }),
+    ).toBeVisible();
+    await expect(page.getByTestId("net-worth")).toHaveCount(0);
+    const text = await page.evaluate(() => document.body.innerText);
+    for (const secret of ["Ended holding", "1618"])
+      expect(text).not.toContain(secret);
+  });
+
+  test("vault-access / Locking a vault / Locking one tab locks the others", async ({
+    page,
+  }) => {
+    const { username, password } = await createVault(page);
+    await addHolding(page, "Shared holding", "4242");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    const tab = await page.context().newPage();
+    await tab.goto("/");
+    await signIn(tab, username, password);
+    await goTo(tab, "Holdings");
+    await expect(tab.getByTestId("holding")).toHaveCount(1);
+
+    await lock(page);
+    await expect(tab.getByRole("button", { name: "Open vault" })).toBeVisible();
+    await expect(tab.getByTestId("net-worth")).toHaveCount(0);
+    const text = await tab.evaluate(() => document.body.innerText);
+    expect(text).not.toContain("Shared holding");
+    expect(text).not.toContain("4242");
+  });
+
+  test("vault-access / Locking a vault / Closing one tab locks the others", async ({
+    page,
+  }) => {
+    const { username, password } = await createVault(page);
+    await addHolding(page, "Shared holding", "4243");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    const tab = await page.context().newPage();
+    await tab.goto("/");
+    await signIn(tab, username, password);
+    await goTo(tab, "Holdings");
+    await expect(tab.getByTestId("holding")).toHaveCount(1);
+
+    await page.close({ runBeforeUnload: true });
+    await expect(tab.getByRole("button", { name: "Open vault" })).toBeVisible();
+    await expect(tab.getByTestId("net-worth")).toHaveCount(0);
+    const text = await tab.evaluate(() => document.body.innerText);
+    expect(text).not.toContain("Shared holding");
+    expect(text).not.toContain("4243");
+  });
+
+  test("vault-access / Nothing of a visit is left behind / Backup password cleared", async ({
+    page,
+  }) => {
+    await createVault(page);
+    const account = await openAccount(page);
+    const field = account.getByLabel("Backup password", { exact: true });
+    await field.fill("left in the field");
+    await closeAccount(page);
+    const again = await openAccount(page);
+    await expect(
+      again.getByLabel("Backup password", { exact: true }),
+    ).toHaveValue("");
+  });
+
+  test("vault-access / Nothing of a visit is left behind / Invite link not kept", async ({
+    page,
+  }) => {
+    const link = invite();
+    const token = link.split("/invite/")[1]!;
+    expect(token.length).toBeGreaterThan(10);
+    await page.goto(link);
+    await expect(
+      page.getByRole("button", { name: "Create vault" }),
+    ).toBeVisible();
+    expect(page.url()).not.toContain(token);
+    await page.goto("about:blank");
+    await page.goBack();
+    expect(page.url()).not.toContain(token);
   });
 });
