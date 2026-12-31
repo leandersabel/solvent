@@ -12,10 +12,14 @@ def test_address_canonical_forms() -> None:
 
 
 def test_forwarded_entry_counts_from_the_right() -> None:
-    assert limits.client_address("10.0.0.1", "1.1.1.1, 2.2.2.2", 1) == "2.2.2.2"
-    assert limits.client_address("10.0.0.1", "1.1.1.1, 2.2.2.2", 2) == "1.1.1.1"
-    assert limits.client_address("10.0.0.1", "1.1.1.1", 0) == "10.0.0.1"
-    assert limits.client_address("10.0.0.1", "junk", 1) == "10.0.0.1"
+    net = limits.parse_networks("10.0.0.0/24, bad")
+    assert limits.client_address("10.0.0.1", "1.1.1.1, 2.2.2.2", 1, net) == "2.2.2.2"
+    assert limits.client_address("10.0.0.1", "1.1.1.1, 2.2.2.2", 2, net) == "1.1.1.1"
+    assert limits.client_address("10.0.0.1", "1.1.1.1", 0, net) == "10.0.0.1"
+    assert limits.client_address("10.0.0.1", "junk", 1, net) == "10.0.0.1"
+    assert limits.client_address("10.0.1.1", "1.1.1.1", 1, net) == "10.0.1.1"
+    assert limits.client_address("10.0.0.1", "1.1.1.1", 1) == "10.0.0.1"
+    assert limits.parse_networks("bad") == []
 
 
 def test_subkey_is_not_the_secret() -> None:

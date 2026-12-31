@@ -83,6 +83,14 @@ def create_app() -> Flask:
 
     settings = limits.Settings()
     limiter = limits.Limiter(conn, secret_key, settings)
+    forwarded_warning = limits.ForwardedWarning()
+
+    @app.before_request
+    def warn_untrusted_forwarded() -> None:
+        forwarded_warning.check(
+            request.remote_addr, request.headers.get("X-Forwarded-For"), settings
+        )
+
     limiter.sweep()
     # Every verification, real or decoy, waits for one of a few slots.
     slots = threading.BoundedSemaphore(VERIFY_SLOTS)
@@ -361,7 +369,10 @@ def create_app() -> Flask:
             return error("invalid_credentials", 401)
         name = username.strip().lower()[:64]
         address = limits.client_address(
-            request.remote_addr, request.headers.get("X-Forwarded-For"), settings.proxy_hops
+            request.remote_addr,
+            request.headers.get("X-Forwarded-For"),
+            settings.proxy_hops,
+            settings.proxy_networks,
         )
         wait = limiter.retry_after(name, address)
         if wait is not None:
@@ -410,7 +421,10 @@ def create_app() -> Flask:
             return error("unauthorized", 401)
         name = str(row["username"])
         address = limits.client_address(
-            request.remote_addr, request.headers.get("X-Forwarded-For"), settings.proxy_hops
+            request.remote_addr,
+            request.headers.get("X-Forwarded-For"),
+            settings.proxy_hops,
+            settings.proxy_networks,
         )
         wait = limiter.retry_after(name, address)
         if wait is not None:

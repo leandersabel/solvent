@@ -41,7 +41,35 @@ class Settings:
         self.address_limit = _int("SOLVENT_ADDRESS_LIMIT", 30)
         self.address_window = _int("SOLVENT_ADDRESS_WINDOW", 15 * 60)
         self.lock_seconds = _int("SOLVENT_LOCK_SECONDS", 15 * 60)
-        self.proxy_hops = max(0, _int("TRUSTED_PROXY_HOPS", 0))
+        self.proxy_networks = parse_networks(os.environ.get("TRUSTED_PROXY_ADDRESSES", ""))
+        # Counting proxies means nothing without their addresses, so no addresses trust nobody.
+        self.proxy_hops = max(0, _int("TRUSTED_PROXY_HOPS", 1 if self.proxy_networks else 0))
+        if not self.proxy_networks:
+            self.proxy_hops = 0
+
+
+Network = ipaddress.IPv4Network | ipaddress.IPv6Network
+
+
+def parse_networks(raw: str) -> list[Network]:
+    """Addresses and networks from a comma list. A bad entry is ignored, so a typo trusts nobody."""
+    found: list[Network] = []
+    for item in raw.split(","):
+        try:
+            found.append(ipaddress.ip_network(item.strip(), strict=False))
+        except ValueError:
+            continue
+    return found
+
+
+def is_trusted(peer: str | None, networks: list[Network]) -> bool:
+    try:
+        ip = ipaddress.ip_address((peer or "").strip())
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return any(ip.version == n.version and ip in n for n in networks)
 
 
 def subkey(secret: bytes) -> bytes:
@@ -62,15 +90,33 @@ def canonical_address(raw: str) -> str | None:
     return str(ip)
 
 
-def client_address(peer: str | None, forwarded: str | None, hops: int) -> str:
-    """The TCP peer, or the Nth entry from the right of X-Forwarded-For when N proxies are trusted."""
-    if hops > 0 and forwarded:
+def client_address(
+    peer: str | None, forwarded: str | None, hops: int, trusted: list[Network] | None = None
+) -> str:
+    """The TCP peer, or the Nth entry from the right of X-Forwarded-For when the peer is a trusted proxy."""
+    if hops > 0 and forwarded and is_trusted(peer, trusted or []):
         parts = [p for p in forwarded.split(",")]
         if len(parts) >= hops:
             found = canonical_address(parts[-hops])
             if found:
                 return found
     return canonical_address(peer or "") or (peer or "")
+
+
+class ForwardedWarning:
+    """Warns at most once a minute that a forwarded header came from a connection nobody trusts."""
+
+    def __init__(self) -> None:
+        self.last = 0.0
+
+    def check(self, peer: str | None, forwarded: str | None, settings: Settings) -> None:
+        if not forwarded or (settings.proxy_hops > 0 and is_trusted(peer, settings.proxy_networks)):
+            return
+        now = time.monotonic()
+        if self.last and now - self.last < 60:
+            return
+        self.last = now
+        log.warning("forwarded header from a connection that is not a trusted proxy was ignored")
 
 
 class Limiter:

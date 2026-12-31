@@ -10,6 +10,10 @@ const JSON_HEADERS = {
   "X-Solvent-Request": "1",
 };
 const SECRET = "sign-in-limits-secret";
+const PROXY = {
+  TRUSTED_PROXY_HOPS: "1",
+  TRUSTED_PROXY_ADDRESSES: "127.0.0.1,::1",
+};
 
 type Server = { base: string; db: string; dir: string; output: () => string };
 type Account = { username: string; authKey: string };
@@ -201,7 +205,7 @@ test.describe("vault-access sign-in limits", () => {
   });
 
   test("vault-access / Retry hint / Refused connection", async () => {
-    await withServer({ TRUSTED_PROXY_HOPS: "1" }, async (s) => {
+    await withServer(PROXY, async (s) => {
       const ip = "198.51.100.20";
       await lockConnection(s, ip);
       const refused = await signIn(s, "somebody", wrongKey(), ip);
@@ -212,7 +216,7 @@ test.describe("vault-access sign-in limits", () => {
   });
 
   test("vault-access / Limited sign-in attempts per connection / Many usernames from one connection", async () => {
-    await withServer({ TRUSTED_PROXY_HOPS: "1" }, async (s) => {
+    await withServer(PROXY, async (s) => {
       const a = await newAccount(s);
       const ip = "198.51.100.21";
       await lockConnection(s, ip);
@@ -223,7 +227,7 @@ test.describe("vault-access sign-in limits", () => {
   });
 
   test("vault-access / Limited sign-in attempts per connection / Another connection", async () => {
-    await withServer({ TRUSTED_PROXY_HOPS: "1" }, async (s) => {
+    await withServer(PROXY, async (s) => {
       const a = await newAccount(s);
       await lockConnection(s, "198.51.100.22");
       const other = await signIn(s, a.username, a.authKey, "198.51.100.23");
@@ -232,7 +236,7 @@ test.describe("vault-access sign-in limits", () => {
   });
 
   test("vault-access / Limited sign-in attempts per connection / Refusal ends after 15 minutes", async () => {
-    await withServer({ TRUSTED_PROXY_HOPS: "1" }, async (s) => {
+    await withServer(PROXY, async (s) => {
       const a = await newAccount(s);
       const ip = "198.51.100.24";
       await lockConnection(s, ip);
@@ -295,7 +299,7 @@ test.describe("vault-access sign-in limits", () => {
   });
 
   test("vault-access / Connections are told apart without a readable address / Database holds no address", async () => {
-    await withServer({ TRUSTED_PROXY_HOPS: "1" }, async (s) => {
+    await withServer(PROXY, async (s) => {
       const ip = "203.0.113.77";
       await signIn(
         s,
@@ -320,7 +324,7 @@ test.describe("vault-access sign-in limits", () => {
   });
 
   test("vault-access / Connections are told apart without a readable address / Trusted proxy", async () => {
-    await withServer({ TRUSTED_PROXY_HOPS: "1" }, async (s) => {
+    await withServer(PROXY, async (s) => {
       const a = await newAccount(s);
       await lockConnection(s, "203.0.113.9, 198.51.100.4");
       const first = await signIn(
@@ -349,8 +353,35 @@ test.describe("vault-access sign-in limits", () => {
     });
   });
 
+  test("vault-access / Connections are told apart without a readable address / Forwarded header from a connection that is not a trusted proxy", async () => {
+    await withServer(
+      { TRUSTED_PROXY_HOPS: "1", TRUSTED_PROXY_ADDRESSES: "192.0.2.1" },
+      async (s) => {
+        const a = await newAccount(s);
+        await lockConnection(s);
+        const refused = await signIn(s, a.username, a.authKey, "198.51.100.78");
+        expect(refused.status).toBe(429);
+      },
+    );
+  });
+
+  test("vault-access / Connections are told apart without a readable address / Forwarded address cannot be chosen by a direct client", async () => {
+    await withServer(
+      { TRUSTED_PROXY_HOPS: "1", TRUSTED_PROXY_ADDRESSES: "192.0.2.1" },
+      async (s) => {
+        const a = await newAccount(s);
+        for (let i = 0; i < 30; i++)
+          expect(
+            (await signIn(s, `nobody${i}x`, wrongKey(), `198.51.100.${i + 1}`))
+              .status,
+          ).toBe(401);
+        expect((await signIn(s, a.username, a.authKey)).status).toBe(429);
+      },
+    );
+  });
+
   test("vault-access / Connections are told apart without a readable address / Same IPv6 network", async () => {
-    await withServer({ TRUSTED_PROXY_HOPS: "1" }, async (s) => {
+    await withServer(PROXY, async (s) => {
       const a = await newAccount(s);
       await lockConnection(s, "2001:db8:1:2::1");
       const same = await signIn(
@@ -366,7 +397,7 @@ test.describe("vault-access sign-in limits", () => {
   });
 
   test("vault-access / Connections are told apart without a readable address / IPv4 written as IPv6", async () => {
-    await withServer({ TRUSTED_PROXY_HOPS: "1" }, async (s) => {
+    await withServer(PROXY, async (s) => {
       const a = await newAccount(s);
       await lockConnection(s, "203.0.113.9");
       const refused = await signIn(
@@ -380,7 +411,7 @@ test.describe("vault-access sign-in limits", () => {
   });
 
   test("vault-access / Traces of failed attempts are deleted / Limits passed", async () => {
-    await withServer({ TRUSTED_PROXY_HOPS: "1" }, async (s) => {
+    await withServer(PROXY, async (s) => {
       const a = await newAccount(s);
       await wrongPasswords(s, a.username, 1, "198.51.100.30");
       age(s, 61 * 60);
@@ -423,7 +454,7 @@ test.describe("vault-access sign-in limits", () => {
   });
 
   test("vault-access / A refusal is logged / Connection locked", async () => {
-    await withServer({ TRUSTED_PROXY_HOPS: "1" }, async (s) => {
+    await withServer(PROXY, async (s) => {
       const ip = "203.0.113.50";
       const before = s.output().length;
       await lockConnection(s, ip);
@@ -441,6 +472,46 @@ test.describe("vault-access sign-in limits", () => {
         expect(line).not.toContain(ip);
         expect(line).not.toContain("127.0.0.1");
       }
+    });
+  });
+
+  test("vault-access / An untrusted forwarded header is logged / Header without a trusted proxy", async () => {
+    await withServer({}, async (s) => {
+      await signIn(s, "nobody", wrongKey(), "198.51.100.90");
+      await new Promise((r) => setTimeout(r, 1500));
+      const warnings = s
+        .output()
+        .split("\n")
+        .filter((l) => /warn/i.test(l) && /forwarded/i.test(l));
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).not.toContain("198.51.100.90");
+      expect(warnings[0]).not.toContain("127.0.0.1");
+      expect(warnings[0]).not.toContain("::1");
+    });
+  });
+
+  test("vault-access / An untrusted forwarded header is logged / Header from a trusted proxy", async () => {
+    await withServer(PROXY, async (s) => {
+      await signIn(s, "nobody", wrongKey(), "198.51.100.91");
+      await new Promise((r) => setTimeout(r, 1500));
+      const warnings = s
+        .output()
+        .split("\n")
+        .filter((l) => /warn/i.test(l) && /forwarded/i.test(l));
+      expect(warnings).toHaveLength(0);
+    });
+  });
+
+  test("vault-access / An untrusted forwarded header is logged / Header repeated within a minute", async () => {
+    await withServer({}, async (s) => {
+      for (let i = 0; i < 5; i++)
+        await signIn(s, "nobody", wrongKey(), "198.51.100.92");
+      await new Promise((r) => setTimeout(r, 1500));
+      const warnings = s
+        .output()
+        .split("\n")
+        .filter((l) => /warn/i.test(l) && /forwarded/i.test(l));
+      expect(warnings).toHaveLength(1);
     });
   });
 

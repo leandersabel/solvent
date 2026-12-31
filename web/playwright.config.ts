@@ -22,6 +22,7 @@ export default defineConfig({
       SOLVENT_BASE_URL: `http://localhost:${PORT}`,
       SOLVENT_STATIC: "dist",
       TRUSTED_PROXY_HOPS: "1",
+      TRUSTED_PROXY_ADDRESSES: "127.0.0.1,::1",
     },
   },
 });
