@@ -47,19 +47,23 @@ if [ "$failed" -gt 0 ] && [ "$failed" -lt 3 ] && [ -z "$("$here/notice.sh" find 
   fix_main="fix main"
 fi
 
-gh pr list --author app/claude --state open --json number,headRefName,isCrossRepository,autoMergeRequest,createdAt,mergeable \
-  --jq '.[] | select((.isCrossRepository | not) and (.headRefName | startswith("change/"))) | "\(.number) \(.headRefName) \(if .autoMergeRequest then "on" else "off" end) \(.createdAt) \(.mergeable)"' \
+gh pr list --author app/claude --state open --limit 1000 --json number,headRefName,isCrossRepository,autoMergeRequest,createdAt,mergeable,mergeStateStatus \
+  --jq '.[] | select((.isCrossRepository | not) and (.headRefName | startswith("change/"))) | "\(.number) \(.headRefName) \(if .autoMergeRequest then "on" else "off" end) \(.createdAt) \(.mergeable) \(.mergeStateStatus)"' \
   > "$dir/pulls"
 
 # Only runs since the pull request was opened count, so a new attempt starts fresh.
 # While checks run, the last result is out of date, so there is nothing to fix yet.
 fix_pull=
-while read -r number branch merge opened mergeable; do
+holds=
+while read -r number branch merge opened mergeable status; do
   since="map(select(.created_at >= \"$opened\"))"
   failed=$(runs check.yml "$branch" "$since | map(select(.conclusion == \"failure\")) | length")
   latest=$(runs check.yml "$branch" "$since | .[0] | select(. != null and .conclusion != \"success\") | .id")
   result=$([ -n "$latest" ] && echo failed || echo "not failed")
-  if [ "$(running check.yml "$branch")" -gt 0 ]; then latest="" result="still running"; fi
+  passed=$(runs check.yml "$branch" "$since | .[0].conclusion == \"success\"")
+  if [ "$(running check.yml "$branch")" -gt 0 ]; then latest="" result="still running" passed=false; fi
+  # GitHub blocks a pull request that passed only while it waits for the product owner.
+  if [ "$passed" != true ] || [ "$status" != BLOCKED ]; then holds=true; fi
   echo "- Pull request $number, branch $branch: latest checks $result, $failed failed rounds, auto-merge $merge, merge $mergeable."
   if [ -n "$latest" ]; then
     gh run view "$latest" --log-failed > "$dir/$number.log" < /dev/null
@@ -74,9 +78,9 @@ while read -r number branch merge opened mergeable; do
   fi
 done < "$dir/pulls" >> "$dir/state.md"
 
-# Issues whose `product.md` edit waits for approval.
-gh pr list --state open --json headRefName,isCrossRepository \
-  --jq '[.[] | select((.isCrossRepository | not) and (.headRefName | startswith("product/issue-"))) | .headRefName | ltrimstr("product/issue-") | tonumber]' \
+# Issues whose pull request waits for approval.
+gh pr list --state open --limit 1000 --json headRefName,isCrossRepository \
+  --jq '[.[] | select((.isCrossRepository | not) and (.headRefName | test("^(change|product)/issue-[0-9]+(-|$)"))) | .headRefName | capture("/issue-(?<n>[0-9]+)").n | tonumber]' \
   > "$dir/unapproved.json"
 
 # shellcheck disable=SC2016
@@ -103,29 +107,33 @@ gh api graphql --paginate --slurp -F owner="${repo%/*}" -F name="${repo#*/}" -f 
     }
   }' > "$dir/raw.json"
 
-# Bots act through an app installed on this repository. Everyone else is
-# trusted if they may write to it.
+# Of the bots, only the agents and the workflows of this repository are trusted,
+# because anyone can make one. Everyone else is trusted if they may write to it.
 jq -r '[.. | objects | select(.__typename == "User") | .login] | unique | .[]' "$dir/raw.json" > "$dir/logins"
 while read -r login; do
   if "$here/trusted.sh" "$login" < /dev/null; then echo "$login"; fi
 done < "$dir/logins" | jq -Rn '[inputs]' > "$dir/trusted.json"
 
 jq --slurpfile trusted "$dir/trusted.json" --slurpfile unapproved "$dir/unapproved.json" '
-  def bot: .__typename == "Bot";
+  def bot: .__typename == "Bot" and (.login | IN("claude", "github-actions"));
+  # What the page does not show, the product owner did not approve.
+  def shown: gsub("<!--[\\s\\S]*?(-->|\\z)"; "") | gsub("(?m)^ {0,3}\\[[^\\]\\n]*\\]:[ \\t]*#.*$"; "")
+    | gsub("[\\x{00AD}\\x{200B}\\x{200C}\\x{200E}\\x{200F}\\x{202A}-\\x{202E}\\x{2060}-\\x{206F}\\x{FEFF}\\x{E0000}-\\x{E007F}]"; "");
   def ok: . != null and (bot or (.login as $l | $trusted[0] | index($l) != null));
   (.[0].data.repository.pinnedIssues.nodes | map(.issue.number)) as $pinned
   | [.[].data.repository.issues.nodes[]
     | (.timelineItems.nodes | map(select(.__typename == "LabeledEvent" and .label.name == "ready")) | last) as $ready
     | select($ready != null)
     # Setting labels already needs permission. An agent may approve only its own issues.
-    | select(($ready.actor | . != null and (bot | not)) or (.author | . != null and bot))
+    | select($ready.actor | ok)
+    | select(($ready.actor | bot | not) or (.author | . != null and bot))
     | select(all(.userContentEdits.nodes[]; .editedAt <= $ready.createdAt or (.editor | ok)))
     | select(all(.timelineItems.nodes[] | select(.__typename == "RenamedTitleEvent"); .createdAt <= $ready.createdAt or (.actor | ok)))
-    | {number, title, body,
+    | {number, title: (.title | shown), body: (.body | shown),
        labels: [.labels.nodes[].name],
        pinned: (.number as $n | $pinned | index($n) != null),
        blocked: [.blockedBy.nodes[] | select(.state == "OPEN") | .number],
-       comments: [.comments.nodes[] | select(.author | ok) | {createdAt, body, by: (if .author | bot then "agent" else "product owner" end)}]}
+       comments: [.comments.nodes[] | select(.author | ok) | {createdAt, body: (.body | shown), by: (if .author | bot then "agent" else "product owner" end)}]}
     | .waiting = (.labels | any(. == "question" or . == "help wanted")) or (.number as $n | $unapproved[0] | index($n) != null)]
   | sort_by([(.labels | index("bug") == null), (.pinned | not), .number])' "$dir/raw.json" > "$dir/issues.json"
 rm "$dir/raw.json" "$dir/logins" "$dir/trusted.json" "$dir/unapproved.json"
@@ -145,9 +153,9 @@ done
     + (if .pinned then ", pinned" else "" end) + ". Text: \($dir)/issues/\(.number).md"' "$dir/issues.json"
 } >> "$dir/state.md"
 
-# One change at a time: a pull request that waits for its checks or its merge
-# holds back everything else.
-if [ -s "$dir/pulls" ]; then
+# One change at a time: a pull request holds back everything else until it waits
+# only for the product owner.
+if [ -n "$fix_pull$holds" ]; then
   echo "$fix_pull"
 elif [ -n "$fix_main" ]; then
   echo "$fix_main"

@@ -82,7 +82,7 @@ jobs:
           claude_args: >-
             --permission-mode auto
             --add-dir ${{ runner.temp }}/state
-            --disallowedTools "Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh search:*)"
+            --disallowedTools "Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh search:*),Bash(gh api:*)"
           prompt: Run the QA step under Remote in AGENTS.md for the build ${{ needs.build.outputs.version }}, whose files are in dist/. The approved issues are in ${{ runner.temp }}/state/state.md.
       # The prefix keeps the message from being read as a workflow command.
       - name: Show the closing message

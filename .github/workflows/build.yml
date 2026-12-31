@@ -90,7 +90,7 @@ jobs:
             --permission-mode auto
             --add-dir ${{ runner.temp }}/state
             --allowedTools "Bash(gh pr merge --auto:*)"
-            --disallowedTools "Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh search:*)"
+            --disallowedTools "Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh search:*),Bash(gh api:*)"
           prompt: "Run the Build step under Remote in AGENTS.md. Your job: ${{ needs.assign.outputs.job }}. The state of the repository is in ${{ runner.temp }}/state/state.md."
       - id: closing
         if: ${{ !cancelled() && steps.claude.outputs.execution_file != '' }}

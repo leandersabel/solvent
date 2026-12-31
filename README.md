@@ -25,6 +25,14 @@ On TrueNAS: Apps, Discover Apps, Custom App, Install via YAML. Paste `truenas/ap
 
 The container runs as a numeric user that is not root, holds no setuid file, keeps everything but `/data` read-only to that user, and runs one server process with threads, with no container option needed.
 
+## Checking an image
+
+Every image carries a signed proof of the commit and the workflow it was built with. The GitHub CLI checks it:
+
+```sh
+gh attestation verify oci://ghcr.io/leandersabel/solvent:stable -R leandersabel/solvent
+```
+
 ## Layout
 
 - `openspec/product.md` says what the product owner wants.

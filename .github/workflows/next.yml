@@ -11,7 +11,7 @@ jobs:
       github.event.workflow_run.conclusion != 'skipped' &&
       ((contains(fromJSON('["main", "qa", "backlog"]'), github.event.workflow_run.name) && github.event.workflow_run.head_branch == 'main') ||
       (github.event.workflow_run.name == 'intent' && github.event.workflow_run.conclusion != 'success') ||
-      (github.event.workflow_run.name == 'check' && github.event.workflow_run.conclusion != 'success' &&
+      (github.event.workflow_run.name == 'check' &&
       startsWith(github.event.workflow_run.head_branch, 'change/')))
     runs-on: ubuntu-latest
     permissions:
