@@ -8,12 +8,12 @@
 ### Requirement: Format of dates
 Solvent SHALL let the user choose how dates are written from five formats, each shown in Settings as an example date: 31.12.2026, 31/12/2026, 12/31/2026, 2026-12-31 and 31 Dec 2026, for display and typing only. Dates SHALL be written 2026-12-31 until the user chooses. Every date field SHALL show and accept dates in the chosen format.
 
-#### Scenario: Default format
+#### Scenario: Default order
 - **GIVEN** a vault with a holding whose last value was recorded on 2026-03-07
 - **WHEN** the main screen is shown
 - **THEN** the date of that value reads 2026-03-07
 
-#### Scenario: Format chosen
+#### Scenario: Order chosen
 - **GIVEN** a vault with a holding whose last value was recorded on 2026-03-07
 - **WHEN** the user chooses 07.03.2026 in Settings
 - **THEN** the date of that value reads 07.03.2026
