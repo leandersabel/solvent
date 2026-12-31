@@ -58,61 +58,61 @@ Solvent SHALL accept a value written with a comma or a point as the decimal mark
 - **WHEN** the user adds the holding "First" with the value "1 000,50" and the holding "Second" with the value "1'000.50"
 - **THEN** both holdings are added and the net worth shows 2001
 
-### Requirement: Updating all holdings
-Solvent SHALL let the user enter values for all active holdings on one date in one pass. The screen SHALL show a table with the assets first, then the debts. Each row SHALL show the name, the date and age of the last value, the last value, an empty field for the new value and the unit. The date for all values SHALL stand above the table and start as today. The rates needed SHALL stand beside the table.
+### Requirement: Recording values
+Solvent SHALL let the user record values for all active holdings on one date in one pass, as a recording. The form SHALL show a table with the assets first, then the debts. Each row SHALL show the name, the unit, the field for the value and, where the holding has an earlier value than the date of the recording, the date and age of that value. The form SHALL name its recording in its title, and the rates needed SHALL stand beside the table.
 
 #### Scenario: Several values in one pass
 - **GIVEN** an open vault with the holdings "Savings" worth 1000 and "Mortgage" worth -500000
-- **WHEN** the user updates all holdings with 1200 for "Savings" and -490000 for "Mortgage"
+- **WHEN** the user records values with 1200 for "Savings" and -490000 for "Mortgage"
 - **THEN** the list of holdings shows "Savings" with 1200 and "Mortgage" with -490000, both with today as their date, and the net worth shows -488800
 
 #### Scenario: Last values in view
 - **GIVEN** an open vault with the holding "Savings" worth 1000 for a date a month ago
-- **WHEN** the user starts updating all holdings
-- **THEN** the row of "Savings" shows 1000, that date and its age
+- **WHEN** the user starts a new recording
+- **THEN** the field of "Savings" shows 1000 in gray and the row shows that date and its age
 
 #### Scenario: Assets before debts
 - **GIVEN** an open vault with the holdings "Mortgage" worth -500000 and "Savings" worth 1000, added in that order
-- **WHEN** the user starts updating all holdings
+- **WHEN** the user starts a new recording
 - **THEN** the table lists "Savings" before "Mortgage"
 
 #### Scenario: Unit in the row
 - **GIVEN** an open vault in CHF with the holding "Brokerage" in USD
-- **WHEN** the user starts updating all holdings
+- **WHEN** the user starts a new recording
 - **THEN** the row of "Brokerage" shows the unit USD beside its field
 
 #### Scenario: Not a number
-- **WHEN** the user tries to update a holding with the value "abc"
+- **WHEN** the user tries to record the value "abc" for a holding
 - **THEN** nothing is recorded and Solvent asks for a number
 
 #### Scenario: Saving fails
 - **GIVEN** an open vault while the server cannot be reached
-- **WHEN** the user updates all holdings
+- **WHEN** the user records values
 - **THEN** Solvent says it was not saved and the form keeps what the user entered
 
 #### Scenario: Cancel
 - **GIVEN** an open vault with the holding "Savings" worth 1000
-- **WHEN** the user opens the update from Overview, types 1200 for "Savings" and chooses "Cancel"
+- **WHEN** the user opens a new recording from Overview, types 1200 for "Savings", chooses "Cancel" and chooses "Discard"
 - **THEN** Overview opens and the list of holdings still shows "Savings" with 1000
 
 ### Requirement: Untouched holdings
-Solvent SHALL record a value only for holdings the user gave one for, and MUST NOT count, flag or remind about the others.
+Solvent SHALL record a value only for holdings the user gave one for or confirmed as unchanged, and MUST NOT count, flag or remind about the others. A holding the user skipped SHALL keep its last value and its age.
 
 #### Scenario: Holding left empty
 - **GIVEN** an open vault with the holdings "Savings" worth 1000 and "Mortgage" worth -500000
-- **WHEN** the user updates all holdings with 1200 for "Savings" only
-- **THEN** "Mortgage" keeps its value and date, and nothing in the list or the update form flags or counts it as missing
+- **WHEN** the user records values with 1200 for "Savings" only
+- **THEN** "Mortgage" keeps its value and date, and nothing in the list or the recording flags or counts it as missing
 
 ### Requirement: Any past date
 Solvent SHALL accept values for any past date, including dates before the holding was added.
 
 #### Scenario: Before the holding was added
 - **GIVEN** an open vault with the holding "Savings" worth 1000 for today
-- **WHEN** the user updates all holdings for a date three years ago with 800 for "Savings"
+- **WHEN** the user records values for a date three years ago with 800 for "Savings"
 - **THEN** the history of "Savings" shows 800 for that date and the list of holdings still shows 1000 for today
 
 #### Scenario: Future date
-- **WHEN** the user tries to update all holdings for tomorrow
+- **WHEN** the user tries to record values for tomorrow
 - **THEN** nothing is recorded and Solvent says the date cannot be in the future
 
 ### Requirement: Correcting values
@@ -149,7 +149,7 @@ Solvent SHALL set an archived holding to zero from the archive date and leave ev
 #### Scenario: Holding archived
 - **GIVEN** an open vault with the holdings "Savings" worth 1000 and "Cash" worth 200
 - **WHEN** the user archives "Savings"
-- **THEN** the net worth shows 200, "Savings" is no longer in the update form, and the archived holdings show "Savings" with its history
+- **THEN** the net worth shows 200, "Savings" is no longer in a new recording, and the archived holdings show "Savings" with its history
 
 ### Requirement: Deleting a holding
 Solvent SHALL delete a holding with all its history once the user confirms.
@@ -200,7 +200,7 @@ When the user records something, Solvent SHALL look up the market rate of the re
 
 #### Scenario: Rates proposed
 - **GIVEN** a vault in CHF with holdings in USD and in gold in grams, and market rates for the dates
-- **WHEN** the user starts updating all holdings
+- **WHEN** the user starts a new recording
 - **THEN** a rate field for USD and one for gold in grams each show the market rate of the date
 
 #### Scenario: Rate changed
@@ -209,13 +209,13 @@ When the user records something, Solvent SHALL look up the market rate of the re
 - **THEN** the holding counts 85 in the main currency and the history shows the rate 0.85
 
 #### Scenario: Date changed
-- **GIVEN** the form for updating all holdings is open with market rates for today
+- **GIVEN** the form of a new recording is open with market rates for today
 - **WHEN** the user changes the date to one three years ago
 - **THEN** the rate fields show the market rates of that date
 
 #### Scenario: No rate for the main currency or a named unit
 - **GIVEN** a vault with holdings in the main currency and in a named unit
-- **WHEN** the user starts updating all holdings
+- **WHEN** the user starts a new recording
 - **THEN** no market rate is proposed for either
 
 #### Scenario: Lookup fails
@@ -381,31 +381,31 @@ Each holding in the list SHALL show its value in the main currency, converted as
 - **THEN** the total of the assets is 1090
 
 ### Requirement: Moving between fields
-Solvent SHALL let the user move from one field for a new value to the next with the Tab key alone, in the order of the table, without stopping anywhere in between.
+Solvent SHALL let the user move from one field for a value to the next with the Tab key alone, in the order of the table, without stopping anywhere in between, also where a row has the button "Unchanged".
 
 #### Scenario: Tab through the fields
-- **GIVEN** an open vault with the assets "Savings" and "Gold" and the debt "Mortgage"
-- **WHEN** the user starts updating all holdings, puts the cursor in the field of "Savings" and presses Tab twice
+- **GIVEN** an open vault with the assets "Savings" and "Gold" and the debt "Mortgage", each with a value from an earlier date
+- **WHEN** the user starts a new recording, puts the cursor in the field of "Savings" and presses Tab twice
 - **THEN** the cursor is in the field of "Mortgage" after having been in the field of "Gold"
 
 ### Requirement: Resulting net worth
-While the user updates all holdings, Solvent SHALL show beside the table the net worth as it will be once the values are saved, and its change from the net worth before. It SHALL follow every entry. An entry SHALL count only once it is a valid number and has the rate it needs. Nothing SHALL be recorded before the user saves. A value for a past date SHALL change the resulting net worth only if the holding has no later value.
+While a recording is open, Solvent SHALL show beside the form the net worth on its date as it will be once saved, and its change from the recording before, or no change when none lies before. It SHALL follow every entry. An entry SHALL count only once it is a valid number and has the rate it needs. Nothing SHALL be recorded before the user saves.
 
 #### Scenario: Follows the entries
-- **GIVEN** an open vault with the holdings "Savings" worth 1000 and "Mortgage" worth -500000
-- **WHEN** the user types 1200 for "Savings"
+- **GIVEN** an open vault with the holdings "Savings" worth 1000 and "Mortgage" worth -500000 for a date a month ago
+- **WHEN** the user starts a new recording and types 1200 for "Savings"
 - **THEN** the resulting net worth shows -498800 and a change of +200
 - **AND WHEN** the user types -490000 for "Mortgage"
 - **THEN** the resulting net worth shows -488800 and a change of +10200
 
 #### Scenario: Not a number yet
-- **GIVEN** an open vault with the holding "Savings" worth 1000
-- **WHEN** the user types "12x" for "Savings"
+- **GIVEN** an open vault with the holding "Savings" worth 1000 for a date a month ago
+- **WHEN** the user starts a new recording and types "12x" for "Savings"
 - **THEN** the resulting net worth shows 1000 and a change of 0
 
 #### Scenario: Waiting for a rate
 - **GIVEN** a vault in CHF with the holding "Brokerage" in USD worth 100 for a date a month ago at the rate 1, and the rate lookup fails
-- **WHEN** the user types 200 for "Brokerage"
+- **WHEN** the user starts a new recording and types 200 for "Brokerage"
 - **THEN** the resulting net worth still shows 100
 - **AND WHEN** the user enters the rate 0.9
 - **THEN** the resulting net worth shows 180
@@ -417,27 +417,27 @@ While the user updates all holdings, Solvent SHALL show beside the table the net
 
 #### Scenario: Nothing recorded before saving
 - **GIVEN** an open vault with the holding "Savings" worth 1000
-- **WHEN** the user types 1200 for "Savings" and chooses "Cancel"
+- **WHEN** the user types 1200 for "Savings", chooses "Cancel" and chooses "Discard"
 - **THEN** the net worth on Overview shows 1000
 
 #### Scenario: Past date with a later value
 - **GIVEN** an open vault with the holdings "Savings" worth 1000 for today and "Gold" worth 500 for a month ago
-- **WHEN** the user updates all holdings for a date three months ago and types 800 for "Savings" and 300 for "Gold"
-- **THEN** the resulting net worth shows 1500 and a change of +0
+- **WHEN** the user records values for a date three months ago and types 800 for "Savings" and 300 for "Gold"
+- **THEN** the resulting net worth shows 1100 and no change
 
 #### Scenario: Past date without a later value
 - **GIVEN** an open vault with the holding "Savings" worth 1000 for a date a year ago
-- **WHEN** the user updates all holdings for a date a month ago and types 1300
+- **WHEN** the user records values for a date a month ago and types 1300
 - **THEN** the resulting net worth shows 1300 and a change of +300
 
 #### Scenario: Holdings left empty
-- **GIVEN** an open vault with the holdings "Savings" worth 1000 and "Mortgage" worth -500000
-- **WHEN** the user types 1200 for "Savings" only
+- **GIVEN** an open vault with the holdings "Savings" worth 1000 and "Mortgage" worth -500000 for a date a month ago
+- **WHEN** the user starts a new recording and types 1200 for "Savings" only
 - **THEN** the resulting net worth counts "Mortgage" at -500000 and nothing in the table flags it
 
 #### Scenario: After saving
 - **GIVEN** an open vault with the holding "Savings" worth 1000
-- **WHEN** the user types 1200 for "Savings" and chooses "Save values"
+- **WHEN** the user types 1200 for "Savings" in a new recording and chooses "Save values"
 - **THEN** Overview opens and shows the net worth 1200
 
 ### Requirement: Always in reach
@@ -445,5 +445,241 @@ On a computer, Solvent SHALL keep the resulting net worth, "Save values" and "Ca
 
 #### Scenario: Scrolling a long list
 - **GIVEN** an open vault with 40 holdings and a window of 1280 by 720 pixels
-- **WHEN** the user scrolls to the last field for a new value
+- **WHEN** the user opens a new recording and scrolls to the last field for a value
 - **THEN** the resulting net worth, "Save values" and "Cancel" are still in view
+
+### Requirement: Recordings
+Solvent SHALL treat all values recorded for one date, with their rates, as one recording, including a holding added with its own date. Recordings SHALL stand in a list left of the form, newest first, with "New recording" on top. Each entry SHALL show the date, the net worth on that date and the change from the recording before, and the open one SHALL be marked by more than colour. On a phone the list SHALL be folded away above the form.
+
+#### Scenario: Existing values are recordings
+- **GIVEN** a vault with the holding "Savings" worth 1000 for a date a month ago and worth 1200 today, and the holding "Cash" added today with 300
+- **WHEN** the user opens a new recording
+- **THEN** the list shows the recording of today before the one of a month ago, and below "New recording"
+
+#### Scenario: Entry of the list
+- **GIVEN** a vault with the holding "Savings" worth 1000 for a date a month ago and worth 1200 today
+- **WHEN** the user opens a recording
+- **THEN** the entry of today shows today's date, the net worth 1200 and the change +200, and the entry of a month ago shows 1000 and no change
+
+#### Scenario: Open recording marked
+- **GIVEN** a vault with recordings for today and for a date a month ago
+- **WHEN** the user opens the recording of a month ago
+- **THEN** its entry is marked as open in a way other than colour, and no other entry is
+
+#### Scenario: List folded on a phone
+- **GIVEN** a screen 390 pixels wide and a vault with two recordings
+- **WHEN** the user opens a recording
+- **THEN** the list is folded away above the form until the user opens it
+
+### Requirement: Opening a recording
+Solvent SHALL open any recording from the list with its values filled in exactly as entered, and its rates as recorded. The title SHALL say that it is an existing recording and name its date.
+
+#### Scenario: Recorded values filled in
+- **GIVEN** a vault with the holding "Savings" and the value "1000.50" recorded for a date a month ago
+- **WHEN** the user opens the recording of that date from the list
+- **THEN** the title names that date as an existing recording and the field of "Savings" holds "1000.50"
+
+#### Scenario: Recorded rate shown
+- **GIVEN** a vault in CHF with 100 USD recorded for a date with the rate 0.9
+- **WHEN** the user opens the recording of that date
+- **THEN** the rate field for USD shows 0.9
+
+#### Scenario: Looking makes no lookup
+- **GIVEN** a vault with a recording that holds a value in USD
+- **WHEN** the user opens that recording and changes nothing
+- **THEN** no rate lookup is made
+- **AND WHEN** the user changes a value
+- **THEN** the lookup for the date of the recording is made
+
+#### Scenario: Title of a new recording
+- **GIVEN** an open vault with a holding
+- **WHEN** the user chooses "Record values" on a day without a recording
+- **THEN** the title says that it is a new recording and names today's date
+
+### Requirement: Record values
+Solvent SHALL offer "Record values" on Overview and Holdings. It SHALL open a new recording for today, or the recording of today if there is one.
+
+#### Scenario: New recording for today
+- **GIVEN** a vault whose holdings have no value for today
+- **WHEN** the user chooses "Record values"
+- **THEN** a new recording for today is open
+
+#### Scenario: Recording of today
+- **GIVEN** a vault with the holding "Savings" and the value 1200 recorded for today
+- **WHEN** the user chooses "Record values"
+- **THEN** the recording of today is open and the field of "Savings" holds 1200
+
+### Requirement: Last values as a start
+A new recording SHALL start from the last values. For each holding without a value on the date of the recording, the field SHALL show in gray the latest value before that date, and the row SHALL name the date of that value, so that gray is not the only sign that the value is not part of the recording. A holding without an earlier value SHALL have an empty field. Typing SHALL replace the gray value.
+
+#### Scenario: Gray last value
+- **GIVEN** a vault with the holding "Savings" worth 1000 for a date a month ago
+- **WHEN** the user starts a new recording for today
+- **THEN** the field of "Savings" shows 1000 in gray and the row names the date a month ago
+
+#### Scenario: Typing replaces gray
+- **GIVEN** a new recording whose field of "Savings" shows 1000 in gray
+- **WHEN** the user types 1200
+- **THEN** the field holds 1200 and the gray value is gone
+
+#### Scenario: Latest value before the date
+- **GIVEN** a vault with the holding "Savings" worth 800 for three years ago, 900 for two years ago and 1000 for today
+- **WHEN** the user changes the date of a new recording to one year ago
+- **THEN** the field of "Savings" shows 900 in gray
+
+#### Scenario: No earlier value
+- **GIVEN** a vault with the holding "Savings" whose first value is from a month ago
+- **WHEN** the user changes the date of a new recording to three years ago
+- **THEN** the field of "Savings" is empty
+
+#### Scenario: Gray values are not recorded
+- **GIVEN** a vault with the holding "Savings" worth 1000 for a date a month ago and "Cash" worth 200
+- **WHEN** the user records values with 1200 for "Savings" only
+- **THEN** the history of "Cash" shows no value for today
+
+### Requirement: Confirming a gray value
+Solvent SHALL let the user record a gray value unchanged for the date of the recording with the button "Unchanged" in its row, or by pressing Enter in its field. Pressing Enter SHALL then move to the next field. Moving with the Tab key MUST NOT stop at the buttons. Once confirmed, the value SHALL stand in the field as entered and the row SHALL no longer offer "Unchanged".
+
+#### Scenario: Unchanged by button
+- **GIVEN** a vault with the holding "Savings" worth 1000 for a date a month ago
+- **WHEN** the user starts a new recording, chooses "Unchanged" in the row of "Savings" and saves
+- **THEN** the history of "Savings" shows 1000 for today and for a month ago
+
+#### Scenario: Unchanged by keyboard
+- **GIVEN** a vault with the holdings "Savings" worth 1000 and "Gold" worth 500 for a date a month ago
+- **WHEN** the user starts a new recording, puts the cursor in the field of "Savings" and presses Enter
+- **THEN** the field of "Savings" holds 1000, the row no longer offers "Unchanged", and the cursor is in the field of "Gold"
+
+### Requirement: Clearing a value
+Solvent SHALL remove a recorded value from its recording when the user empties its field and saves. Until then the value SHALL remain.
+
+#### Scenario: Value cleared
+- **GIVEN** a vault with the holding "Savings" worth 800 for a date a month ago and 1000 for today
+- **WHEN** the user opens the recording of today, empties the field of "Savings" and saves
+- **THEN** the list of holdings shows "Savings" with 800 and the date a month ago, and the recording of today is gone from the list
+
+#### Scenario: Not removed before saving
+- **GIVEN** a vault with the holding "Savings" worth 1000 for today
+- **WHEN** the user opens the recording of today, empties the field of "Savings" and chooses "Cancel" and "Discard"
+- **THEN** the list of holdings still shows "Savings" with 1000
+
+### Requirement: Archived holdings in recordings
+An archived holding SHALL appear in a recording only when the recording holds a value for it.
+
+#### Scenario: Archived holding with a value
+- **GIVEN** a vault with the holding "Old" worth 500 for a date a month ago, archived today
+- **WHEN** the user opens the recording of that date and then starts a new recording
+- **THEN** "Old" is in the first and not in the second
+
+### Requirement: Recording on a date that has one
+A new recording on a date that already has a recording SHALL keep what the user typed and SHALL say so in a note, with the recorded value beside each typed value that differs. Saving SHALL keep every recorded value the user did not change.
+
+#### Scenario: Note and recorded values
+- **GIVEN** a vault with the holdings "Savings" and "Cash", with "Savings" recorded as 1000 for a date a month ago
+- **WHEN** the user starts a new recording, types 1500 for "Savings" and changes the date to that date
+- **THEN** a note says that this date has a recording, the field of "Savings" still holds 1500 and shows the recorded value 1000 beside it
+
+#### Scenario: Only differing values show
+- **GIVEN** the same vault with "Savings" and "Cash" both recorded for that date, with "Cash" 200
+- **WHEN** the user has typed 1500 for "Savings" and 200 for "Cash" and changes the date to that date
+- **THEN** the recorded value is shown beside "Savings" only
+
+#### Scenario: Recorded values survive
+- **GIVEN** a vault with "Savings" recorded as 1000 and "Cash" as 200 for a date a month ago
+- **WHEN** the user starts a new recording, types 1500 for "Savings" only, changes the date to that date and saves
+- **THEN** the history shows 1500 for "Savings" and 200 for "Cash" on that date
+
+### Requirement: Calendar marks recordings
+The calendar of the date of a recording SHALL mark the days that have a recording by more than colour. Picking a marked day while the user makes a new recording and has typed nothing SHALL open the recording of that day.
+
+#### Scenario: Marked days
+- **GIVEN** a vault with a recording for a date a month ago
+- **WHEN** the user opens the calendar of a new recording and goes to that month
+- **THEN** that day is marked as having a recording, in a way other than colour, and the days around it are not
+
+#### Scenario: Picking a marked day
+- **GIVEN** a vault with a recording for a date a month ago
+- **WHEN** the user opens a new recording, opens the calendar and picks that day
+- **THEN** the recording of that day is open with its values
+
+### Requirement: Changing the date of a recording
+Solvent SHALL let the user move a whole existing recording to another date with "Change date", with the values and the rates the user typed moving along. Market rates SHALL be proposed again for the new date. A date that already has a recording MUST be refused with a message, and a date in the future too.
+
+#### Scenario: Recording moved
+- **GIVEN** a vault with the holding "Savings" worth 1000 recorded for yesterday
+- **WHEN** the user opens that recording, chooses "Change date" and moves it to three days ago
+- **THEN** the history of "Savings" shows 1000 for three days ago and no value for yesterday
+
+#### Scenario: Typed rate moves along
+- **GIVEN** a vault in CHF with 100 USD recorded for yesterday with the rate 0.9 while the market rate is 0.88
+- **WHEN** the user moves that recording to three days ago
+- **THEN** the history of that holding shows the rate 0.9 for three days ago
+
+#### Scenario: Market rate proposed again
+- **GIVEN** a vault in CHF with 100 USD recorded for yesterday with the market rate 0.88 while the market rate three days ago is 0.86
+- **WHEN** the user moves that recording to three days ago
+- **THEN** the history of that holding shows the rate 0.86 for three days ago
+
+#### Scenario: Date taken
+- **GIVEN** a vault with recordings for yesterday and for three days ago
+- **WHEN** the user tries to move the recording of yesterday to three days ago
+- **THEN** nothing moves and Solvent says that this date already has a recording
+
+### Requirement: Saving a recording
+After saving, a new recording SHALL lead to Overview with the new net worth, and an existing one SHALL stay open.
+
+#### Scenario: New recording saved
+- **GIVEN** a vault with the holding "Savings" worth 1000
+- **WHEN** the user types 1200 in a new recording and saves
+- **THEN** Overview opens with the net worth 1200
+
+#### Scenario: Existing recording saved
+- **GIVEN** a vault with the holding "Savings" worth 1000 for today
+- **WHEN** the user opens the recording of today, changes 1000 to 1100 and saves
+- **THEN** the recording of today stays open with 1100 and the list shows its net worth 1100
+
+### Requirement: Unsaved changes
+Before the user opens another recording, "New recording" or another screen, or chooses "Cancel", Solvent SHALL ask whether to save or discard unsaved changes. A recording without changes SHALL be left without asking.
+
+#### Scenario: Asked before opening another
+- **GIVEN** a vault with recordings for today and for a date a month ago
+- **WHEN** the user changes a value in the recording of today and opens the one of a month ago
+- **THEN** Solvent asks whether to save or discard
+- **AND WHEN** the user chooses "Discard"
+- **THEN** the recording of a month ago is open and the recording of today is unchanged
+
+#### Scenario: Saved from the question
+- **GIVEN** a vault with a recording of today with "Savings" worth 1000
+- **WHEN** the user changes it to 1100, opens Holdings and chooses "Save"
+- **THEN** Holdings opens and shows "Savings" with 1100
+
+#### Scenario: No question without changes
+- **GIVEN** a vault with recordings for today and for a date a month ago
+- **WHEN** the user opens the recording of today and then the one of a month ago
+- **THEN** Solvent does not ask anything
+
+### Requirement: Deleting a recording
+Solvent SHALL delete all values and rates of a recording's date once the user confirms with "Delete recording", and MUST keep the holdings.
+
+#### Scenario: Recording deleted
+- **GIVEN** a vault with the holding "Savings" worth 800 for a date a month ago and 1000 for today
+- **WHEN** the user opens the recording of today, chooses "Delete recording" and confirms
+- **THEN** the list shows no recording of today, and the list of holdings shows "Savings" with 800
+
+#### Scenario: Not confirmed
+- **GIVEN** a vault with the holding "Savings" worth 1000 for today
+- **WHEN** the user chooses "Delete recording" for today and does not confirm
+- **THEN** the recording of today and its value remain
+
+#### Scenario: Holdings stay
+- **GIVEN** a vault with the holding "Savings" whose only value is recorded for today
+- **WHEN** the user deletes the recording of today
+- **THEN** the list of holdings still shows "Savings"
+
+### Requirement: Vaults stay as they are
+Vaults and backups made before recordings SHALL keep working without a conversion.
+
+#### Scenario: Older vault
+- **GIVEN** a backup made before recordings, with values on two dates
+- **WHEN** the user restores it
+- **THEN** the list of recordings shows both dates with their net worth

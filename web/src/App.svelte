@@ -1,12 +1,13 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { SvelteSet } from "svelte/reactivity";
+  import { SvelteMap, SvelteSet } from "svelte/reactivity";
   import { ApiError, api, type OpenInvite, type AccountRow } from "./lib/api";
   import { groupAssets, sheet, worth } from "./lib/balance";
   import { chartData, hasValues, overviewData } from "./lib/chart";
   import OverviewChart from "./lib/OverviewChart.svelte";
   import OverTimeChart from "./lib/OverTimeChart.svelte";
   import { resultingNetWorth } from "./lib/update";
+  import { holdingsOf, recordedValues, recordings, valueBefore, valueOn } from "./lib/recordings";
   import { changeOver, monthsBack, netWorthOn, periodDates, type PeriodKind } from "./lib/period";
   import { format, formatUnits, parseRate, parseValue } from "./lib/money";
   import { DATE_FORMATS, age, formatDate } from "./lib/display";
@@ -39,7 +40,9 @@
     lock,
     lockOnLeave,
     openVault,
-    recordValues,
+    saveRecording,
+    moveRecording,
+    deleteRecording,
     removeValue,
     recordedRate,
     renameHolding,
@@ -93,20 +96,20 @@
   let markets = $state<Record<string, Market | "failed">>({});
   const asked = new SvelteSet<string>();
 
-  type Screen = "overview" | "holdings" | "over-time" | "settings" | "update" | "add" | "holding";
+  type Screen = "overview" | "holdings" | "over-time" | "settings" | "record" | "add" | "holding";
   const ADDRESS: Record<Screen, string> = {
     overview: "#/overview",
     holdings: "#/holdings",
     "over-time": "#/over-time",
     settings: "#/settings",
-    update: "#/update",
+    record: "#/record",
     add: "#/add",
     holding: "#/holding",
   };
   let screen = $state<Screen>("overview");
   let depth = 0;
   let cameFrom = $state<Screen | null>(null);
-  const updating = $derived(screen === "update");
+  const updating = $derived(screen === "record");
   const MENU: [Screen, string][] = [
     ["overview", "Overview"],
     ["holdings", "Holdings"],
@@ -114,6 +117,14 @@
     ["settings", "Settings"],
   ];
   let upDate = $state(today());
+  /** The date of the existing recording that is open, or null for a new recording. */
+  let recOpen = $state<string | null>(null);
+  /** The values as recorded when the open recording was opened, by holding id. */
+  let recBase = $state<Record<string, string>>({});
+  let ratesEdited = $state(false);
+  /** What to do once the user has answered the question about unsaved changes. */
+  let pending = $state<(() => void) | null>(null);
+  let deletingRec = $state(false);
   let upValues = $state<Record<string, string>>({});
   let openId = $state<string | null>(null);
   let correcting = $state<string | null>(null);
@@ -141,19 +152,32 @@
   const selected = $derived(vault?.holdings.find((h) => h.id === openId));
 
   const addUnit = $derived(unitPick === "other" ? NAMED + unitName.trim() : (unitPick ?? vault?.currency ?? ""));
-  /** The units outside the main currency that the update form needs rates for. */
+  /** The date the rows of the recording are for. */
+  const rowsDate = $derived(recOpen ?? upDate);
+  const recList = $derived(vault ? recordings(vault) : []);
+  const recDates = $derived(new Set(recList.map((r) => r.date)));
+  const recRows = $derived(vault ? (recOpen === null ? vault.holdings.filter((h) => !h.archived) : holdingsOf(vault, rowsDate)) : []);
+  /** The units outside the main currency that the recording needs rates for. */
   const upUnits = $derived.by(() => {
     const main = vault?.currency;
     const found = new SvelteSet<string>();
-    for (const h of active) {
+    for (const h of recRows) {
       const u = vault ? unitOf(vault, h) : "";
       if (u !== main) found.add(u);
     }
     return [...found];
   });
-  const upSheet = $derived(vault ? sheet(vault, active) : { assets: [] as Holding[], debts: [] as Holding[] });
-  const upResult = $derived(vault ? resultingNetWorth(vault, upValues, upRates, upDate, today()) : { net: 0n, change: 0n });
-  const upSince = $derived(active.reduce((d, h) => { const v = lastValue(h)?.date ?? ""; return v > d ? v : d; }, "") || today());
+  const upSheet = $derived(vault ? sheet(vault, recRows) : { assets: [] as Holding[], debts: [] as Holding[] });
+  /** Holdings whose recorded value the user has emptied, in an existing recording. */
+  const upCleared = $derived(new Set(Object.keys(recBase).filter((id) => !(upValues[id] ?? "").trim())));
+  const upResult = $derived(vault ? resultingNetWorth(vault, upValues, upRates, rowsDate, upCleared) : { net: 0n, change: null as bigint | null });
+  const dirty = $derived(
+    screen === "record" &&
+      (ratesEdited ||
+        (vault?.holdings ?? []).some((h) => (upValues[h.id] ?? "").trim() !== (recBase[h.id] ?? ""))),
+  );
+  const typedAny = $derived(Object.values(upValues).some((v) => (v ?? "").trim()));
+  const upSince = $derived(recList.find((r) => r.date < rowsDate)?.date);
   function signed(units: bigint): string {
     const text = formatUnits(units, vault?.formats.thousands ?? "");
     return units < 0n ? text : `+${text}`;
@@ -164,27 +188,36 @@
     return /^\d{4}-\d{2}-\d{2}$/.test(d) && d <= today();
   }
 
+  const lookups = new SvelteMap<string, Promise<void>>();
+
   function forgetMarkets() {
     markets = {};
     asked.clear();
+    lookups.clear();
   }
 
   /** Drops what is known about a date, so the next form that needs it asks again. */
   function forgetMarket(date: string) {
     asked.delete(date);
+    lookups.delete(date);
     delete markets[date];
   }
 
   /** Asks the server for the market rates of a date, once. Nothing but the date is sent. */
-  async function ensureMarket(date: string) {
-    if (asked.has(date)) return;
+  function ensureMarket(date: string): Promise<void> {
+    const known = lookups.get(date);
+    if (known) return known;
     asked.add(date);
-    try {
-      const table = await api.rates(date);
-      markets[date] = table;
-    } catch {
-      markets[date] = "failed";
-    }
+    const lookup = (async () => {
+      try {
+        const table = await api.rates(date);
+        markets[date] = table;
+      } catch {
+        markets[date] = "failed";
+      }
+    })();
+    lookups.set(date, lookup);
+    return lookup;
   }
 
   function market(unit: string, date: string): { rate: string; day: string } | null {
@@ -202,7 +235,7 @@
       void ensureMarket(date);
   });
   $effect(() => {
-    if (updating && upUnits.some(hasMarket) && validDate(upDate)) void ensureMarket(upDate);
+    if (updating && upUnits.some(hasMarket) && validDate(rowsDate) && (recOpen === null || dirty)) void ensureMarket(rowsDate);
   });
   $effect(() => {
     const v = correctingValue;
@@ -221,14 +254,14 @@
   });
   $effect(() => {
     if (!vault || !updating) return;
-    const key = upDate;
+    const key = rowsDate;
     if (key !== upKey) {
       upKey = key;
       upTouched = {};
     }
     for (const u of upUnits) {
       if (upTouched[u]) continue;
-      upRates[u] = recordedRate(vault, u, upDate)?.rate ?? market(u, upDate)?.rate ?? "";
+      upRates[u] = recordedRate(vault, u, rowsDate)?.rate ?? market(u, rowsDate)?.rate ?? "";
     }
   });
 
@@ -238,6 +271,11 @@
     upTouched = {};
     upKey = "";
     upDate = today();
+    recOpen = null;
+    recBase = {};
+    ratesEdited = false;
+    pending = null;
+    deletingRec = false;
     openId = null;
     screen = "overview";
     correcting = null;
@@ -262,6 +300,11 @@
     upTouched = {};
     upKey = "";
     upDate = today();
+    recOpen = null;
+    recBase = {};
+    ratesEdited = false;
+    pending = null;
+    deletingRec = false;
     correcting = null;
     renaming = false;
     confirmDelete = false;
@@ -277,6 +320,10 @@
 
   /** Shows a screen. The address holds only the screen's fixed name, never anything of the vault. */
   function go(next: Screen, id: string | null = null, replace = false) {
+    if (screen === "record" && dirty) {
+      pending = () => go(next, id, replace);
+      return;
+    }
     clearForms();
     const from = screen;
     openId = id;
@@ -299,9 +346,25 @@
     go(target);
   }
 
+  let restoring = false;
+
   function onPop(event: PopStateEvent) {
     const st = event.state as { screen?: Screen; id?: string | null; depth?: number; from?: Screen | null } | null;
     if (!vault || !st?.screen) return;
+    if (restoring) {
+      restoring = false;
+      return;
+    }
+    if (screen === "record" && dirty) {
+      // Stay on the recording and ask first.
+      restoring = true;
+      history.go(1);
+      pending = () => {
+        discard();
+        history.go(-1);
+      };
+      return;
+    }
     clearForms();
     screen = st.screen;
     openId = st.id ?? null;
@@ -592,13 +655,14 @@
     if (problems.length) problems = ["It was not saved. Check the connection and try again."];
   }
 
-  async function saveValues(event: SubmitEvent) {
-    event.preventDefault();
+  /** Saves the open recording. Returns whether it was saved. */
+  async function persist(): Promise<boolean> {
     const current = vault;
-    if (!current) return;
+    if (!current) return false;
     const found: string[] = [];
     const entries: { holding: Holding; value: string }[] = [];
-    for (const h of active) {
+    const date = rowsDate;
+    for (const h of recRows) {
       const typed = (upValues[h.id] ?? "").trim();
       if (!typed) continue;
       const clean = parseValue(typed);
@@ -606,25 +670,184 @@
         if (!found.includes("Enter a number.")) found.push("Enter a number.");
       } else entries.push({ holding: h, value: clean });
     }
-    if (!upDate) found.push("Enter a date.");
-    else if (upDate > today()) found.push("The date cannot be in the future.");
+    if (!date) found.push("Enter a date.");
+    else if (date > today()) found.push("The date cannot be in the future.");
     const wanted = new Set(entries.map((e) => unitOf(current, e.holding)).filter((u) => u !== current.currency));
     const toSave: { unit: string; date: string; rate: string }[] = [];
     for (const u of wanted) {
       const rate = parseRate(upRates[u] ?? "");
       if (rate === null) {
         if (!found.includes("Enter a rate.")) found.push("Enter a rate.");
-      } else toSave.push({ unit: u, date: upDate, rate });
+      } else toSave.push({ unit: u, date, rate });
     }
     problems = found;
-    if (found.length) return;
-    await mutate(async () => {
-      await saveRates(current, toSave);
-      await recordValues(current, entries, upDate);
+    if (found.length) return false;
+    const cleared = recRows.filter((h) => upCleared.has(h.id));
+    await mutate(() => saveRecording(current, date, entries, cleared, toSave));
+    if (problems.length) return false;
+    if (recOpen !== null) {
+      recBase = recordedValues(current, date);
+      upValues = { ...recBase };
+      ratesEdited = false;
+      upTouched = {};
+      upKey = "";
+    } else {
       upValues = {};
-      upDate = today();
-      go("overview");
+      ratesEdited = false;
+    }
+    return true;
+  }
+
+  async function saveValues(event: SubmitEvent) {
+    event.preventDefault();
+    const wasNew = recOpen === null;
+    if ((await persist()) && wasNew) go("overview");
+  }
+
+  async function saveAndProceed() {
+    const next = pending;
+    if (!(await persist())) return;
+    pending = null;
+    next?.();
+  }
+
+  /** Throws away what the user typed and goes back to the recording as it is saved. */
+  function discard() {
+    upValues = { ...recBase };
+    ratesEdited = false;
+    upTouched = {};
+    upKey = "";
+    pending = null;
+  }
+
+  function discardAndProceed() {
+    const next = pending;
+    discard();
+    next?.();
+  }
+
+  /** Runs an action, after asking about unsaved changes when there are any. */
+  function guard(action: () => void) {
+    if (screen === "record" && dirty) pending = action;
+    else action();
+  }
+
+  /** Opens a new recording. */
+  function newRecording(date = today()) {
+    guard(() => {
+      problems = [];
+      upValues = {};
+      upRates = {};
+      upTouched = {};
+      upKey = "";
+      ratesEdited = false;
+      recOpen = null;
+      recBase = {};
+      deletingRec = false;
+      upDate = date;
     });
+  }
+
+  /** Opens the recording of a date from the list. */
+  function openRecording(date: string, force = false) {
+    const open = () => {
+      const current = vault;
+      if (!current) return;
+      problems = [];
+      upRates = {};
+      upTouched = {};
+      upKey = "";
+      ratesEdited = false;
+      deletingRec = false;
+      forgetMarket(date);
+      recOpen = date;
+      upDate = date;
+      recBase = recordedValues(current, date);
+      upValues = { ...recBase };
+    };
+    if (force) open();
+    else guard(open);
+  }
+
+  /** "Record values": today's recording if there is one, a new one otherwise. */
+  function startRecording() {
+    go("record");
+    if (pending) return;
+    if (vault && recordings(vault).some((r) => r.date === today())) openRecording(today(), true);
+  }
+
+  /** Records a gray value unchanged, and moves to the next field if asked. */
+  function confirmGray(h: Holding, next?: HTMLElement | null) {
+    const gray = valueBefore(h, rowsDate);
+    if (!gray || (upValues[h.id] ?? "").trim()) return;
+    upValues[h.id] = gray.value;
+    next?.focus();
+  }
+
+  function fieldKey(event: KeyboardEvent, h: Holding) {
+    if (event.key !== "Enter") return;
+    const input = event.currentTarget as HTMLInputElement;
+    if (!grayOf(h) || input.value.trim()) return;
+    event.preventDefault();
+    const fields = [...(input.form?.querySelectorAll<HTMLInputElement>("input[data-field]") ?? [])];
+    confirmGray(h, fields[fields.indexOf(input) + 1]);
+  }
+
+  /** The gray value of a holding: its latest value before the date, while it has none on that date. */
+  function grayOf(h: Holding): { date: string; value: string } | undefined {
+    if (valueOn(h, rowsDate)) return undefined;
+    return valueBefore(h, rowsDate);
+  }
+
+  /** Picking a marked day in a new recording that has nothing typed opens that recording. */
+  function pickedDay(day: string) {
+    if (recOpen === null && !typedAny && recDates.has(day)) openRecording(day, true);
+  }
+
+  async function changeDate() {
+    const current = vault;
+    const from = recOpen;
+    if (!current || from === null) return;
+    const to = upDate;
+    if (!to) {
+      problems = ["Enter a date."];
+      return;
+    }
+    if (to > today()) {
+      problems = ["The date cannot be in the future."];
+      return;
+    }
+    if (to === from) return;
+    if (recDates.has(to)) {
+      problems = ["That date already has a recording."];
+      return;
+    }
+    guard(async () => {
+      const units = [...new Set(current.rates.filter((r) => r.date === from).map((r) => r.unit))];
+      await mutate(async () => {
+        if (units.some(hasMarket)) await Promise.all([ensureMarket(from), ensureMarket(to)]);
+        const rates = units.map((unit) => {
+          const old = recordedRate(current, unit, from)?.rate ?? "";
+          const atFrom = market(unit, from)?.rate;
+          const typed = atFrom === undefined || atFrom !== old;
+          return { unit, rate: typed ? old : (market(unit, to)?.rate ?? old) };
+        });
+        await moveRecording(current, from, to, rates);
+      });
+      if (!problems.length) openRecording(to, true);
+    });
+  }
+
+  async function removeRecording() {
+    const current = vault;
+    const date = recOpen;
+    if (!current || date === null) return;
+    await mutate(() => deleteRecording(current, date));
+    if (problems.length) return;
+    deletingRec = false;
+    forgetMarket(date);
+    discard();
+    startRecording();
   }
 
   /** Runs a change that talks to the server and tells the user when it was not saved. */
@@ -864,7 +1087,7 @@
   }
 
   function escape(event: KeyboardEvent) {
-    if (event.key === "Escape") confirmDelete = false;
+    if (event.key === "Escape") confirmDelete = deletingRec = false;
   }
 
   let periodKind = $state<PeriodKind>("12m");
@@ -1077,7 +1300,7 @@
           {#each MENU as [key, label] (key)}
             <a
               href={ADDRESS[key]}
-              class:current={screen === key || (key === "holdings" && (screen === "holding" || screen === "add" || screen === "update") && cameFrom !== "overview")}
+              class:current={screen === key || (key === "holdings" && (screen === "holding" || screen === "add" || screen === "record") && cameFrom !== "overview")}
               aria-current={screen === key ? "page" : undefined}
               onclick={(e) => { e.preventDefault(); if (screen !== key) go(key); }}>{label}</a>
           {/each}
@@ -1112,7 +1335,7 @@
           <p class="label">There is nothing to chart yet.</p>
         {/if}
         {#if active.length}
-          <button class="main" onclick={() => go("update")}>Update all holdings</button>
+          <button class="main" onclick={startRecording}>Record values</button>
         {:else}
           <button class="main" onclick={() => go("add")}>Add holding</button>
         {/if}
@@ -1307,74 +1530,140 @@
           {@render back_("Back", "holdings")}
         </p>
       </section>
-    {:else if screen === "update"}
-      <h1>Update all holdings</h1>
-      <section class="card">
-        <form class="upd" onsubmit={saveValues} aria-label="Update all holdings" novalidate>
-          <div class="upd-date"><DateField label="Date" bind:value={upDate} order={vault.formats.dateOrder} max={today()} /></div>
-          <div class="sheet">
-            <div class="upd-main">
-              {#each [["Assets", upSheet.assets], ["Debts", upSheet.debts]] as [title, list] (title)}
-                {#if (list as Holding[]).length}
-                  <h2>{title}</h2>
-                  <table class="upd-table">
-                    <thead>
-                      <tr><th scope="col">Holding</th><th scope="col" class="r">Last value</th><th scope="col" class="r">New value</th></tr>
-                    </thead>
-                    <tbody>
-                      {#each list as Holding[] as h (h.id)}
-                        <tr data-testid="update-row">
-                          <th scope="row"><span class="name">{h.name}</span>{#if lastValue(h)}{@render when(lastValue(h)?.date ?? "")}{/if}</th>
-                          <td class="r fig">{#if lastValue(h)}{format(lastValue(h)?.value ?? "0", vault.formats.thousands)}{/if}</td>
-                          <td class="r">
-                            <input aria-label={h.name} inputmode="decimal" autocomplete="off" bind:value={upValues[h.id]} />
-                            <span class="unit">{unitCode(unitOf(vault, h))}</span>
-                          </td>
-                        </tr>
-                      {/each}
-                    </tbody>
-                  </table>
-                {/if}
+    {:else if screen === "record"}
+      {@const title = recOpen === null ? `New recording ${formatDate(upDate || today(), vault.formats.dateOrder)}` : `Existing recording ${formatDate(recOpen, vault.formats.dateOrder)}`}
+      <h1>{title}</h1>
+      {#if pending}
+        <section class="card" role="alertdialog" aria-label="Unsaved changes">
+          <p>You have unsaved changes.</p>
+          <p class="acts">
+            <button class="main" onclick={saveAndProceed} disabled={busy}>Save</button>
+            <button class="quiet" onclick={discardAndProceed}>Discard</button>
+            <button class="quiet" onclick={() => (pending = null)}>Keep editing</button>
+          </p>
+          {#if problems.length}
+            <p role="alert">{problems.join(" ")}</p>
+          {/if}
+        </section>
+      {/if}
+      <div class="rec">
+        <details class="rec-list" open={window.innerWidth >= 900}>
+          <summary>Recordings</summary>
+          <div data-testid="recordings">
+            <button type="button" class="quiet new" onclick={() => newRecording()}>New recording</button>
+            <ul>
+              {#each recList as r (r.date)}
+                <li>
+                  <button type="button" class="quiet entry" data-testid="recording" aria-current={recOpen === r.date ? "true" : undefined} class:on={recOpen === r.date} onclick={() => openRecording(r.date)}>
+                    <span class="date">{formatDate(r.date, vault.formats.dateOrder)}{#if recOpen === r.date} <span class="open-mark">(open)</span>{/if}</span>
+                    <span class="fig" data-testid="recording-net-worth">{formatUnits(r.net, vault.formats.thousands)}</span>
+                    <span class="date" data-testid="recording-change">{r.change === null ? "" : signed(r.change)}</span>
+                  </button>
+                </li>
               {/each}
-            </div>
-            <aside class="side upd-side">
-              <section class="card">
-                <h2 class="label">Net worth with these values</h2>
-                <p class="net" data-testid="result-net-worth">{formatUnits(upResult.net, vault.formats.thousands)}</p>
-                <p><strong data-testid="result-change">{signed(upResult.change)}</strong> <span class="date">since {formatDate(upSince, vault.formats.dateOrder)}</span></p>
-                {#if problems.length}
-                  <p role="alert">{problems.join(" ")}</p>
-                {/if}
-                <p class="acts">
-                  <button class="main" disabled={busy}>Save values</button>
-                  {@render back_("Cancel", "overview")}
-                </p>
-              </section>
-              {#if upUnits.length}
-                <section class="card">
-                  <h2>Rates</h2>
-                  {#each upUnits as u (u)}
-                    <div class="row" data-testid="rate-row">
-                      <label>Rate {unitCode(u)}
-                        <input
-                          inputmode="decimal"
-                          autocomplete="off"
-                          bind:value={upRates[u]}
-                          oninput={() => (upTouched[u] = true)}
-                        />
-                      </label>
-                      {@render rateNote(recordedRate(vault, u, upDate)?.rate, market(u, upDate), upRates[u] ?? "", () => { upRates[u] = market(u, upDate)?.rate ?? ""; upTouched[u] = true; })}
-                    </div>
-                  {/each}
-                  {#if upUnits.some((u) => failed(u, upDate))}
-                    <p role="alert">The rates could not be looked up. Enter them yourself.</p>
-                  {/if}
-                </section>
-              {/if}
-            </aside>
+            </ul>
           </div>
-        </form>
-      </section>
+        </details>
+        <section class="card rec-form">
+          <form class="upd" id="rec-form" onsubmit={saveValues} aria-label={title} novalidate>
+            <div class="upd-date">
+              <DateField label="Date" bind:value={upDate} order={vault.formats.dateOrder} max={today()} marked={recDates} onpick={pickedDay} />
+              {#if recOpen !== null}
+                <button type="button" class="quiet" onclick={changeDate} disabled={busy}>Change date</button>
+              {/if}
+            </div>
+            {#if recOpen === null && recDates.has(upDate)}
+              <p class="note" data-testid="recording-note">This date already has a recording. Values you leave empty keep their recorded value, and saving replaces the ones you typed.</p>
+            {/if}
+            {#each [["Assets", upSheet.assets], ["Debts", upSheet.debts]] as [heading, list] (heading)}
+              {#if (list as Holding[]).length}
+                <h2>{heading}</h2>
+                <table class="upd-table">
+                  <thead>
+                    <tr><th scope="col">Holding</th><th scope="col" class="r">Value</th></tr>
+                  </thead>
+                  <tbody>
+                    {#each list as Holding[] as h (h.id)}
+                      {@const gray = grayOf(h)}
+                      {@const before = valueBefore(h, rowsDate)}
+                      {@const there = valueOn(h, rowsDate)}
+                      <tr data-testid="update-row">
+                        <th scope="row"><span class="name">{h.name}</span>{#if before}{@render when(before.date)}{/if}</th>
+                        <td class="r">
+                          <input
+                            aria-label={h.name}
+                            data-field
+                            inputmode="decimal"
+                            autocomplete="off"
+                            placeholder={gray ? format(gray.value, vault.formats.thousands) : ""}
+                            bind:value={upValues[h.id]}
+                            onkeydown={(e) => fieldKey(e, h)}
+                          />
+                          <span class="unit">{unitCode(unitOf(vault, h))}</span>
+                          {#if gray && !(upValues[h.id] ?? "").trim()}
+                            <button type="button" class="quiet" tabindex="-1" onclick={() => confirmGray(h)}>Unchanged</button>
+                          {/if}
+                          {#if recOpen === null && there && (upValues[h.id] ?? "").trim() && (parseValue(upValues[h.id] ?? "") ?? upValues[h.id]) !== there.value}
+                            <span class="date" data-testid="recorded-beside">Recorded: {format(there.value, vault.formats.thousands)}</span>
+                          {/if}
+                        </td>
+                      </tr>
+                    {/each}
+                  </tbody>
+                </table>
+              {/if}
+            {/each}
+          </form>
+        </section>
+        <aside class="side upd-side">
+          <section class="card">
+            <h2 class="label">Net worth on {formatDate(rowsDate || today(), vault.formats.dateOrder)}</h2>
+            <p class="net" data-testid="result-net-worth">{formatUnits(upResult.net, vault.formats.thousands)}</p>
+            <p>
+              <strong data-testid="result-change">{upResult.change === null ? "" : signed(upResult.change)}</strong>
+              {#if upSince}<span class="date">since {formatDate(upSince, vault.formats.dateOrder)}</span>{/if}
+            </p>
+            {#if problems.length && !pending}
+              <p role="alert">{problems.join(" ")}</p>
+            {/if}
+            <p class="acts">
+              <button class="main" disabled={busy} type="submit" form="rec-form">Save values</button>
+              {@render back_("Cancel", "overview")}
+              {#if recOpen !== null}
+                <button type="button" class="quiet" onclick={() => (deletingRec = true)}>Delete recording</button>
+              {/if}
+            </p>
+            {#if deletingRec}
+              <p>Delete the recording of {formatDate(recOpen ?? today(), vault.formats.dateOrder)} with all its values?</p>
+              <p class="acts">
+                <button type="button" class="quiet" onclick={removeRecording} disabled={busy}>Confirm delete</button>
+                <button type="button" class="quiet" onclick={() => (deletingRec = false)}>Keep recording</button>
+              </p>
+            {/if}
+          </section>
+          {#if upUnits.length}
+            <section class="card">
+              <h2>Rates</h2>
+              {#each upUnits as u (u)}
+                <div class="row" data-testid="rate-row">
+                  <label>Rate {unitCode(u)}
+                    <input
+                      inputmode="decimal"
+                      autocomplete="off"
+                      bind:value={upRates[u]}
+                      oninput={() => { upTouched[u] = true; ratesEdited = true; }}
+                    />
+                  </label>
+                  {@render rateNote(recordedRate(vault, u, rowsDate)?.rate, market(u, rowsDate), upRates[u] ?? "", () => { upRates[u] = market(u, rowsDate)?.rate ?? ""; upTouched[u] = true; ratesEdited = true; })}
+                </div>
+              {/each}
+              {#if upUnits.some((u) => failed(u, rowsDate))}
+                <p role="alert">The rates could not be looked up. Enter them yourself.</p>
+              {/if}
+            </section>
+          {/if}
+        </aside>
+      </div>
     {:else if screen === "add"}
       <h1>Add holding</h1>
       <section class="card">
@@ -1422,7 +1711,7 @@
         {/if}
         <button class="quiet" onclick={() => go("add")}>Add holding</button>
         {#if active.length}
-          <button class="main" onclick={() => go("update")}>Update all holdings</button>
+          <button class="main" onclick={startRecording}>Record values</button>
         {/if}
       </p>
       <div class="sheet">
@@ -1811,17 +2100,65 @@
   .upd-table .fig {
     color: var(--muted);
   }
-  .upd-main {
-    flex: 3 1 480px;
+  .rec {
+    display: grid;
+    gap: 1.5rem;
+    align-items: start;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rec > * {
     min-width: 0;
+  }
+  .rec-form {
     background: #fff;
     border-radius: 12px;
     padding: 0.5rem 1.5rem 1rem;
   }
+  .rec-list ul {
+    list-style: none;
+    margin: 0.5rem 0 0;
+    padding: 0;
+    display: grid;
+    gap: 0.25rem;
+  }
+  .rec-list li {
+    display: block;
+    padding: 0;
+  }
+  .entry {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0 0.5rem;
+    text-align: left;
+    height: auto;
+    padding: 0.4rem 0.75rem;
+  }
+  .entry.on {
+    background: #fff;
+    border-left: 4px solid var(--ink, #0b3b47);
+    font-weight: 600;
+  }
+  .entry .date:last-child {
+    grid-column: 1 / -1;
+  }
+  .note {
+    font-size: 14px;
+    color: var(--muted);
+  }
+  .upd-table td button {
+    margin-left: 0.5rem;
+  }
   @media (min-width: 900px) {
+    .rec {
+      grid-template-columns: 13rem minmax(0, 1fr) 17rem;
+    }
     .upd-side {
       position: sticky;
       top: 1rem;
+    }
+    .rec-list summary {
+      display: none;
     }
   }
   .row input {

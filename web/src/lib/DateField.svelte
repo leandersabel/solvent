@@ -2,7 +2,7 @@
   import { exampleOf, formatDate, parseDate } from "./display";
   import type { DateOrder } from "./vault";
 
-  let { label, value = $bindable(), order, max, name }: { label: string; value: string; order: DateOrder; max?: string; name?: string } = $props();
+  let { label, value = $bindable(), order, max, name, marked, onpick }: { label: string; value: string; order: DateOrder; max?: string; name?: string; marked?: ReadonlySet<string>; onpick?: (day: string) => void } = $props();
 
   const uid = $props.id();
   let text = $state("");
@@ -78,6 +78,7 @@
     invalid = false;
     open = false;
     button?.focus();
+    onpick?.(day);
   }
   function keys(e: KeyboardEvent) {
     const by: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
@@ -130,7 +131,7 @@
                 <td>
                   {#if day}
                     {@const full = iso(shown.y, shown.m, day)}
-                    <button type="button" data-day={full} class:on={full === value} tabindex={full === focused ? 0 : -1} disabled={!!max && full > max} onclick={() => pick(full)}>{day}</button>
+                    <button type="button" data-day={full} data-recorded={marked?.has(full) ? "true" : undefined} aria-label={marked?.has(full) ? `${day}, recording` : undefined} class:on={full === value} class:recorded={marked?.has(full)} tabindex={full === focused ? 0 : -1} disabled={!!max && full > max} onclick={() => pick(full)}>{day}{#if marked?.has(full)}<span class="dot" aria-hidden="true">•</span>{/if}</button>
                   {/if}
                 </td>
               {/each}
@@ -152,6 +153,8 @@
   th { font-weight: 500; font-size: 0.8em; padding: 0.25rem 0; }
   td button { width: 100%; min-height: 2.5rem; border: 0; background: none; border-radius: 0.4rem; cursor: pointer; }
   td button.on { background: var(--accent, #2563eb); color: #fff; }
+  .dot { display: block; line-height: 0.5; font-size: 1.2em; }
+  td button.recorded { font-weight: 700; }
   td button:disabled { opacity: 0.35; cursor: default; }
   .error { margin: 0; color: var(--danger, #b00020); font-size: 0.9em; }
 </style>

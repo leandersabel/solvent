@@ -23,6 +23,8 @@ import {
   openAccount,
   openHistory,
   openUpdate,
+  rateField,
+  recordingDate,
   pastSaturday,
   signIn,
   updateAll,
@@ -105,12 +107,10 @@ test.describe("net-worth", () => {
     await addHoldingIn(page, "Dollars", "100", "USD", "0.9", isoDate(-60));
     await expect(page.getByTestId("holding")).toHaveCount(1);
     await chooseFormats(page, { date: "31.12.2026" });
-    const form = await openUpdate(page);
-    await fillDate(form.getByLabel("Date"), saturday, "31.12.2026");
-    const row = form.getByTestId("rate-row");
-    await expect(row.getByLabel("Rate USD", { exact: true })).toHaveValue(
-      "0.9",
-    );
+    await openUpdate(page);
+    await fillDate(recordingDate(page), saturday, "31.12.2026");
+    const row = page.getByTestId("rate-row");
+    await expect(rateField(page, "USD")).toHaveValue("0.9");
     const text = await row.innerText();
     expect(text).toContain(`Rate of ${formatDate(friday, "31.12.2026")}`);
     expect(text).not.toContain(friday);
@@ -137,8 +137,8 @@ test.describe("net-worth", () => {
     await createVault(page);
     await addHolding(page, "Savings", "1000");
     await chooseFormats(page, { date: "31.12.2026" });
-    const form = await openUpdate(page);
-    await expect(form.getByLabel("Date")).toHaveValue(
+    await openUpdate(page);
+    await expect(recordingDate(page)).toHaveValue(
       formatDate(isoDate(), "31.12.2026"),
     );
   });

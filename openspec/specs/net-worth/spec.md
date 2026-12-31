@@ -106,7 +106,7 @@ Solvent SHALL let the user choose how dates are written from five formats, each 
 
 #### Scenario: Day of a rate
 - **GIVEN** a vault with a holding in USD and the date format 31.12.2026
-- **WHEN** the user updates all holdings for a Saturday and the rate proposed is that of the Friday before, 2026-03-06
+- **WHEN** the user records values for a Saturday and the rate proposed is that of the Friday before, 2026-03-06
 - **THEN** the note on the rate names the day as 06.03.2026
 
 #### Scenario: Date field shows the format
@@ -116,7 +116,7 @@ Solvent SHALL let the user choose how dates are written from five formats, each 
 
 #### Scenario: Date field in the update
 - **GIVEN** a vault with the date format 31.12.2026
-- **WHEN** the user starts updating all holdings
+- **WHEN** the user starts a new recording
 - **THEN** the date field shows today as 31.12.2026
 
 #### Scenario: Date field in the custom range
