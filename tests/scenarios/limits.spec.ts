@@ -412,4 +412,172 @@ c.execute("update sessions set expires_at=? where account_id=?",(int(time.time()
       spawnSync("docker", ["rm", "-f", name]);
     }
   });
+
+  type Device = { cookie: string };
+  type Rec = { id: string; version: number; type?: string };
+
+  const rec = (r: Rec) => ({
+    id: r.id,
+    type: r.type ?? "holding",
+    version: r.version,
+    schema_version: 1,
+    data: `data-${r.id}-${r.version}`,
+  });
+
+  /** Registers an account with records and returns its first sign-in and its credentials. */
+  async function restoreAccount(records: Rec[]) {
+    const token = invite().split("/").pop();
+    const username = `rst${randomBytes(6).toString("hex")}`;
+    const authKey = randomBytes(32).toString("base64");
+    const res = await fetch(`${BASE}/api/register`, {
+      method: "POST",
+      headers: JSON_HEADERS,
+      body: JSON.stringify({
+        username,
+        token,
+        account_id: `acc-${randomBytes(8).toString("hex")}`,
+        salt: randomBytes(16).toString("base64"),
+        auth_key: authKey,
+        wrapped_key: "wrapped",
+        records: records.map(rec),
+      }),
+    });
+    expect(res.status).toBe(200);
+    const first: Device = {
+      cookie: res.headers.getSetCookie()[0].split(";")[0],
+    };
+    const signIn = async (): Promise<Device> => {
+      const r = await fetch(`${BASE}/api/login`, {
+        method: "POST",
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ username, auth_key: authKey }),
+      });
+      expect(r.status).toBe(200);
+      return { cookie: r.headers.getSetCookie()[0].split(";")[0] };
+    };
+    return { first, signIn };
+  }
+
+  const load = async (d: Device) => {
+    const r = await fetch(`${BASE}/api/records`, {
+      headers: { Cookie: d.cookie },
+    });
+    expect(r.status).toBe(200);
+    return ((await r.json()) as { records: { id: string; version: number }[] })
+      .records;
+  };
+  const state = async (d: Device) =>
+    (await load(d))
+      .map((r) => `${r.id}@${r.version}`)
+      .sort()
+      .join(",");
+
+  const restore = (d: Device, records: Rec[]) =>
+    fetch(`${BASE}/api/records`, {
+      method: "PUT",
+      headers: { ...JSON_HEADERS, Cookie: d.cookie },
+      body: JSON.stringify({ records: records.map(rec) }),
+    });
+
+  const save = (d: Device, r: Rec) =>
+    fetch(`${BASE}/api/records/${r.id}`, {
+      method: "PUT",
+      headers: { ...JSON_HEADERS, Cookie: d.cookie },
+      body: JSON.stringify(rec(r)),
+    });
+
+  const settings = (version = 1): Rec => ({
+    id: "settings-1",
+    type: "settings",
+    version,
+  });
+
+  test("vault-access / A restore outdates earlier sign-ins / Outdated device saves a changed record", async () => {
+    const { first, signIn } = await restoreAccount([
+      settings(),
+      { id: "holding-1", version: 3 },
+    ]);
+    const second = await signIn();
+    await load(first);
+    await load(second);
+    expect(
+      (await restore(first, [settings(), { id: "holding-1", version: 1 }]))
+        .status,
+    ).toBe(200);
+    const res = await save(second, { id: "holding-1", version: 4 });
+    expect(res.status).toBe(409);
+    expect(await state(first)).toBe("holding-1@1,settings-1@1");
+  });
+
+  test("vault-access / A restore outdates earlier sign-ins / Outdated device adds a record", async () => {
+    const { first, signIn } = await restoreAccount([
+      settings(),
+      { id: "holding-1", version: 1 },
+      { id: "holding-2", version: 1 },
+    ]);
+    const second = await signIn();
+    await load(first);
+    await load(second);
+    expect(
+      (await restore(first, [settings(), { id: "holding-1", version: 1 }]))
+        .status,
+    ).toBe(200);
+    const res = await save(second, { id: "holding-3", version: 1 });
+    expect(res.status).toBe(409);
+    expect(await state(first)).toBe("holding-1@1,settings-1@1");
+  });
+
+  test("vault-access / A restore outdates earlier sign-ins / Outdated device deletes a record", async () => {
+    const { first, signIn } = await restoreAccount([
+      settings(),
+      { id: "holding-1", version: 1 },
+    ]);
+    const second = await signIn();
+    await load(first);
+    await load(second);
+    expect(
+      (await restore(first, [settings(), { id: "holding-1", version: 1 }]))
+        .status,
+    ).toBe(200);
+    const res = await fetch(`${BASE}/api/records/holding-1`, {
+      method: "DELETE",
+      headers: { ...JSON_HEADERS, Cookie: second.cookie },
+    });
+    expect(res.status).toBe(409);
+    expect(await state(first)).toBe("holding-1@1,settings-1@1");
+  });
+
+  test("vault-access / A restore outdates earlier sign-ins / Outdated device loads again", async () => {
+    const { first, signIn } = await restoreAccount([
+      settings(),
+      { id: "holding-1", version: 3 },
+    ]);
+    const second = await signIn();
+    await load(first);
+    await load(second);
+    expect(
+      (await restore(first, [settings(), { id: "holding-1", version: 1 }]))
+        .status,
+    ).toBe(200);
+    expect(await state(second)).toBe("holding-1@1,settings-1@1");
+    const res = await save(second, { id: "holding-1", version: 2 });
+    expect(res.status).toBe(200);
+    expect(await state(second)).toBe("holding-1@2,settings-1@1");
+  });
+
+  test("vault-access / A restore outdates earlier sign-ins / Sign-in after a restore", async () => {
+    const { first, signIn } = await restoreAccount([
+      settings(),
+      { id: "holding-1", version: 3 },
+    ]);
+    await load(first);
+    expect(
+      (await restore(first, [settings(), { id: "holding-1", version: 1 }]))
+        .status,
+    ).toBe(200);
+    const again = await signIn();
+    const res = await save(again, { id: "holding-1", version: 2 });
+    expect(res.status).toBe(200);
+    expect(await state(again)).toBe("holding-1@2,settings-1@1");
+  });
 });

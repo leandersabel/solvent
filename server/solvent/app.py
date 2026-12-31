@@ -237,9 +237,15 @@ def create_app() -> Flask:
     def start_session(resp: Response, account_id: str) -> None:
         token = secrets.token_urlsafe(32)
         conn.execute(
-            "INSERT INTO sessions (token_hash, account_id, expires_at, last_seen_at)"
-            " VALUES (?, ?, ?, ?)",
-            (_hash(token), account_id, int(time.time()) + SESSION_LIFETIME, int(time.time())),
+            "INSERT INTO sessions (token_hash, account_id, expires_at, last_seen_at, seen_restores)"
+            " VALUES (?, ?, ?, ?, (SELECT restores FROM accounts WHERE id = ?))",
+            (
+                _hash(token),
+                account_id,
+                int(time.time()) + SESSION_LIFETIME,
+                int(time.time()),
+                account_id,
+            ),
         )
         resp.set_cookie(
             COOKIE,
@@ -250,6 +256,27 @@ def create_app() -> Flask:
             samesite="Lax",
             path="/",
         )
+
+    def see_restores(account: str) -> None:
+        """Marks that this sign-in has loaded the records as they are now."""
+        conn.execute(
+            "UPDATE sessions SET seen_restores = (SELECT restores FROM accounts WHERE id = ?)"
+            " WHERE token_hash = ?",
+            (account, _hash(request.cookies.get(COOKIE, ""))),
+        )
+
+    def outdated(account: str) -> bool:
+        """Whether a restore happened since this sign-in loaded the records.
+
+        Versions cannot tell: a restore resets them, and an outdated device may
+        add records the restore removed.
+        """
+        row = conn.execute(
+            "SELECT 1 FROM sessions s JOIN accounts a ON a.id = s.account_id"
+            " WHERE s.token_hash = ? AND s.seen_restores != a.restores AND a.id = ?",
+            (_hash(request.cookies.get(COOKIE, "")), account),
+        ).fetchone()
+        return row is not None
 
     def body() -> Json | None:
         data = request.get_json(silent=True)
@@ -611,6 +638,7 @@ def create_app() -> Flask:
         account, refused = vault_owner()
         if refused or account is None:
             return refused or error("unauthorized", 401)
+        see_restores(account)
         rows = conn.execute(
             "SELECT id, type, version, schema_version, data FROM records WHERE account_id = ?",
             (account,),
@@ -637,7 +665,12 @@ def create_app() -> Flask:
         if sum(len(r["data"].encode()) for r in good) > MAX_ACCOUNT_BYTES:
             return error("too_large", 413)
         conn.execute("BEGIN IMMEDIATE")
+        if outdated(account):
+            conn.execute("ROLLBACK")
+            return error("stale", 409)
         try:
+            conn.execute("UPDATE accounts SET restores = restores + 1 WHERE id = ?", (account,))
+            see_restores(account)
             conn.execute("DELETE FROM records WHERE account_id = ?", (account,))
             conn.executemany(
                 "INSERT INTO records (account_id, id, type, version, schema_version, data) "
@@ -663,6 +696,9 @@ def create_app() -> Flask:
         if rec is None or rec["id"] != record_id:
             return error("invalid", 400)
         conn.execute("BEGIN IMMEDIATE")
+        if outdated(account):
+            conn.execute("ROLLBACK")
+            return error("stale", 409)
         existing = conn.execute(
             "SELECT version, LENGTH(CAST(data AS BLOB)) AS size FROM records "
             "WHERE account_id = ? AND id = ?",
@@ -697,6 +733,8 @@ def create_app() -> Flask:
             return refused or error("unauthorized", 401)
         if not ID_PATTERN.match(record_id):
             return error("invalid", 400)
+        if outdated(account):
+            return error("stale", 409)
         conn.execute("DELETE FROM records WHERE account_id = ? AND id = ?", (account, record_id))
         return jsonify({})
 
