@@ -270,7 +270,7 @@ test.describe("vault-access", () => {
         method: "PUT",
         headers: JSON_HEADERS,
         body: JSON.stringify({
-          records: [record("big-one", "settings", 1, "x".repeat(MIB))],
+          records: [record("big-record-1", "settings", 1, "x".repeat(MIB))],
         }),
       });
       expect([401, 413]).toContain(res.status);
@@ -288,8 +288,10 @@ test.describe("vault-access", () => {
     await withServer({}, async (s) => {
       const a = await register(s);
       const records = [record("settings-one", "settings", 1, "s")];
-      for (let i = 0; i < 17; i++)
-        records.push(record(`held-${i}`, "holding", 1, "x".repeat(60_000)));
+      for (let i = 0; i < 18; i++)
+        records.push(
+          record(`held-record-${i}`, "holding", 1, "x".repeat(60_000)),
+        );
       const body = JSON.stringify({ records });
       expect(body.length).toBeGreaterThan(MIB);
       const res = await fetch(`${s.base}/api/records`, {
@@ -298,7 +300,7 @@ test.describe("vault-access", () => {
         body,
       });
       expect(res.status).toBe(200);
-      expect(recordState(s, a)).toMatch(/^\(18, /);
+      expect(recordState(s, a)).toMatch(/^\(19, /);
     });
   });
 
