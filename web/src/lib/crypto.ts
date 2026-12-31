@@ -147,6 +147,17 @@ function recordAad(m: RecordMeta): Uint8Array<ArrayBuffer> {
   );
 }
 
+const PAD = 256;
+
+/** JSON ignores trailing spaces, so padding keeps the record readable and hides its length. */
+function padded(content: unknown): Uint8Array<ArrayBuffer> {
+  const bytes = enc.encode(JSON.stringify(content));
+  const out = new Uint8Array(Math.max(1, Math.ceil(bytes.length / PAD)) * PAD);
+  out.fill(0x20);
+  out.set(bytes);
+  return out;
+}
+
 export async function sealRecord(
   key: CryptoKey,
   meta: RecordMeta,
@@ -157,7 +168,7 @@ export async function sealRecord(
     await subtle().encrypt(
       { name: "AES-GCM", iv, additionalData: recordAad(meta) },
       key,
-      enc.encode(JSON.stringify(content)),
+      padded(content),
     ),
   );
   const joined = new Uint8Array(12 + ct.length);
