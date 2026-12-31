@@ -88,7 +88,12 @@ export async function makeBackup(vault: Vault): Promise<BackupFile> {
   }));
   const manifest = await sealRecord(
     vault.key,
-    { accountId: vault.accountId, type: "manifest", id: MANIFEST_ID, version: 1 },
+    {
+      accountId: vault.accountId,
+      type: "manifest",
+      id: MANIFEST_ID,
+      version: 1,
+    },
     list,
   );
   return {
@@ -184,7 +189,8 @@ export async function restoreBackup(
       if (
         !Array.isArray(list) ||
         !list.every(
-          (e) => isObj(e) && isText(e.id) && isText(e.type) && isCount(e.version),
+          (e) =>
+            isObj(e) && isText(e.id) && isText(e.type) && isCount(e.version),
         ) ||
         !sameList(list as Entry[], file.records)
       )
