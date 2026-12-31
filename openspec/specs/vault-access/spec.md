@@ -130,12 +130,17 @@ The password and readable vault contents MUST NOT leave the browser.
 - **THEN** they do not contain the password, "Zurich savings" or "98765.43"
 
 ### Requirement: Vaults are separate
-Solvent MUST NOT give one account the stored data of another, not even encrypted.
+Solvent MUST NOT give one account the stored data of another, not even encrypted. Solvent MUST NOT let a request change or read an account other than the vault the browser tab has open, even when another account signed in in the same browser since. Such a tab MUST lock.
 
 #### Scenario: Two accounts
 - **GIVEN** two accounts, one of which has a holding
 - **WHEN** the other one signs in
 - **THEN** its vault is empty and the server sends it no records
+
+#### Scenario: Another account signed in in the same browser
+- **GIVEN** the vault of the first account open in one tab, and the second account signed in in another tab of the same browser
+- **WHEN** the user records a value in the first tab
+- **THEN** the server refuses it, the first tab locks, and the second account's vault opens with its own records unchanged
 
 ### Requirement: Size limits
 Solvent MUST refuse a stored record larger than 64 KiB, and MUST refuse a new record once an account holds 50,000 records or 32 MiB of record data. A refusal SHALL leave the stored vault unchanged.
@@ -154,6 +159,11 @@ Solvent MUST refuse a stored record larger than 64 KiB, and MUST refuse a new re
 - **GIVEN** a signed-in account that holds 50,000 records
 - **WHEN** the browser sends one more new record
 - **THEN** the server refuses it with the status 413 and the account's records are unchanged
+
+#### Scenario: Malformed request that fails halfway
+- **GIVEN** a signed-in account
+- **WHEN** the browser sends a record whose version no database can store, and then a valid record
+- **THEN** the server refuses the first, accepts the second, and the account holds only the second
 
 #### Scenario: Changing a record in a full account
 - **GIVEN** a signed-in account that holds 50,000 records
@@ -385,6 +395,11 @@ Solvent SHALL let a signed-in user change their password after entering the curr
 - **GIVEN** a signed-in user
 - **WHEN** their browser sends 10 password changes with a wrong current password and then one with the right one
 - **THEN** the last one is refused with the status 429 and the password is unchanged
+
+#### Scenario: Key not wrapped again
+- **GIVEN** a signed-in account
+- **WHEN** the browser sends a password change whose wrapped data key is the one already stored
+- **THEN** the server refuses it and the old password still opens the vault
 
 #### Scenario: Passwords stay in the browser
 - **GIVEN** an open vault

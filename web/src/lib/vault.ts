@@ -1,4 +1,4 @@
-import { api } from "./api";
+import { api, setOpenAccount } from "./api";
 import { convert, toUnits } from "./money";
 import { loadArgon2id } from "./argon";
 import {
@@ -166,6 +166,7 @@ export async function createVault(
     wrapped_key: wrapped,
     records: [settings],
   });
+  setOpenAccount(accountId);
   return {
     accountId,
     key,
@@ -218,6 +219,7 @@ export async function loadVault(
   accountId: string,
   key: CryptoKey,
 ): Promise<Vault> {
+  setOpenAccount(accountId);
   const stored = await api.records();
   let currency = "";
   let formats = DEFAULT_FORMATS;
@@ -666,6 +668,7 @@ export async function deleteAccount(password: string): Promise<void> {
 }
 
 export async function lock(): Promise<void> {
+  setOpenAccount(null);
   await api.logout().catch(() => undefined);
 }
 

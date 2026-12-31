@@ -23,6 +23,7 @@ SESSION_LIFETIME = 12 * 3600
 COOKIE = "solvent_session"
 MAX_RECORD = 64 * 1024
 MAX_RECORDS = 50_000
+MAX_VERSION = 2**53 - 1
 MAX_ACCOUNT_BYTES = 32 * 1024 * 1024
 ATTEMPT_WINDOW = 15 * 60
 VERIFY_SLOTS = 4
@@ -97,8 +98,13 @@ def create_app() -> Flask:
 
     @app.teardown_request
     def give_turn(_exc: BaseException | None) -> None:
-        if g.pop("holds_turn", False):
-            turn.release()
+        # A request that failed halfway must not leave its writes pending for the next one.
+        try:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK")
+        finally:
+            if g.pop("holds_turn", False):
+                turn.release()
 
     def sweeper() -> None:
         while True:
@@ -163,6 +169,10 @@ def create_app() -> Flask:
             return None, error("unauthorized", 401)
         if current_role(account) == "admin":
             return None, error("no_vault", 403)
+        # A tab says which vault it has open. Another sign-in may have replaced this one.
+        claimed = request.headers.get("X-Solvent-Account")
+        if claimed is not None and claimed != account:
+            return None, error("wrong_account", 409)
         return account, None
 
     def start_session(resp: Response, account_id: str) -> None:
@@ -194,7 +204,7 @@ def create_app() -> Flask:
             and rec.get("type") in RECORD_TYPES
             and isinstance(rec.get("version"), int)
             and not isinstance(rec.get("version"), bool)
-            and rec["version"] >= 1
+            and 1 <= rec["version"] <= MAX_VERSION
             and isinstance(rec.get("schema_version"), int)
             and not isinstance(rec.get("schema_version"), bool)
             and isinstance(rec.get("data"), str)
@@ -393,6 +403,12 @@ def create_app() -> Flask:
         refused = prove_password(account, data)
         if refused:
             return refused
+        stored = conn.execute(
+            "SELECT wrapped_key FROM accounts WHERE id = ?", (account,)
+        ).fetchone()
+        # A key wrapped again never equals the old wrapping, so this one was not wrapped for the new password.
+        if stored is None or wrapped == stored["wrapped_key"]:
+            return error("invalid", 400)
         auth_hash = hasher.hash(base64.b64encode(new_key).decode())
         current = _hash(request.cookies.get(COOKIE, ""))
         conn.execute("BEGIN IMMEDIATE")

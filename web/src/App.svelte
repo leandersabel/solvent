@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
-  import { ApiError, api, type OpenInvite, type AccountRow } from "./lib/api";
+  import { ApiError, api, onWrongAccount, type OpenInvite, type AccountRow } from "./lib/api";
   import { groupAssets, sheet, worth } from "./lib/balance";
   import { chartData, hasValues, overviewData } from "./lib/chart";
   import OverviewChart from "./lib/OverviewChart.svelte";
@@ -448,6 +448,10 @@
   }
 
   onMount(async () => {
+    // Another sign-in in this browser replaced ours: this tab no longer owns the session.
+    onWrongAccount(() => {
+      if (vault) void lockVault();
+    });
     if (!(await openInvite())) view = "signin";
   });
 
@@ -1132,7 +1136,7 @@
 
 <svelte:window onkeydown={escape} onpopstate={onPop} onhashchange={onHashChange} />
 
-<main>
+<main aria-busy={busy}>
   {#if view === "loading"}
     <p class="note">Loading…</p>
   {:else if view === "invalid"}
