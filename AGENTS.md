@@ -1,6 +1,6 @@
 # Agents
 
-The product owner owns `openspec/product.md` and reads nothing else. You own everything else.
+The product owner owns `openspec/product.md` and approves changes to the files that `.github/CODEOWNERS` names. They read nothing else. You own everything else.
 
 ## Spec
 
@@ -33,13 +33,13 @@ You work in one of two ways. In a session, the product owner supervises you and 
 
 A pushed `product.md` edit updates the issues on GitHub and starts a build. In a session, push the edit together with the finished change, unless the product owner wants GitHub to build it.
 
-Approval of `product.md` covers every later step up to the merge. Where an OpenSpec skill tells you to stop, wait or ask for confirmation before the next step, go on. Decide what it asks yourself, unless it is a case `product.md` leaves open.
+Approval of `product.md` covers every later step up to the merge, except for the files that `.github/CODEOWNERS` names. Where an OpenSpec skill tells you to stop, wait or ask for confirmation before the next step, go on. Decide what it asks yourself, unless it is a case `product.md` leaves open.
 
 1. **Approve.** When intent comes from a session or an issue, write the edit to `product.md` and stop until the product owner approves it. Remotely, the edit is a pull request of its own. An edit the product owner made themselves needs no approval.
 2. **Propose.** Turn the difference between `product.md` and the living spec that the issue covers, together with the details settled in the issue, into a change with `/openspec-propose`. Before starting or continuing any change, bring its branch up to date with main and compare the change with `product.md` and the living spec. Correct what no longer fits, and delete the change if nothing is left of it. Ask the product owner about cases `product.md` leaves open, in business terms, each question with a default, in the session or as a comment on the issue. Write each answer as a requirement with scenarios in the delta, never into `product.md`. A detail the product owner settles for a later feature goes into the issue for that feature.
 3. **Build.** Implement with `/openspec-apply-change`, as described under Build.
 4. **Verify.** As described under Verify.
-5. **Merge.** Merge the delta into the living spec with `/openspec-archive-change`, then merge the branch into main. In a session with the product owner, push main when they tell you to. When you work on your own on GitHub, open a pull request instead. It merges when the checks pass.
+5. **Merge.** Merge the delta into the living spec with `/openspec-archive-change`, then merge the branch into main. In a session with the product owner, push main when they tell you to. When you work on your own on GitHub, open a pull request instead. It merges when the checks pass and the product owner has approved any file that `.github/CODEOWNERS` names.
 6. **Deliver.** As described under Deliver.
 
 ## Issues
