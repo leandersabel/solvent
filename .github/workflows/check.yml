@@ -56,21 +56,24 @@ jobs:
             echo "code=true" >> "$GITHUB_OUTPUT"
           fi
         env:
-          # GitHub gives Dependabot no login for the reviewer. The product owner merges its updates.
+          # GitHub gives Dependabot no login for the reviewer, so the tests alone decide on its updates.
           # A push by anyone else to its branch is reviewed.
           DEPENDABOT: ${{ github.actor == 'dependabot[bot]' && github.event.pull_request.user.login == 'dependabot[bot]' }}
-      # The criteria come from main, so a change cannot loosen its own review.
+      # The criteria and the scripts come from main, so a change cannot loosen its own
+      # review. A review by a commit that changed .github/ may be forged, so it is ignored.
       - name: Collect the criteria, the approved bugs and the last review of this pull request
         if: steps.scope.outputs.code == 'true'
         run: |
           dir=$RUNNER_TEMP/review
           mkdir "$dir"
           git show "origin/$GITHUB_BASE_REF:.github/review.md" > "$dir/review.md"
-          .github/scripts/state.sh "$RUNNER_TEMP/state"
+          git worktree add --detach "$RUNNER_TEMP/main" "origin/$GITHUB_BASE_REF"
+          "$RUNNER_TEMP/main/.github/scripts/state.sh" "$RUNNER_TEMP/state"
           jq '[.[] | select(.labels | index("bug")) | {number, title, body}]' "$RUNNER_TEMP/state/issues.json" > "$dir/bugs.json"
           gh api --method GET "repos/$GH_REPO/actions/workflows/check.yml/runs" -f branch="$GITHUB_HEAD_REF" -f status=completed -F per_page=100 \
-            --jq '.workflow_runs[] | select(.head_repository.full_name == env.GH_REPO and .created_at >= env.OPENED) | .id' > "$dir/runs"
-          while read -r run; do
+            --jq '.workflow_runs[] | select(.head_repository.full_name == env.GH_REPO and .created_at >= env.OPENED) | "\(.id) \(.head_sha)"' > "$dir/runs"
+          while read -r run sha; do
+            if ! git diff --quiet "origin/$GITHUB_BASE_REF...$sha" -- .github 2> /dev/null; then continue; fi
             if gh run download "$run" -n review -D "$dir/earlier" < /dev/null 2> /dev/null; then break; fi
           done < "$dir/runs"
         env:

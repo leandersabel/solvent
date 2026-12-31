@@ -39,18 +39,24 @@ jobs:
     uses: ./.github/workflows/qa.yml
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+  # Agents run only in jobs that cannot publish, and jobs that publish run only
+  # what the product owner approved.
   candidate:
     needs: [cadence, package, qa]
     if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
     permissions:
+      attestations: read
       contents: write
       packages: write
     outputs:
       version: ${{ steps.newest.outputs.version }}
+      commit: ${{ steps.newest.outputs.commit }}
+      state: ${{ steps.newest.outputs.state }}
     env:
       GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: newest
@@ -61,55 +67,109 @@ jobs:
             echo "There is no build newer than the last release."
             exit 1
           fi
-          { echo "version=$version"; echo "commit=$commit"; } >> "$GITHUB_OUTPUT"
-        env:
-          GH_TOKEN: ${{ github.token }}
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ steps.newest.outputs.commit }}
-          fetch-depth: 0
-      - uses: ./.github/actions/setup
+          { echo "version=$version"; echo "commit=$commit"; echo "state=$state"; } >> "$GITHUB_OUTPUT"
       - run: |
           gh release download "$VERSION" -D dist
           make publish CHANNEL=test VERSION="$VERSION"
         env:
-          GH_TOKEN: ${{ github.token }}
           PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
           VERSION: ${{ steps.newest.outputs.version }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: candidate
+          path: dist/
+          retention-days: 1
+          overwrite: true
+  # A candidate that is already presented keeps its report, because GitHub locks
+  # its files. Running the workflow again only asks for the approval again.
+  report:
+    needs: candidate
+    if: ${{ !cancelled() && needs.candidate.result == 'success' && needs.candidate.outputs.state == 'draft' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      actions: read
+      contents: read
+      issues: read
+      pull-requests: read
+    env:
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.candidate.outputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Collect the build and the bugs closed since the last release
+        run: |
+          gh run download "$GITHUB_RUN_ID" -n candidate -D dist
+          since=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json publishedAt --jq '.[0].publishedAt // "2000-01-01T00:00:00Z"')
+          mkdir "$RUNNER_TEMP/report"
+          gh issue list --state closed --label bug --label ready --limit 1000 --search "closed:>=$since reason:completed" \
+            --json number,title --jq '.[] | "- #\(.number) \(.title)"' > "$RUNNER_TEMP/report/bugs.md"
+        env:
+          GH_TOKEN: ${{ github.token }}
       - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }}
-          prompt: Run the Candidate step under Remote in AGENTS.md for version ${{ steps.newest.outputs.version }}.
-      - run: |
+          claude_args: >-
+            --permission-mode auto
+            --add-dir ${{ runner.temp }}/report
+            --disallowedTools "Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh search:*),Bash(gh api:*)"
+          prompt: Run the Candidate step under Remote in AGENTS.md for version ${{ needs.candidate.outputs.version }}, whose files are in dist/. The bugs closed since the last release are in ${{ runner.temp }}/report/bugs.md.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: report
+          path: release/
+          if-no-files-found: error
+          overwrite: true
+  present:
+    needs: [candidate, report]
+    if: ${{ !cancelled() && needs.report.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.candidate.outputs.version }}
+    steps:
+      - name: Add the report to the build without replacing any of its files
+        run: |
+          gh run download "$GITHUB_RUN_ID" -n candidate -D dist
+          gh run download "$GITHUB_RUN_ID" -n report -D release
+          for file in release/*; do
+            if [ ! -f "$file" ] || [ -e "dist/${file##*/}" ]; then
+              echo "The report must not hold ${file##*/}."
+              exit 1
+            fi
+          done
           gh release upload "$VERSION" release/* --clobber
           gh release edit "$VERSION" --draft=false --prerelease --notes-file release/notes.md
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.newest.outputs.version }}
   promote:
-    needs: candidate
-    if: ${{ !cancelled() && needs.candidate.result == 'success' }}
+    needs: [candidate, report, present]
+    if: >-
+      ${{ !cancelled() && needs.candidate.result == 'success' &&
+      (needs.present.result == 'success' || needs.candidate.outputs.state == 'candidate') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: stable
     permissions:
+      attestations: read
       contents: write
       packages: write
     env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
       VERSION: ${{ needs.candidate.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.candidate.outputs.version }}
-      - uses: ./.github/actions/setup
       - run: gh release download "$VERSION" -D dist
-        env:
-          GH_TOKEN: ${{ github.token }}
       - run: make publish CHANNEL=stable VERSION="$VERSION"
         env:
-          GH_TOKEN: ${{ github.token }}
           PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
       - run: gh release edit "$VERSION" --prerelease=false --latest
-        env:
-          GH_TOKEN: ${{ github.token }}
