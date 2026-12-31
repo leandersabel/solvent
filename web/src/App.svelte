@@ -1132,7 +1132,7 @@
 
 <svelte:window onkeydown={escape} onpopstate={onPop} onhashchange={onHashChange} />
 
-<main>
+<main aria-busy={busy}>
   {#if view === "loading"}
     <p class="note">Loading…</p>
   {:else if view === "invalid"}
