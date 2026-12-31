@@ -17,7 +17,7 @@ Solvent records what things are worth, not what happened. It has no transactions
 1. Each person has their own vault, readable only with their password and only in their own browser.
 2. Nobody can recover or reset a lost password.
 3. The user can lock the vault at any moment. It also locks when left idle and when the page is closed or reloaded.
-4. The user can change their password and delete their account with everything in it.
+4. The user can change their password and delete their account with everything in it. The user sees the sign-ins open on their account and ends any or all of them.
 
 **Holdings**
 
@@ -48,7 +48,7 @@ Solvent records what things are worth, not what happened. It has no transactions
 **Administration**
 
 19. Accounts exist only by invite.
-20. Administrators invite and remove people. They hold no vault, cannot read one and cannot reset a password. Removing an account destroys its vault.
+20. Administrators invite and remove people, and can end all sign-ins of an account without touching its vault. They hold no vault, cannot read one and cannot reset a password. Removing an account destroys its vault.
 21. Whoever installs Solvent creates the first administrator on the machine it runs on.
 
 **Screens**

@@ -1,0 +1,36 @@
+# Security updates come on their own as soon as an advisory exists. These entries add updates
+# without one, and for base images they are the only ones.
+version: 2
+updates:
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: daily
+  - package-ecosystem: uv
+    directory: /server
+    schedule:
+      interval: weekly
+    # A release that turns out to be malicious is usually withdrawn within days.
+    cooldown:
+      default-days: 7
+    groups:
+      server:
+        patterns: ["*"]
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      web:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directories: [/, /.github/actions/setup]
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]

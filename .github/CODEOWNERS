@@ -1,2 +1,12 @@
 /openspec/product.md @leandersabel
 /.github/ @leandersabel
+# What builds and publishes the image.
+/Dockerfile @leandersabel
+/Makefile @leandersabel
+/mise.toml @leandersabel
+/scripts/ @leandersabel
+# What steers the agents.
+/AGENTS.md @leandersabel
+/CLAUDE.md @leandersabel
+/.agents/ @leandersabel
+/.claude/ @leandersabel

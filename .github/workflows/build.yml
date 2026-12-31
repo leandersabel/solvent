@@ -50,8 +50,8 @@ jobs:
       pull-requests: read
       id-token: write
     outputs:
-      ended: ${{ steps.closing.outputs.ended }}
-      message: ${{ steps.closing.outputs.message }}
+      ended: ${{ steps.advisory.outputs.ended || steps.closing.outputs.ended }}
+      message: ${{ steps.advisory.outputs.message || steps.closing.outputs.message }}
     env:
       # A session ends with its turn, so it must wait for subagents and commands.
       CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1"
@@ -65,8 +65,20 @@ jobs:
       - run: gh run download "$GITHUB_RUN_ID" -n state -D "$RUNNER_TEMP/state"
         env:
           GH_TOKEN: ${{ github.token }}
+      # Not part of the state above, because anyone can download that artifact.
+      # Without the advisory the issue waits for the product owner.
+      - id: advisory
+        run: |
+          if ! .github/scripts/advisory.sh "$RUNNER_TEMP/state"; then
+            echo "ended=true" >> "$GITHUB_OUTPUT"
+            echo "message=The private advisory of this issue could not be read. Check that the secret ADVISORY_TOKEN exists and that its token has not expired." >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          JOB: ${{ needs.assign.outputs.job }}
+          ADVISORY_TOKEN: ${{ secrets.ADVISORY_TOKEN }}
       # The app token lasts an hour, so a session ends before it expires.
       - id: claude
+        if: steps.advisory.outputs.ended != 'true'
         timeout-minutes: 50
         # The last job judges a session by what it achieved.
         continue-on-error: true
