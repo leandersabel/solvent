@@ -25,6 +25,15 @@ MAX_RECORD = 64 * 1024
 MAX_RECORDS = 50_000
 MAX_VERSION = 2**53 - 1
 MAX_ACCOUNT_BYTES = 32 * 1024 * 1024
+# Request bodies: most routes need a few fields, saving records needs more.
+BODY_DEFAULT = 16 * 1024
+BODY_RECORD = 128 * 1024
+BODY_REGISTER = 1024 * 1024
+BODY_ALL_RECORDS = 48 * 1024 * 1024
+RATE_LOOKUPS = 2
+RATE_TTL = 3600
+RATE_FAILED_TTL = 60
+RATE_CACHE_SIZE = 256
 ATTEMPT_WINDOW = 15 * 60
 VERIFY_SLOTS = 4
 VERIFY_WAIT = 10
@@ -60,7 +69,7 @@ def _hash(token: str) -> str:
 
 def create_app() -> Flask:
     app = Flask(__name__, static_folder=None)
-    app.config["MAX_CONTENT_LENGTH"] = 2 * MAX_ACCOUNT_BYTES
+    app.config["MAX_CONTENT_LENGTH"] = BODY_ALL_RECORDS
     secret = os.environ.get("SOLVENT_SECRET", "")
     if not secret:
         raise RuntimeError("SOLVENT_SECRET must be set")
@@ -75,6 +84,10 @@ def create_app() -> Flask:
     limiter.sweep()
     # Every verification, real or decoy, waits for one of a few slots.
     slots = threading.BoundedSemaphore(VERIFY_SLOTS)
+
+    # Fewer lookups at once than the server has threads, so some always serve other requests.
+    lookups = threading.BoundedSemaphore(RATE_LOOKUPS)
+    rate_cache: dict[str, tuple[float, rates.Rates]] = {}
 
     def too_many(wait: int) -> tuple[Response, int]:
         resp, status = error("too_many_attempts", 429)
@@ -131,8 +144,37 @@ def create_app() -> Flask:
         finally:
             turn.acquire()
 
+    @app.errorhandler(413)
+    def too_large(_exc: Exception) -> tuple[Response, int]:
+        return error("too_large", 413)
+
+    def hash_password(plain: str) -> str | None:
+        """Hashes behind the slots without holding the turn. None means no slot became free."""
+        turn.release()
+        try:
+            if not slots.acquire(timeout=VERIFY_WAIT):
+                return None
+            try:
+                return hasher.hash(plain)
+            finally:
+                slots.release()
+        finally:
+            turn.acquire()
+
+    def body_limit() -> int:
+        if request.method == "PUT" and request.path == "/api/records":
+            return BODY_ALL_RECORDS if current_account() else BODY_DEFAULT
+        if request.method == "PUT" and request.path.startswith("/api/records/"):
+            return BODY_RECORD
+        if request.method == "POST" and request.path == "/api/register":
+            return BODY_REGISTER
+        return BODY_DEFAULT
+
     @app.before_request
     def guard() -> tuple[Response, int] | None:
+        request.max_content_length = body_limit()
+        if (request.content_length or 0) > request.max_content_length:
+            return error("too_large", 413)
         changes = request.path.startswith("/api/") and request.method not in ("GET", "HEAD")
         if changes and request.headers.get("X-Solvent-Request") != "1":
             return error("forbidden", 403)
@@ -238,6 +280,8 @@ def create_app() -> Flask:
         wrapped = data.get("wrapped_key")
         records = data.get("records")
         kind = invites.kind_of(conn, token) if isinstance(token, str) else None
+        if kind is None:
+            return error("invalid_invite", 403)
         if kind == "admin":
             # An administrator has no vault, so no data key and no records.
             wrapped = wrapped if wrapped is not None else ""
@@ -265,7 +309,11 @@ def create_app() -> Flask:
         if role == "user" and not wrapped:
             return error("invalid", 400)
         name = username.strip().lower()
-        auth_hash = hasher.hash(base64.b64encode(auth_key).decode())
+        auth_hash = hash_password(base64.b64encode(auth_key).decode())
+        if auth_hash is None:
+            resp, status = error("busy", 503)
+            resp.headers["Retry-After"] = "10"
+            return resp, status
         conn.execute("BEGIN IMMEDIATE")
         try:
             if conn.execute("SELECT 1 FROM accounts WHERE username = ?", (name,)).fetchone():
@@ -508,12 +556,28 @@ def create_app() -> Flask:
         date = request.args.get("date", "")
         if set(request.args) != {"date"} or not DATE_PATTERN.match(date):
             return error("invalid", 400)
-        # The lookup is slow and needs no database, so give the turn back meanwhile.
-        turn.release()
-        try:
-            found = rates.lookup(date)
-        finally:
-            turn.acquire()
+        now = time.monotonic()
+        cached = rate_cache.get(date)
+        if cached and cached[0] > now:
+            found = cached[1]
+        else:
+            if not lookups.acquire(blocking=False):
+                resp, status = error("busy", 503)
+                resp.headers["Retry-After"] = "10"
+                return resp, status
+            # The lookup is slow and needs no database, so give the turn back meanwhile.
+            turn.release()
+            try:
+                found = rates.lookup(date)
+            finally:
+                turn.acquire()
+                lookups.release()
+            now = time.monotonic()
+            for key in [k for k, (until, _) in rate_cache.items() if until <= now]:
+                del rate_cache[key]
+            while len(rate_cache) >= RATE_CACHE_SIZE:
+                del rate_cache[next(iter(rate_cache))]
+            rate_cache[date] = (now + (RATE_TTL if found else RATE_FAILED_TTL), found)
         if not found:
             return error("unavailable", 502)
         return jsonify({"rates": found})
@@ -576,19 +640,24 @@ def create_app() -> Flask:
             return error("invalid", 400)
         conn.execute("BEGIN IMMEDIATE")
         existing = conn.execute(
-            "SELECT version FROM records WHERE account_id = ? AND id = ?", (account, record_id)
+            "SELECT version, LENGTH(CAST(data AS BLOB)) AS size FROM records "
+            "WHERE account_id = ? AND id = ?",
+            (account, record_id),
         ).fetchone()
-        if existing is None:
-            count, size = conn.execute(
-                "SELECT COUNT(*), COALESCE(SUM(LENGTH(CAST(data AS BLOB))), 0) FROM records WHERE account_id = ?",
-                (account,),
-            ).fetchone()
-            if count >= MAX_RECORDS or size + len(rec["data"].encode()) > MAX_ACCOUNT_BYTES:
-                conn.execute("ROLLBACK")
-                return error("too_large", 413)
-        elif rec["version"] <= existing["version"]:
+        if existing is not None and rec["version"] <= existing["version"]:
             conn.execute("ROLLBACK")
             return error("stale", 409)
+        count, size = conn.execute(
+            "SELECT COUNT(*), COALESCE(SUM(LENGTH(CAST(data AS BLOB))), 0) FROM records WHERE account_id = ?",
+            (account,),
+        ).fetchone()
+        new_size = len(rec["data"].encode())
+        old_size = existing["size"] if existing else 0
+        # A change may not grow the account beyond its size. Shrinking is always fine.
+        too_big = new_size > old_size and size - old_size + new_size > MAX_ACCOUNT_BYTES
+        if (existing is None and count >= MAX_RECORDS) or too_big:
+            conn.execute("ROLLBACK")
+            return error("too_large", 413)
         conn.execute(
             "INSERT OR REPLACE INTO records "
             "(account_id, id, type, version, schema_version, data) VALUES (?, ?, ?, ?, ?, ?)",

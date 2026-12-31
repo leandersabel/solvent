@@ -1,12 +1,19 @@
 """Market rates for the browser. The server asks free public sources, so they see the server and not the person."""
 
 import json
+import os
 import urllib.request
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-CURRENCIES_URL = "https://api.frankfurter.dev/v1/{date}?base=EUR"
-METALS_URL = "https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@{date}/v1/currencies/eur.json"
+# The operator, and the tests, can point the lookups at other sources.
+CURRENCIES_URL = os.environ.get(
+    "SOLVENT_CURRENCIES_URL", "https://api.frankfurter.dev/v1/{date}?base=EUR"
+)
+METALS_URL = os.environ.get(
+    "SOLVENT_METALS_URL",
+    "https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@{date}/v1/currencies/eur.json",
+)
 METALS = ("XAU", "XAG", "XPT", "XPD")
 TIMEOUT = 8
 

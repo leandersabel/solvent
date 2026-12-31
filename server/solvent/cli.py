@@ -7,7 +7,7 @@ import sys
 from waitress import serve
 
 from . import db, invites
-from .app import create_app
+from .app import BODY_ALL_RECORDS, create_app
 
 
 def base_url() -> str:
@@ -49,6 +49,8 @@ def main() -> None:
         host=os.environ.get("SOLVENT_HOST", "127.0.0.1"),
         port=int(os.environ.get("SOLVENT_PORT", "8000")),
         threads=4,
+        # The largest body is saving all records of an account.
+        max_request_body_size=BODY_ALL_RECORDS,
         ident=None,
         # Solvent reads X-Forwarded-For itself, and only for as many proxies as it is told to trust.
         clear_untrusted_proxy_headers=False,
