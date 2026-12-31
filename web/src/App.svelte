@@ -1777,12 +1777,7 @@
     color: var(--muted);
   }
   .upd-date {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-  }
-  .upd-date input {
-    width: auto;
+    max-width: 20rem;
   }
   .upd-table {
     width: 100%;
