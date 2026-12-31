@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
-  import { ApiError, api, onWrongAccount, type OpenInvite, type AccountRow } from "./lib/api";
+  import { ApiError, api, onSignInEnded, onWrongAccount, type OpenInvite, type AccountRow } from "./lib/api";
   import { groupAssets, sheet, worth } from "./lib/balance";
   import { chartData, hasValues, overviewData } from "./lib/chart";
   import OverviewChart from "./lib/OverviewChart.svelte";
@@ -39,6 +39,7 @@
     lastValue,
     lock,
     lockOnLeave,
+    onOtherTabLocked,
     openVault,
     saveRecording,
     moveRecording,
@@ -60,6 +61,8 @@
   const IDLE_MS = 5 * 60 * 1000;
   const USE_EVENTS = ["keydown", "pointerdown", "touchstart", "scroll", "input"];
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  /** When the vault was last used, by the clock of the computer, which keeps running while it sleeps. */
+  let lastUse = Date.now();
 
   type View = "loading" | "invalid" | "create" | "create-admin" | "signin" | "vault" | "admin";
   let view = $state<View>("loading");
@@ -313,6 +316,8 @@
     catNames = {};
     currentPw = newPw = deletePw = "";
     changed = restored = false;
+    backupFile = null;
+    backupPw = "";
     deletingAccount = false;
     problems = [];
     problemsIn = "other";
@@ -406,8 +411,12 @@
       return;
     }
     busy = true;
+    const before = vault;
     try {
-      vault = await restoreBackup(vault, await backupFile.text(), backupPw);
+      const restoredVault = await restoreBackup(before, await backupFile.text(), backupPw);
+      // The vault was locked meanwhile: the restored one must not come back.
+      if (!vault || vault.key !== before.key) return;
+      vault = restoredVault;
       forgetMarkets();
       backupFile = null;
       backupPw = "";
@@ -452,6 +461,8 @@
     onWrongAccount(() => {
       if (vault) void lockVault();
     });
+    onSignInEnded(() => lockAnything(false));
+    onOtherTabLocked(() => lockAnything(false));
     if (!(await openInvite())) view = "signin";
   });
 
@@ -460,8 +471,28 @@
     if (!vault && view !== "loading" && view !== "admin") void openInvite();
   }
 
+  /** Locks whatever is open: the vault, or the administration screen. */
+  function lockAnything(announce = true) {
+    if (vault) void lockVault(announce);
+    else if (view === "admin") void lockAdmin(announce);
+  }
+
+  /** Locks when the computer's clock shows more than the idle time since the last use. */
+  function lockIfIdle(): boolean {
+    if (!vault && view !== "admin") return false;
+    if (Date.now() - lastUse < IDLE_MS) return false;
+    lockAnything();
+    return true;
+  }
+
+  function onUse() {
+    if (lockIfIdle()) return;
+    restartIdle();
+  }
+
   function restartIdle() {
     clearTimeout(idleTimer);
+    lastUse = Date.now();
     if (vault) idleTimer = setTimeout(() => void lockVault(), IDLE_MS);
     else if (view === "admin") idleTimer = setTimeout(() => void lockAdmin(), IDLE_MS);
   }
@@ -469,6 +500,11 @@
   $effect(() => {
     if (!vault && view !== "admin") return;
     restartIdle();
+    const watch = setInterval(lockIfIdle, 60_000);
+    const visible = () => {
+      if (document.visibilityState === "visible") lockIfIdle();
+    };
+    document.addEventListener("visibilitychange", visible);
     const leave = () => {
       lockOnLeave();
       if (!vault) {
@@ -483,11 +519,13 @@
       name = value = "";
       resetScreens();
     };
-    for (const e of USE_EVENTS) addEventListener(e, restartIdle, { capture: true, passive: true });
+    for (const e of USE_EVENTS) addEventListener(e, onUse, { capture: true, passive: true });
     addEventListener("pagehide", leave);
     return () => {
       clearTimeout(idleTimer);
-      for (const e of USE_EVENTS) removeEventListener(e, restartIdle, { capture: true });
+      clearInterval(watch);
+      document.removeEventListener("visibilitychange", visible);
+      for (const e of USE_EVENTS) removeEventListener(e, onUse, { capture: true });
       removeEventListener("pagehide", leave);
     };
   });
@@ -563,14 +601,14 @@
     view = "admin";
   }
 
-  async function lockAdmin() {
+  async function lockAdmin(announce = true) {
     openInvites = [];
     accounts = [];
     removing = null;
     newLink = "";
     username = password = "";
     view = "signin";
-    await lock();
+    await lock(announce);
   }
 
   async function createInvite(kind: "user" | "admin" = "user") {
@@ -621,7 +659,7 @@
     view = "vault";
   }
 
-  async function lockVault() {
+  async function lockVault(announce = true) {
     const open = vault;
     if (open) await stashDraft(open, { name, value, date }).catch(() => undefined);
     vault = null;
@@ -632,7 +670,7 @@
     resetScreens();
     view = "signin";
     history.replaceState(null, "", location.pathname);
-    await lock();
+    await lock(announce);
   }
 
   async function add(event: SubmitEvent) {
@@ -1166,7 +1204,7 @@
     </section></div>
   {:else if view === "admin"}
     <div class="center"><section class="card" data-testid="admin-screen">
-      <div class="bar"><button class="quiet" onclick={lockAdmin}>Lock</button></div>
+      <div class="bar"><button class="quiet" onclick={() => lockAdmin()}>Lock</button></div>
       <h1>Administration</h1>
       <button class="main" data-testid="invite-create" onclick={() => createInvite("user")} disabled={busy}>Create invite</button>
       <button class="main" data-testid="invite-create-admin" onclick={() => createInvite("admin")} disabled={busy}>Create administrator invite</button>
@@ -1317,7 +1355,7 @@
               onclick={(e) => { e.preventDefault(); if (screen !== key) go(key); }}>{label}</a>
           {/each}
         </nav>
-        <button class="quiet" onclick={lockVault}>Lock</button>
+        <button class="quiet" onclick={() => lockVault()}>Lock</button>
       </div>
     </header>
     <div class="page">
