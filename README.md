@@ -42,4 +42,8 @@ gh attestation verify oci://ghcr.io/leandersabel/solvent:stable -R leandersabel/
 
 ## Sign-in limits
 
-Settings, all optional: `SOLVENT_USER_LIMIT` (10), `SOLVENT_USER_WINDOW` (900 s), `SOLVENT_USER_LONG_LIMIT` (20), `SOLVENT_USER_LONG_WINDOW` (3600 s), `SOLVENT_ADDRESS_LIMIT` (30), `SOLVENT_ADDRESS_WINDOW` (900 s), `SOLVENT_LOCK_SECONDS` (900 s). Set `TRUSTED_PROXY_HOPS` to the number of reverse proxies in front of Solvent so the client is read from `X-Forwarded-For`.
+Settings, all optional: `SOLVENT_USER_LIMIT` (10), `SOLVENT_USER_WINDOW` (900 s), `SOLVENT_USER_LONG_LIMIT` (20), `SOLVENT_USER_LONG_WINDOW` (3600 s), `SOLVENT_ADDRESS_LIMIT` (30), `SOLVENT_ADDRESS_WINDOW` (900 s), `SOLVENT_LOCK_SECONDS` (900 s). 
+
+Behind a reverse proxy, set `TRUSTED_PROXY_ADDRESSES` to the address or network of the proxy (a comma list) and `TRUSTED_PROXY_HOPS` to the number of proxies in front of Solvent (1 when addresses are set). Solvent then reads the client from `X-Forwarded-For`, and only for connections that come from those addresses. Without them every client has the address of the proxy and counts as one connection, and Solvent logs a warning when a forwarded header arrives. Let only the proxy reach port 8000, for example by not publishing it on other interfaces.
+
+The limits apply to anyone who enters wrong passwords: 10 wrong passwords in 15 minutes for one username keep that user from signing in, and from changing their password, for as long as someone goes on, and 30 from one connection refuse that connection. The log names the username or connection that is refused.
