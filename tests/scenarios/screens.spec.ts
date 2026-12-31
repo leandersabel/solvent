@@ -251,7 +251,7 @@ test.describe("screens", () => {
     const settings = await openAccount(page);
     await expect(settings.getByTestId("dimensions")).toBeVisible();
     await expect(
-      settings.getByLabel("Date order", { exact: true }),
+      settings.getByLabel("Date format", { exact: true }),
     ).toBeVisible();
     await expect(
       settings.getByLabel("Thousands mark", { exact: true }),

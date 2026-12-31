@@ -55,6 +55,92 @@ export function showsDate(text: string, iso: string): boolean {
 }
 
 /*
+ * UI conventions the scenario tests rely on for date fields and date formats.
+ *
+ * - A date field (labelled "Date", "From" or "To") is a text input with the
+ *   accessible name of its label. It shows and accepts dates in the format the
+ *   vault uses, so a test types the date written in that format. Without a
+ *   chosen format the format is 2026-12-31, so typing an ISO date works.
+ * - Next to every date field, inside the same parent element, is a button
+ *   "Open calendar". It opens an element with role dialog that holds the
+ *   buttons "Previous month" and "Next month", column headers for the weekdays
+ *   starting with Monday (role columnheader) and one button per day of the shown
+ *   month, named by the day number ("7"). Days after today are disabled. Picking
+ *   a day closes the dialog and fills the field. The calendar starts on the
+ *   month of the date in the field.
+ * - Settings has a select labelled "Date format" whose options are labelled by
+ *   example dates: "31.12.2026", "31/12/2026", "12/31/2026", "2026-12-31" and
+ *   "31 Dec 2026".
+ * - A date that cannot be read leaves the field marked invalid and shows an
+ *   element with role alert that names the expected format, such as 31.12.2026.
+ */
+
+export type DateFormat =
+  "31.12.2026" | "31/12/2026" | "12/31/2026" | "2026-12-31" | "31 Dec 2026";
+
+const MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+
+/** An ISO date written in one of the date formats, such as "07.03.2026". */
+export function formatDate(
+  iso: string,
+  format: DateFormat = "2026-12-31",
+): string {
+  const [y, m, d] = iso.split("-");
+  switch (format) {
+    case "31.12.2026":
+      return `${d}.${m}.${y}`;
+    case "31/12/2026":
+      return `${d}/${m}/${y}`;
+    case "12/31/2026":
+      return `${m}/${d}/${y}`;
+    case "31 Dec 2026":
+      return `${d} ${MONTHS[Number(m) - 1]} ${y}`;
+    default:
+      return iso;
+  }
+}
+
+/** Types an ISO date, written in the date format, into a date field and moves on. */
+export async function fillDate(
+  field: Locator,
+  iso: string,
+  format: DateFormat = "2026-12-31",
+): Promise<void> {
+  await field.fill(formatDate(iso, format));
+  await field.press("Tab");
+}
+
+/** Types text as it is into a date field and moves on. */
+export async function typeDate(field: Locator, text: string): Promise<void> {
+  await field.fill(text);
+  await field.press("Tab");
+}
+
+/** Opens the calendar of a date field and returns it. */
+export async function openCalendar(field: Locator): Promise<Locator> {
+  await field
+    .locator("xpath=..")
+    .getByRole("button", { name: "Open calendar" })
+    .click();
+  const calendar = field.page().getByRole("dialog");
+  await expect(calendar).toBeVisible();
+  return calendar;
+}
+
+/*
  * UI conventions the scenario tests rely on for updating and managing holdings.
  *
  * - Button "Update all holdings" opens a form with the accessible name
@@ -134,9 +220,10 @@ export async function updateAll(
   page: Page,
   values: Record<string, string>,
   date?: string,
+  format: DateFormat = "2026-12-31",
 ): Promise<Locator> {
   const form = await openUpdate(page);
-  if (date) await form.getByLabel("Date").fill(date);
+  if (date) await fillDate(form.getByLabel("Date"), date, format);
   for (const [name, value] of Object.entries(values)) {
     await form.getByLabel(name, { exact: true }).fill(value);
   }
@@ -250,11 +337,12 @@ export async function addHolding(
   name: string,
   value: string,
   date?: string,
+  format: DateFormat = "2026-12-31",
 ): Promise<void> {
   await openAdd(page);
   await page.getByLabel("Name", { exact: true }).fill(name);
   await page.getByLabel("Value", { exact: true }).fill(value);
-  if (date) await page.getByLabel("Date").fill(date);
+  if (date) await fillDate(page.getByLabel("Date"), date, format);
   await page.getByRole("button", { name: "Add holding" }).click();
   await settledAfterAdding(page);
 }
@@ -666,8 +754,8 @@ export async function filingOf(
 /*
  * UI conventions the scenario tests rely on for formats and ages.
  *
- * - Settings has a select labelled "Date order" (options
- *   "Day-month-year", "Month-day-year", "Year-month-day") and a select
+ * - Settings has a select labelled "Date format" (options as described for
+ *   date fields) and a select
  *   labelled "Thousands mark" (options "None", "Apostrophe", "Comma", "Point",
  *   "Space"). A choice is saved at once; a failed save shows role alert
  *   containing "not saved" and the select shows the old choice again.
@@ -679,13 +767,13 @@ export async function filingOf(
 /** Chooses formats in Settings and returns to Overview. */
 export async function chooseFormats(
   page: Page,
-  formats: { order?: string; mark?: string },
+  formats: { date?: DateFormat; mark?: string },
 ): Promise<void> {
   const account = await openAccount(page);
-  if (formats.order) {
+  if (formats.date) {
     await account
-      .getByLabel("Date order", { exact: true })
-      .selectOption({ label: formats.order });
+      .getByLabel("Date format", { exact: true })
+      .selectOption({ label: formats.date });
   }
   if (formats.mark) {
     await account
@@ -707,9 +795,9 @@ export function isoMonthsAgo(months: number): string {
  *
  * - The main screen has the buttons "12 months", "5 years", "Everything" and
  *   "Custom range" to choose the period. "Custom range" shows fields labelled
- *   "From" and "To" (ISO date inputs) that apply on change.
+ *   "From" and "To" (date fields) that apply on change.
  * - The element with testid "period" states the dates the period covers, start
- *   and end, in the chosen date order.
+ *   and end, in the chosen date format.
  * - The element with testid "change" shows the change of the net worth over the
  *   period as signed whole units with the currency, such as "+800 CHF" or
  *   "-600 CHF".
@@ -728,15 +816,16 @@ export async function choosePeriod(
   await page.getByRole("button", { name, exact: true }).click();
 }
 
-/** Chooses a custom range from `from` to `to`, both yyyy-mm-dd. */
+/** Chooses a custom range from `from` to `to`, both yyyy-mm-dd, typed in `format`. */
 export async function chooseRange(
   page: Page,
   from: string,
   to: string,
+  format: DateFormat = "2026-12-31",
 ): Promise<void> {
   await page.getByRole("button", { name: "Custom range", exact: true }).click();
-  await page.getByLabel("From", { exact: true }).fill(from);
-  await page.getByLabel("To", { exact: true }).fill(to);
+  await fillDate(page.getByLabel("From", { exact: true }), from, format);
+  await fillDate(page.getByLabel("To", { exact: true }), to, format);
 }
 
 /** The change shown for the period, as a signed whole number such as "+800". */
@@ -1108,4 +1197,24 @@ export function groupHeading(page: Page, category: string): Locator {
 export function rgb(hex: string): string {
   const n = parseInt(hex.slice(1), 16);
   return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`;
+}
+
+/**
+ * Makes a vault in a browser of its own, chooses the date format, adds a holding
+ * "Savings" with a value recorded on `iso`, and returns its backup.
+ */
+export async function makeBackupWithFormat(
+  browser: Browser,
+  baseURL: string | undefined,
+  format: DateFormat,
+  iso: string,
+): Promise<Backup> {
+  const page = await freshPage(browser, baseURL);
+  const { password } = await createVault(page);
+  await chooseFormats(page, { date: format });
+  await addHolding(page, "Savings", "1250", iso, format);
+  await expect(page.getByTestId("holding")).toHaveCount(1);
+  const file = await downloadBackup(page);
+  await page.context().close();
+  return { file, password };
 }

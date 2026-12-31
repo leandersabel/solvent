@@ -17,6 +17,7 @@ import {
   setupLiquidity,
   changeFigure,
   chooseFormats,
+  formatDate,
   choosePeriod,
   chooseRange,
   isoDate,
@@ -98,8 +99,8 @@ test.describe("net-worth", () => {
     page,
   }) => {
     await createVault(page, { currency: "CHF" });
-    await chooseFormats(page, { order: "Day-month-year" });
-    const dmy = (iso: string) => iso.split("-").reverse().join(".");
+    await chooseFormats(page, { date: "31.12.2026" });
+    const dmy = (iso: string) => formatDate(iso, "31.12.2026");
     const period = page.getByTestId("period");
     await expect(period).toContainText(dmy(isoMonthsAgo(12)));
     await expect(period).toContainText(dmy(isoDate()));

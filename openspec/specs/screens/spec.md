@@ -74,7 +74,7 @@ Settings SHALL hold dimensions, the way dates and numbers are written, the passw
 #### Scenario: Content of Settings
 - **GIVEN** an open vault
 - **WHEN** the user opens Settings
-- **THEN** it offers dimensions, the date order, the thousands mark, changing the password, backups and deleting the account
+- **THEN** it offers dimensions, the date format, the thousands mark, changing the password, backups and deleting the account
 
 ### Requirement: Screens without a menu entry
 Updating all holdings, adding a holding and a single holding with its history SHALL each have a screen of their own with a clear way back.
