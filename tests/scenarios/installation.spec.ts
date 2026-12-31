@@ -15,7 +15,7 @@ import { expect, test } from "./fixtures";
 
 const ROOT = join(process.cwd(), "..");
 const IMAGE = "solvent-scenario";
-const SECRET = "installation-secret";
+const SECRET = "installation-secret-0123456789abcdef0123456789";
 const UV = ["run", "--project", "../server", "solvent"];
 const LINK = /\S*#\/invite\/(\S+)/;
 
@@ -71,6 +71,38 @@ test.describe("installation: running from source", () => {
     } finally {
       process.kill(-child.pid!, "SIGTERM");
     }
+  });
+
+  function startWith(secret: string) {
+    const dir = mkdtempSync(join(tmpdir(), "solvent-install-"));
+    const r = spawnSync("uv", [...UV, "serve"], {
+      env: {
+        PATH: process.env.PATH,
+        HOME: process.env.HOME,
+        SOLVENT_SECRET: secret,
+        SOLVENT_DB: join(dir, "solvent.db"),
+        SOLVENT_PORT: String(nextPort++),
+        SOLVENT_STATIC: join(process.cwd(), "dist"),
+      },
+      encoding: "utf8",
+      cwd: process.cwd(),
+      timeout: 60_000,
+    });
+    expect(r.signal).toBeNull();
+    expect(r.status).not.toBe(0);
+    return `${r.stdout}\n${r.stderr}`;
+  }
+
+  test("installation / Strong secret / Short secret", async () => {
+    const output = startWith("short-secret");
+    expect(output).toContain("SOLVENT_SECRET");
+    expect(output).toContain("32");
+  });
+
+  test("installation / Strong secret / Example secret", async () => {
+    expect(startWith("choose-a-long-random-string")).toContain(
+      "SOLVENT_SECRET",
+    );
   });
 
   test("installation / Few settings / Missing secret", async () => {

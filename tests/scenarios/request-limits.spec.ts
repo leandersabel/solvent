@@ -11,7 +11,7 @@ const JSON_HEADERS = {
   "Content-Type": "application/json",
   "X-Solvent-Request": "1",
 };
-const SECRET = "request-limits-secret";
+const SECRET = "request-limits-secret-0123456789abcdef0123456789";
 const MIB = 1024 * 1024;
 
 type Server = { base: string; db: string; dir: string };
@@ -49,7 +49,14 @@ async function withServer(
     let up = false;
     for (let i = 0; i < 120 && !up; i++) {
       try {
-        await fetch(`${base}/api/salt?username=x`);
+        await fetch(`${base}/api/salt`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Solvent-Request": "1",
+          },
+          body: JSON.stringify({ username: "x" }),
+        });
         up = true;
       } catch {
         await new Promise((r) => setTimeout(r, 500));
