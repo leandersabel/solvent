@@ -95,7 +95,7 @@ On failure, the build agent fixes the blockers, takes along remarks that are qui
 
 On a pull request, `check` runs `make check` and `verify` runs the reviewer, and both must pass before a merge. When the review passes, bugs it noticed on main become issues. After a push to main, it runs `make check` again.
 
-The product owner also approves every change to a file that `.github/CODEOWNERS` names. Dependabot proposes updates of dependencies, base images and actions. `check` tests them, the review is skipped, and the product owner merges them.
+The product owner also approves every change to a file that `.github/CODEOWNERS` names. Dependabot proposes updates of dependencies and base images, and of actions with a known hole. `check` tests them, the review is skipped, and they merge by themselves. Only those of actions wait for that approval.
 
 ## Deliver
 
@@ -159,7 +159,7 @@ The file of a security issue ends with its private advisory. Everything you publ
 Fill this in on the first build and keep it current.
 
 - **Scenario tests:** `tests/scenarios/`, Playwright tests run from `web/`.
-- **Toolchain:** `mise.toml`.
+- **Toolchain:** `mise.toml`, which takes Node, Python and uv from the `Dockerfile`.
 - **Check:** `make check` runs every test, linter and scanner.
 - **Run:** `make install`, then `cd web && npm run build`, then from `server/` with `SOLVENT_SECRET` set and `SOLVENT_STATIC=../web/dist`, `uv run solvent serve` serves the app at http://localhost:8000 and `uv run solvent invite` prints an invite link. The container image does the same with `docker run -e SOLVENT_SECRET=... -v solvent:/data -p 8000:8000`.
 - **Build:** `make package VERSION=...` writes the image to `dist/solvent-<version>.tar.gz`. `docker load -i` on that file loads it as `ghcr.io/leandersabel/solvent:<version>`.

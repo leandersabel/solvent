@@ -1,6 +1,7 @@
 [tools]
-python = "3.14.11"
-node = "24.24.0"
-uv = "0.14.0"
+# The Dockerfile names these versions, so the tests run on what ships.
+python = "{{ exec(command='grep ^FROM.python: Dockerfile | cut -d: -f2 | cut -d- -f1') }}"
+node = "{{ exec(command='grep ^FROM.node: Dockerfile | cut -d: -f2 | cut -d- -f1') }}"
+uv = "{{ exec(command='grep /uv: Dockerfile | cut -d: -f2 | cut -d@ -f1') }}"
 gitleaks = "8.30.1"
 osv-scanner = "2.8.1"
