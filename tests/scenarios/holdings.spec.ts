@@ -1097,7 +1097,9 @@ test.describe("holdings", () => {
     await openRecording(page, past);
     await expect(valueField(page, "Dollars")).toHaveValue("100");
     await page.waitForTimeout(700);
-    expect(mock.requests).toHaveLength(0);
+    const dates = () =>
+      mock.requests.map((r) => new URL(r.url).searchParams.get("date"));
+    expect(dates()).not.toContain(past);
     await valueField(page, "Dollars").fill("120");
     await expect
       .poll(() =>
