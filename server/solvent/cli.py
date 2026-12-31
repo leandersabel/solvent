@@ -41,7 +41,7 @@ def main() -> None:
         print(f"{base_url()}/#/invite/{token}")
         return
     if not os.environ.get("SOLVENT_SECRET"):
-        sys.exit("SOLVENT_SECRET must be set: choose a long random string.")
+        sys.exit("SOLVENT_SECRET must be set: create one with `openssl rand -base64 32`.")
     app = create_app()
     # One process with threads. The server writes no access log, so no client address is kept.
     serve(

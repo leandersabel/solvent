@@ -20,6 +20,8 @@ from flask import Flask, Response, g, jsonify, request, send_from_directory
 from . import db, invites, limits, rates
 
 SESSION_LIFETIME = 12 * 3600
+MIN_SECRET = 32
+EXAMPLE_SECRET = "choose-a-long-random-string"
 COOKIE = "solvent_session"
 MAX_RECORD = 64 * 1024
 MAX_RECORDS = 50_000
@@ -73,6 +75,11 @@ def create_app() -> Flask:
     secret = os.environ.get("SOLVENT_SECRET", "")
     if not secret:
         raise RuntimeError("SOLVENT_SECRET must be set")
+    if len(secret) < MIN_SECRET or secret == EXAMPLE_SECRET:
+        raise RuntimeError(
+            f"SOLVENT_SECRET must be a random string of at least {MIN_SECRET} characters, "
+            "not the README example: try `openssl rand -base64 32`"
+        )
     secret_key = secret.encode()
     conn = db.connect(os.environ.get("SOLVENT_DB", "/data/solvent.db"))
     static = Path(os.environ.get("SOLVENT_STATIC", "/app/static")).resolve()
@@ -254,9 +261,11 @@ def create_app() -> Flask:
         )
         return rec if ok else None
 
-    @app.get("/api/salt")
+    @app.post("/api/salt")
     def salt() -> tuple[Response, int] | Response:
-        username = request.args.get("username", "").strip().lower()[:64]
+        data = body() or {}
+        name = data.get("username")
+        username = name.strip().lower()[:64] if isinstance(name, str) else ""
         row = conn.execute("SELECT salt FROM accounts WHERE username = ?", (username,)).fetchone()
         return jsonify({"salt": row["salt"] if row else fake_salt(username)})
 

@@ -1,11 +1,11 @@
 # Paste into TrueNAS: Apps > Discover Apps > Custom App > Install via YAML.
-# The secret is the only setting. Choose a long random string and keep it.
+# The secret is the only setting. Create it with `openssl rand -base64 32` (at least 32 characters) and keep it.
 services:
   solvent:
     image: ghcr.io/leandersabel/solvent:stable
     restart: unless-stopped
     environment:
-      SOLVENT_SECRET: ${SOLVENT_SECRET:?SOLVENT_SECRET must be set to a long random string}
+      SOLVENT_SECRET: ${SOLVENT_SECRET:?SOLVENT_SECRET must be set to the output of openssl rand -base64 32}
     ports:
       - "8000:8000"
     volumes:

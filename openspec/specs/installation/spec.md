@@ -19,6 +19,19 @@ Solvent SHALL start with only the secret key set. When the secret key is missing
 - **WHEN** the operator starts Solvent
 - **THEN** Solvent stops with an error that names SOLVENT_SECRET
 
+### Requirement: Strong secret
+Solvent MUST refuse to start with a secret key shorter than 32 characters or equal to the example in the README, and say so.
+
+#### Scenario: Short secret
+- **GIVEN** a machine where the secret key is "short-secret"
+- **WHEN** the operator starts Solvent
+- **THEN** Solvent stops with an error that names SOLVENT_SECRET and the minimum length
+
+#### Scenario: Example secret
+- **GIVEN** a machine where the secret key is the example from the README
+- **WHEN** the operator starts Solvent
+- **THEN** Solvent stops with an error that names SOLVENT_SECRET
+
 ### Requirement: Install with Docker
 Solvent SHALL run from its container image with the secret key and a volume for its data as the only settings, and the operator SHALL be able to create the first administrator from inside the running container.
 

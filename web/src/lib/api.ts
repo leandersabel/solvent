@@ -68,10 +68,7 @@ export interface AccountRow {
 
 export const api = {
   salt: (username: string) =>
-    call<{ salt: string }>(
-      "GET",
-      `/api/salt?username=${encodeURIComponent(username)}`,
-    ),
+    call<{ salt: string }>("POST", "/api/salt", { username }),
   /** The kind of a valid invite, or null when it is not valid. */
   inviteKind: (token: string) =>
     call<{ valid: boolean; kind: "user" | "admin" | null }>(

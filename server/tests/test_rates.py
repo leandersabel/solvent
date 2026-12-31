@@ -42,7 +42,7 @@ def test_one_failing_source_leaves_the_other(monkeypatch: pytest.MonkeyPatch) ->
 def _client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, role: str = "user"):  # type: ignore[no-untyped-def]
     from solvent.app import create_app
 
-    monkeypatch.setenv("SOLVENT_SECRET", "s")
+    monkeypatch.setenv("SOLVENT_SECRET", "unit-test-secret-of-at-least-32-chars")
     monkeypatch.setenv("SOLVENT_DB", str(tmp_path / "s.db"))
     client = create_app().test_client()
     conn = db.connect(str(tmp_path / "s.db"))

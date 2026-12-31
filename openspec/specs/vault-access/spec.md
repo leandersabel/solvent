@@ -268,6 +268,22 @@ Solvent MUST NOT show through a sign-in answer whether a username exists, before
 - **WHEN** someone enters a wrong password 10 times for "anna" and 10 times for a username that does not exist, and then tries both again
 - **THEN** both are refused with the same status, the same fields and the same message, and a `Retry-After` header of the same size
 
+### Requirement: Account creation reveals no usernames without an invite
+Solvent MUST refuse an invalid invite before it looks at the username, so that someone without a valid invite cannot learn which usernames exist.
+
+#### Scenario: Invalid invite with an existing and with a free username
+- **GIVEN** an account with the username "anna" and no valid invite
+- **WHEN** someone creates an account with an invalid invite once as "anna" and once as "ghost"
+- **THEN** both are refused with the same status, the same fields and the same message
+
+### Requirement: Salt request stays out of the address
+Solvent SHALL take the username for a salt request in the body of the request, so that it appears in no address.
+
+#### Scenario: Salt requested by address
+- **GIVEN** an account with the username "anna"
+- **WHEN** someone asks for the salt of "anna" with the username in the address of a GET request
+- **THEN** the server does not answer with a salt
+
 ### Requirement: Only wrong passwords count
 Solvent SHALL count only a wrong password toward a limit. A refused or malformed sign-in MUST NOT count.
 
