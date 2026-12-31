@@ -226,8 +226,14 @@ export function menu(page: Page): Locator {
   return page.getByRole("navigation", { name: "Menu" });
 }
 
+/** Waits until Solvent has finished saving, which it shows with `aria-busy`. */
+export async function settled(page: Page): Promise<void> {
+  await expect(page.locator("main[aria-busy=true]")).toHaveCount(0);
+}
+
 /** Goes to a screen of the menu by its entry, unless it is shown already. */
 export async function goTo(page: Page, screen: Screen): Promise<void> {
+  await settled(page);
   if (new URL(page.url()).hash !== SCREEN_HASH[screen]) {
     await menu(page).getByRole("link", { name: screen, exact: true }).click();
     // Unsaved changes of a recording are asked about first: discard them.
@@ -410,6 +416,7 @@ export async function historyTexts(
 
 /** Opens the history of a holding, active or archived, from Holdings. */
 export async function openHistory(page: Page, name: string): Promise<Locator> {
+  await settled(page);
   if (!(await page.getByTestId("history").isVisible())) {
     await goTo(page, "Holdings");
     const open = page.getByRole("button", { name, exact: true });
@@ -425,6 +432,7 @@ export async function openHistory(page: Page, name: string): Promise<Locator> {
 
 /** Leaves an open history with its "Back" button. */
 export async function closeHistory(page: Page): Promise<void> {
+  await settled(page);
   await page
     .getByTestId("history")
     .getByRole("button", { name: "Back", exact: true })
@@ -514,6 +522,7 @@ export async function signIn(
 }
 
 export async function lock(page: Page): Promise<void> {
+  await settled(page);
   await page.getByRole("button", { name: "Lock", exact: true }).click();
   await expect(page.getByRole("button", { name: "Open vault" })).toBeVisible();
 }
