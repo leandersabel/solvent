@@ -2,6 +2,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { createServer, type Server as HttpServer } from "node:http";
+import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "./fixtures";
@@ -310,16 +311,50 @@ test.describe("vault-access", () => {
       const a = await register(s);
       expect((await put(s, a, "kept-one", 1, "kept")).status).toBe(200);
       const before = recordState(s, a);
-      const res = await fetch(`${s.base}/api/records`, {
-        method: "PUT",
-        headers: { ...JSON_HEADERS, Cookie: a.cookie },
-        body: JSON.stringify({ records: [], pad: "x".repeat(49 * MIB) }),
-      });
-      expect(res.status).toBe(413);
+      const status = await putRefused(s, a, 49 * MIB);
+      expect(status).toBe(413);
       expect(recordState(s, a)).toBe(before);
     });
   });
 });
+
+/**
+ * Declares a body of `size` bytes and returns the status the server answers
+ * with. A server that refuses an oversized body answers from the headers and
+ * closes while the client is still sending, which resets a client that writes
+ * the whole body at once. So the request is a raw one whose headers announce
+ * the size, and the status line is read as soon as it arrives.
+ */
+function putRefused(s: Server, a: Account, size: number): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const url = new URL(s.base);
+    const socket = connect(Number(url.port), url.hostname);
+    let received = "";
+    socket.on("connect", () =>
+      socket.write(
+        [
+          "PUT /api/records HTTP/1.1",
+          `Host: ${url.host}`,
+          ...Object.entries(JSON_HEADERS).map(([k, v]) => `${k}: ${v}`),
+          `Cookie: ${a.cookie}`,
+          `Content-Length: ${size}`,
+          "",
+          "",
+        ].join("\r\n"),
+      ),
+    );
+    socket.on("data", (chunk) => {
+      received += chunk.toString("latin1");
+      const line = received.split("\r\n")[0];
+      if (received.includes("\r\n")) {
+        socket.destroy();
+        resolve(Number(line.split(" ")[1]));
+      }
+    });
+    socket.on("error", reject);
+    socket.on("close", () => reject(new Error("closed without an answer")));
+  });
+}
 
 /** A fake rate source that counts the lookups and answers after `delay` milliseconds. */
 async function withSource(
