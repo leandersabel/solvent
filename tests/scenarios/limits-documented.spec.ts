@@ -13,7 +13,7 @@ const JSON_HEADERS = {
   "X-Solvent-Request": "1",
 };
 
-type Account = { username: string; authKey: string };
+type Account = { username: string; authKey: string; cookie?: string };
 
 function registerWith(username: string) {
   const authKey = randomBytes(32).toString("base64");
@@ -121,6 +121,7 @@ async function register(s: Server): Promise<Account> {
     }),
   });
   expect(res.status).toBe(200);
+  account.cookie = cookieOf(res);
   return account;
 }
 
@@ -134,13 +135,16 @@ const cookieOf = (res: Response) => res.headers.getSetCookie()[0].split(";")[0];
 const records = (s: Server, cookie: string) =>
   fetch(`${s.base}/api/records`, { headers: { Cookie: cookie } });
 
+/** Registering is the account's first sign-in, so n - 1 more make n. */
 async function signInTimes(
   s: Server,
   a: Account,
   n: number,
 ): Promise<string[]> {
-  const cookies: string[] = [];
-  for (let i = 0; i < n; i++) {
+  const cookies = [a.cookie!];
+  // The clock counts whole seconds: keep the first sign-in clearly the oldest.
+  await new Promise((r) => setTimeout(r, 1500));
+  for (let i = 1; i < n; i++) {
     const res = await login(s, a);
     expect(res.status).toBe(200);
     cookies.push(cookieOf(res));
