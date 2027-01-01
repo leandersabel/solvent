@@ -640,6 +640,24 @@ export async function changePassword(
   });
 }
 
+/** Changes an administrator's password. There is no data key to wrap again. */
+export async function changeAdminPassword(
+  current: string,
+  next: string,
+): Promise<void> {
+  const own = await api.account();
+  const argon = await loadArgon2id();
+  const old = await deriveKeys(argon, current, fromB64(own.salt));
+  const salt = randomBytes(16);
+  const fresh = await deriveKeys(argon, next, salt);
+  await api.changePassword({
+    auth_key: old.auth,
+    new_auth_key: fresh.auth,
+    new_salt: toB64(salt),
+    wrapped_key: "",
+  });
+}
+
 /** Saves how dates and numbers are written. */
 export async function saveFormats(
   vault: Vault,

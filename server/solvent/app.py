@@ -234,6 +234,13 @@ def create_app() -> Flask:
             return None, error("wrong_account", 409)
         return account, None
 
+    def signed_in_account() -> tuple[str | None, tuple[Response, int] | None]:
+        """The signed-in account of either role, or the refusal for none."""
+        account = current_account()
+        if account is None:
+            return None, error("unauthorized", 401)
+        return account, None
+
     def start_session(resp: Response, account_id: str) -> None:
         token = secrets.token_urlsafe(32)
         conn.execute(
@@ -471,7 +478,7 @@ def create_app() -> Flask:
 
     @app.get("/api/account")
     def own_account() -> tuple[Response, int] | Response:
-        account, refused = vault_owner()
+        account, refused = signed_in_account()
         if refused or account is None:
             return refused or error("unauthorized", 401)
         row = conn.execute(
@@ -483,9 +490,10 @@ def create_app() -> Flask:
 
     @app.post("/api/account/password")
     def change_password() -> tuple[Response, int] | Response:
-        account, refused = vault_owner()
+        account, refused = signed_in_account()
         if refused or account is None:
             return refused or error("unauthorized", 401)
+        is_admin = current_role(account) == "admin"
         data = body()
         new_key = _b64_exact(data.get("new_auth_key"), 32) if data else None
         new_salt = _b64_exact(data.get("new_salt"), 16) if data else None
@@ -495,7 +503,7 @@ def create_app() -> Flask:
             or new_key is None
             or new_salt is None
             or not isinstance(wrapped, str)
-            or not wrapped
+            or bool(wrapped) == is_admin
             or len(wrapped) > 1024
         ):
             return error("invalid", 400)
@@ -506,7 +514,7 @@ def create_app() -> Flask:
             "SELECT wrapped_key FROM accounts WHERE id = ?", (account,)
         ).fetchone()
         # A key wrapped again never equals the old wrapping, so this one was not wrapped for the new password.
-        if stored is None or wrapped == stored["wrapped_key"]:
+        if stored is None or (not is_admin and wrapped == stored["wrapped_key"]):
             return error("invalid", 400)
         auth_hash = hasher.hash(base64.b64encode(new_key).decode())
         current = _hash(request.cookies.get(COOKIE, ""))
