@@ -432,4 +432,55 @@ test.describe("administration security log", () => {
       expect(ok.username).toBe("bob");
     });
   });
+
+  test("administration / Ending sign-ins is logged / User ends sign-ins", async () => {
+    await withServer({}, async (s) => {
+      const anna = await account(s, cli(s, "invite"), "anna");
+      await settle();
+      const mark = s.output().length;
+      const res = await fetch(`${s.base}/api/sessions/end`, {
+        method: "POST",
+        headers: { ...JSON_HEADERS, Cookie: anna.cookie },
+        body: JSON.stringify({ auth_key: anna.authKey, all: true }),
+      });
+      expect(res.status).toBe(200);
+      await settle();
+      const lines = since(s, mark).filter((l) =>
+        l.includes("sign-ins ended for username anna"),
+      );
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).not.toContain(anna.authKey);
+      expect(lines[0]).not.toContain(anna.cookie.split("=")[1]);
+      expect(lines[0]).not.toMatch(/\b\d{1,3}(\.\d{1,3}){3}\b/);
+    });
+  });
+
+  test("administration / Ending sign-ins is logged / Administrator ends sign-ins", async () => {
+    await withServer({}, async (s) => {
+      const boss = await account(s, cli(s, "admin"), "boss", true);
+      await account(s, cli(s, "invite"), "anna");
+      const list = await (
+        await fetch(`${s.base}/api/accounts`, {
+          headers: { Cookie: boss.cookie },
+        })
+      ).json();
+      const id = (list.accounts ?? list).find(
+        (a: { username: string }) => a.username === "anna",
+      ).id;
+      await settle();
+      const mark = s.output().length;
+      const res = await fetch(`${s.base}/api/accounts/${id}/sessions`, {
+        method: "DELETE",
+        headers: { ...JSON_HEADERS, Cookie: boss.cookie },
+      });
+      expect(res.status).toBe(200);
+      await settle();
+      const lines = since(s, mark).filter((l) =>
+        l.includes("sign-ins ended for username anna"),
+      );
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).not.toContain(boss.cookie.split("=")[1]);
+      expect(lines[0]).not.toMatch(/\b\d{1,3}(\.\d{1,3}){3}\b/);
+    });
+  });
 });

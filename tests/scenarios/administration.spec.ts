@@ -10,6 +10,7 @@ import {
   addHolding,
   createVault,
   freshPage,
+  goTo,
   lock,
   signIn,
   uniqueName,
@@ -32,7 +33,11 @@ import {
  * "account-remove" that opens a confirmation with the buttons "Confirm remove"
  * and "Cancel". Refusals appear in role alert; the last-administrator refusal
  * contains "last administrator". The API: POST /api/invites {"kind":"admin"},
- * GET /api/accounts, DELETE /api/accounts/<id>.
+ * GET /api/accounts, DELETE /api/accounts/<id>. In each "account-row" a
+ * button "End all sign-ins" opens a confirmation with the buttons "Confirm end
+ * sign-ins" and "Cancel"; DELETE /api/accounts/<id>/sessions ends all sign-ins
+ * of an account (administrators only, 403 otherwise). The rows of GET
+ * /api/accounts stay {id, username, role}.
  */
 
 const JSON_HEADERS = {
@@ -933,6 +938,131 @@ c.commit()`,
         expect(all).not.toContain(secret);
         expect(all).not.toContain(encodeURIComponent(secret));
       }
+    });
+  });
+
+  /** Two browsers signed in as a user with a holding, as `name`. */
+  async function userInTwoBrowsers(
+    s: Server,
+    browser: Parameters<typeof freshPage>[0],
+    name: string,
+  ) {
+    const first = await freshPage(browser, s.base);
+    const { password } = await createVault(first, {
+      username: name,
+      link: userLink(s),
+    });
+    await addHolding(first, "Sealed holding", "1234");
+    const second = await freshPage(browser, s.base);
+    await second.goto(s.base);
+    await signIn(second, name, password);
+    await expect(second.getByTestId("net-worth")).toBeVisible();
+    return { first, second, password };
+  }
+
+  const recordsStatus = async (p: Page) =>
+    (await p.request.get("/api/records", { failOnStatusCode: false })).status();
+
+  async function endAllSignIns(page: Page, username: string, confirm: boolean) {
+    await accountRow(page, username)
+      .getByRole("button", { name: "End all sign-ins" })
+      .click();
+    await page
+      .getByRole("button", {
+        name: confirm ? "Confirm end sign-ins" : "Cancel",
+      })
+      .click();
+  }
+
+  test("administration / Ending all sign-ins of an account / Sign-ins ended", async ({
+    page,
+    browser,
+  }) => {
+    await withServer(async (s) => {
+      const { first, second, password } = await userInTwoBrowsers(
+        s,
+        browser,
+        "anna",
+      );
+      await createAdmin(s, page);
+      await endAllSignIns(page, "anna", true);
+      await expect.poll(() => recordsStatus(first)).toBe(401);
+      expect(await recordsStatus(second)).toBe(401);
+      await second.reload();
+      await signIn(second, "anna", password);
+      await expect(second.getByTestId("net-worth")).toBeVisible();
+      await goTo(second, "Holdings");
+      await expect(second.getByTestId("holding")).toContainText(
+        "Sealed holding",
+      );
+      await first.context().close();
+      await second.context().close();
+    });
+  });
+
+  test("administration / Ending all sign-ins of an account / Not confirmed", async ({
+    page,
+    browser,
+  }) => {
+    await withServer(async (s) => {
+      const { first, second } = await userInTwoBrowsers(s, browser, "anna");
+      await createAdmin(s, page);
+      await endAllSignIns(page, "anna", false);
+      expect(await recordsStatus(first)).toBe(200);
+      expect(await recordsStatus(second)).toBe(200);
+      await first.context().close();
+      await second.context().close();
+    });
+  });
+
+  test("administration / Ending all sign-ins of an account / No count", async ({
+    page,
+    browser,
+  }) => {
+    await withServer(async (s) => {
+      const { first, second } = await userInTwoBrowsers(s, browser, "anna");
+      await createAdmin(s, page);
+      const row = await accountRow(page, "anna").innerText();
+      expect(row).not.toMatch(/\d+\s*(open\s*)?(sign-?ins?|sessions?)/i);
+      expect(row).not.toMatch(/(sign-?ins?|sessions?)\s*:?\s*\d/i);
+      const list = await page.request.get(`${s.base}/api/accounts`);
+      const body = await list.json();
+      const text = JSON.stringify(body);
+      expect(text).not.toMatch(/session|sign-?in|count/i);
+      for (const account of body.accounts ?? body)
+        expect(Object.keys(account).sort()).toEqual(["id", "role", "username"]);
+      await first.context().close();
+      await second.context().close();
+    });
+  });
+
+  test("administration / Ending all sign-ins of an account / Not an administrator", async ({
+    page,
+    browser,
+  }) => {
+    await withServer(async (s) => {
+      const anna = await userInTwoBrowsers(s, browser, "anna");
+      const bert = await freshPage(browser, s.base);
+      await createVault(bert, { username: "bert", link: userLink(s) });
+      const adminPage = await freshPage(browser, s.base);
+      await createAdmin(s, adminPage);
+      const list = await (
+        await adminPage.request.get(`${s.base}/api/accounts`)
+      ).json();
+      const id = (list.accounts ?? list).find(
+        (a: { username: string }) => a.username === "bert",
+      ).id;
+      const res = await anna.first.request.delete(
+        `${s.base}/api/accounts/${id}/sessions`,
+        { headers: JSON_HEADERS, failOnStatusCode: false },
+      );
+      expect(res.status()).toBe(403);
+      expect(await recordsStatus(bert)).toBe(200);
+      await page.close();
+      await anna.first.context().close();
+      await anna.second.context().close();
+      await bert.context().close();
+      await adminPage.context().close();
     });
   });
 });
