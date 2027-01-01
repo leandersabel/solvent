@@ -52,11 +52,18 @@ Someone who knows a username can keep that user from signing in by entering wron
 
 ## Serving over HTTPS
 
-Put Solvent behind a reverse proxy that serves HTTPS with TLS 1.2 or newer and a certificate browsers trust. Give it a hostname of its own, such as `solvent.example.com`, and not a port on a name that other apps share: a browser sends the cookie of one port to every port of the same host, so another app on the same NAS name would receive the session cookie. Publish Solvent's port only to the proxy, for example `127.0.0.1:8000:8000`, so that nobody reaches it without the proxy.
+Solvent can serve HTTPS itself, or stay behind a reverse proxy. Both are optional, and the secret stays the only required setting. Choose at most one way; with both, Solvent refuses to start.
+
+- **Own certificate:** set `SOLVENT_TLS_CERT` and `SOLVENT_TLS_KEY` to the paths of the certificate (with its chain) and its key, for example in a mounted folder. Solvent checks the files every hour (`SOLVENT_TLS_CHECK_SECONDS`) and takes over a renewed certificate without a restart. If the new files cannot be read, it keeps the earlier certificate and the log says why.
+- **Let's Encrypt:** set `SOLVENT_ACME_DOMAIN` to your domain. Let's Encrypt needs a public domain that leads to Solvent and can be reached from the internet on port 80, because it checks the domain there. Solvent answers that check on `SOLVENT_ACME_PORT` (80 by default; in the container use `-e SOLVENT_ACME_PORT=8080 -p 80:8080`, because it runs without root rights). Solvent stores the certificate in `/data/tls`, renews it when fewer than 30 days remain, and logs why when it cannot get or renew one. Keep the `/data` volume, because Let's Encrypt limits how often a domain gets new certificates.
+
+Whichever way you choose, the port is then HTTPS only, so publish it as you like, such as `-p 443:8000`.
+
+With a reverse proxy, put Solvent behind one that serves HTTPS with TLS 1.2 or newer and a certificate browsers trust. Give it a hostname of its own, such as `solvent.example.com`, and not a port on a name that other apps share: a browser sends the cookie of one port to every port of the same host, so another app on the same NAS name would receive the session cookie. Publish Solvent's port only to the proxy, for example `127.0.0.1:8000:8000`, so that nobody reaches it without the proxy.
 
 ## Outside contacts
 
-The rate lookup contacts two hosts, only when someone records or changes something: `api.frankfurter.dev` for currencies and `cdn.jsdelivr.net` for metals. It follows no redirect. Solvent contacts no other host.
+The rate lookup contacts two hosts, only when someone records or changes something: `api.frankfurter.dev` for currencies and `cdn.jsdelivr.net` for metals. It follows no redirect. When you choose Let's Encrypt, Solvent also contacts Let's Encrypt (`acme-v02.api.letsencrypt.org`) to get and renew its certificate. That is an outside contact, and Solvent makes it only when you have set `SOLVENT_ACME_DOMAIN`. Solvent contacts no other host.
 
 ## The log
 

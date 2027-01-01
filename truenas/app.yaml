@@ -4,6 +4,8 @@
 # and set TRUSTED_PROXY_ADDRESSES to the proxy's address or network so Solvent can tell clients apart.
 # Wrong passwords are limited per username (10 in 15 minutes) and per connection (30 in 15 minutes),
 # so someone who keeps guessing a username keeps that user from signing in until they stop.
+# To serve HTTPS without a proxy, set SOLVENT_TLS_CERT and SOLVENT_TLS_KEY (paths in a mounted folder),
+# or SOLVENT_ACME_DOMAIN for Let's Encrypt (also SOLVENT_ACME_PORT: 8080 and publish "80:8080"). Not both.
 services:
   solvent:
     image: ghcr.io/leandersabel/solvent:stable

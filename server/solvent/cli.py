@@ -4,13 +4,14 @@ import argparse
 import logging
 import os
 import sys
+from pathlib import Path
 from typing import Any
 
 from waitress import serve
 from waitress.channel import HTTPChannel
 from waitress.task import ErrorTask
 
-from . import db, invites
+from . import db, invites, tls
 from .app import BODY_ALL_RECORDS, SAFE_HEADERS, create_app
 
 
@@ -58,7 +59,17 @@ def main() -> None:
         return
     if not os.environ.get("SOLVENT_SECRET"):
         sys.exit("SOLVENT_SECRET must be set: create one with `openssl rand -base64 32`.")
+    tls_settings = tls.read_settings()
     app = create_app()
+    if tls_settings.enabled:
+        tls.serve(
+            app,
+            os.environ.get("SOLVENT_HOST", "127.0.0.1"),
+            int(os.environ.get("SOLVENT_PORT", "8000")),
+            tls_settings,
+            Path(path).parent,
+        )
+        return
     # Under a flood waitress warns on almost every request, which fills the log and slows the server.
     logging.getLogger("waitress.queue").setLevel(logging.ERROR)
     # One process with threads. The server writes no access log, so no client address is kept.
