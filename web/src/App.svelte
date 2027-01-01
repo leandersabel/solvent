@@ -1458,6 +1458,9 @@
       <div class="lock"><button class="plain" onclick={() => lockVault()}>Lock</button></div>
     </header>
     <main class="page" class:fill={screen === "overview"}>
+    {#if vault.damaged > 0}
+      <p role="alert" data-testid="damaged">{vault.damaged === 1 ? "1 record is damaged." : `${vault.damaged} records are damaged.`} Restore a backup under Settings to repair the vault.</p>
+    {/if}
     {#if screen === "overview"}
       <section class="overview">
         <div class="ov-top">

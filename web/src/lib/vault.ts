@@ -97,6 +97,8 @@ export interface Vault {
   dimensions: Dimension[];
   formats: Formats;
   settingsVersion: number;
+  /** How many records could not be read. */
+  damaged: number;
 }
 
 /** The unit of a holding. */
@@ -184,6 +186,7 @@ export async function createVault(
     dimensions: [],
     formats: DEFAULT_FORMATS,
     settingsVersion: 1,
+    damaged: 0,
   };
 }
 
@@ -279,44 +282,49 @@ export async function loadVault(
   const rates: Rate[] = [];
   const dimensions: Dimension[] = [];
   const values: (ValueData & { id: string; version: number })[] = [];
+  let damaged = 0;
   for (const rec of stored) {
-    const meta = {
-      accountId,
-      type: rec.type,
-      id: rec.id,
-      version: rec.version,
-    };
-    if (rec.type === "settings") {
-      const data = await openRecord<SettingsData>(key, meta, rec.data);
-      currency = data.currency;
-      formats = {
-        dateOrder: data.dateOrder ?? DEFAULT_FORMATS.dateOrder,
-        thousands: data.thousands ?? DEFAULT_FORMATS.thousands,
+    try {
+      const meta = {
+        accountId,
+        type: rec.type,
+        id: rec.id,
+        version: rec.version,
       };
-      settingsVersion = rec.version;
-    } else if (rec.type === "holding")
-      found.set(rec.id, {
-        data: await openRecord<HoldingData>(key, meta, rec.data),
-        version: rec.version,
-      });
-    else if (rec.type === "dimension")
-      dimensions.push({
-        ...(await openRecord<DimensionData>(key, meta, rec.data)),
-        id: rec.id,
-        version: rec.version,
-      });
-    else if (rec.type === "rate")
-      rates.push({
-        ...(await openRecord<RateData>(key, meta, rec.data)),
-        id: rec.id,
-        version: rec.version,
-      });
-    else if (rec.type === "value")
-      values.push({
-        ...(await openRecord<ValueData>(key, meta, rec.data)),
-        id: rec.id,
-        version: rec.version,
-      });
+      if (rec.type === "settings") {
+        const data = await openRecord<SettingsData>(key, meta, rec.data);
+        currency = data.currency;
+        formats = {
+          dateOrder: data.dateOrder ?? DEFAULT_FORMATS.dateOrder,
+          thousands: data.thousands ?? DEFAULT_FORMATS.thousands,
+        };
+        settingsVersion = rec.version;
+      } else if (rec.type === "holding")
+        found.set(rec.id, {
+          data: await openRecord<HoldingData>(key, meta, rec.data),
+          version: rec.version,
+        });
+      else if (rec.type === "dimension")
+        dimensions.push({
+          ...(await openRecord<DimensionData>(key, meta, rec.data)),
+          id: rec.id,
+          version: rec.version,
+        });
+      else if (rec.type === "rate")
+        rates.push({
+          ...(await openRecord<RateData>(key, meta, rec.data)),
+          id: rec.id,
+          version: rec.version,
+        });
+      else if (rec.type === "value")
+        values.push({
+          ...(await openRecord<ValueData>(key, meta, rec.data)),
+          id: rec.id,
+          version: rec.version,
+        });
+    } catch {
+      damaged++;
+    }
   }
   const holdings: Holding[] = [...found].map(([id, h]) => ({
     id,
@@ -346,6 +354,7 @@ export async function loadVault(
     dimensions,
     formats,
     settingsVersion,
+    damaged,
   };
 }
 
