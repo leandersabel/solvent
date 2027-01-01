@@ -195,9 +195,9 @@ export async function openCalendar(field: Locator): Promise<Locator> {
  *   "7, recording"); other days have neither.
  *
  * Holdings:
- * - Opening a holding's history: a button named exactly after the holding. The
+ * - Opening a holding's history: a link or button named exactly after the holding. The
  *   history (testid "history") holds one row per recorded value (testid "value")
- *   with its value and date, plus buttons "Rename", "Archive", "Delete" and "Back".
+ *   with its value and date, plus buttons "Rename", "Archive", "Delete" and a way back ("Back" or "Holdings", link or button).
  *   Each value row has buttons "Correct" and "Remove".
  * - "Correct" shows a field labelled "Value" (holding the value as entered) and a
  *   button "Save correction". "Rename" shows a field labelled "Name" and a button
@@ -419,7 +419,7 @@ export async function openHistory(page: Page, name: string): Promise<Locator> {
   await settled(page);
   if (!(await page.getByTestId("history").isVisible())) {
     await goTo(page, "Holdings");
-    const open = page.getByRole("button", { name, exact: true });
+    const open = holdingOpener(page, name);
     if (!(await open.isVisible())) {
       await page.getByText("Archived holdings", { exact: true }).click();
     }
@@ -430,13 +430,42 @@ export async function openHistory(page: Page, name: string): Promise<Locator> {
   return history;
 }
 
-/** Leaves an open history with its "Back" button. */
+/** The name of a holding in a list: plain text that opens it, a link or a button. */
+export function holdingOpener(page: Page, name: string): Locator {
+  return page
+    .getByRole("link", { name, exact: true })
+    .or(page.getByRole("button", { name, exact: true }))
+    .first();
+}
+
+/** The way back from a single holding to Holdings, a link or button. */
+export function backToHoldings(page: Page): Locator {
+  const history = page.getByTestId("history");
+  return history
+    .getByRole("button", { name: "Back", exact: true })
+    .or(history.getByRole("link", { name: "Back", exact: true }))
+    .or(history.getByRole("link", { name: "Holdings", exact: true }))
+    .or(history.getByRole("button", { name: "Holdings", exact: true }))
+    .first();
+}
+
+/** Whether an element is really shown: drawn, not hidden and not transparent. */
+export async function isShown(locator: Locator): Promise<boolean> {
+  if (!(await locator.isVisible())) return false;
+  return locator.evaluate((el) => {
+    for (let e: Element | null = el; e; e = e.parentElement) {
+      const s = getComputedStyle(e);
+      if (s.visibility === "hidden" || s.display === "none") return false;
+      if (parseFloat(s.opacity) < 0.5) return false;
+    }
+    return true;
+  });
+}
+
+/** Leaves an open history with its way back to Holdings. */
 export async function closeHistory(page: Page): Promise<void> {
   await settled(page);
-  await page
-    .getByTestId("history")
-    .getByRole("button", { name: "Back", exact: true })
-    .click();
+  await backToHoldings(page).click();
   await expect(page.getByTestId("history")).toHaveCount(0);
 }
 

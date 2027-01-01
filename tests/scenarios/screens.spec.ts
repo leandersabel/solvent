@@ -1,9 +1,12 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, invite, test } from "./fixtures";
 import {
   addHolding,
   archiveOn,
+  backToHoldings,
   choosePeriod,
+  holdingOpener,
+  styleOf,
   createVault,
   figure,
   goTo,
@@ -166,6 +169,8 @@ test.describe("screens", () => {
     expect(change.x).toBeLessThan(choice.x);
     expect(period.x).toBeLessThan(choice.x);
     expect(choice.x).toBeGreaterThan(chart.x + chart.width / 2 - 1);
+    const mid = (b: { y: number; height: number }) => b.y + b.height / 2;
+    expect(Math.abs(mid(change) - mid(choice))).toBeLessThanOrEqual(16);
   });
 
   test("screens / Overview / Empty vault", async ({ page }) => {
@@ -209,9 +214,7 @@ test.describe("screens", () => {
     const archived = page.getByTestId("archived-holding");
     await expect(archived).toHaveCount(1);
     await expect(archived).toBeHidden();
-    await expect(
-      page.getByRole("button", { name: "Old", exact: true }),
-    ).toBeHidden();
+    await expect(holdingOpener(page, "Old")).toBeHidden();
     await page.getByText("Archived holdings", { exact: true }).click();
     await expect(archived).toBeVisible();
     await expect(archived).toContainText("Old");
@@ -372,12 +375,12 @@ test.describe("screens", () => {
   }) => {
     await createVault(page);
     await addHolding(page, "Savings", "1000");
-    await page.getByRole("button", { name: "Savings", exact: true }).click();
+    await holdingOpener(page, "Savings").click();
     const history = page.getByTestId("history");
     await expect(history).toBeVisible();
     await expect(page).toHaveURL(/#\/holding$/);
     await expect(page.getByTestId("holding")).toHaveCount(0);
-    await history.getByRole("button", { name: "Back", exact: true }).click();
+    await backToHoldings(page).click();
     await expect(history).toHaveCount(0);
     await expect(page).toHaveURL(/#\/holdings$/);
     await expect(holdingRow(page, "Savings")).toBeVisible();
@@ -523,7 +526,7 @@ test.describe("screens", () => {
     await history.getByLabel("Value", { exact: true }).fill("1100");
     await history.getByRole("button", { name: "Save correction" }).click();
     await expect(history.getByTestId("value")).toContainText(/1\D?100/);
-    await history.getByRole("button", { name: "Back", exact: true }).click();
+    await backToHoldings(page).click();
     await expect(page).toHaveURL(/#\/holdings$/);
     await expect(holdingRow(page, "Savings")).toContainText(/1\D?100/);
     expect(norm(await holdingRow(page, "Savings").innerText())).toContain(
@@ -612,7 +615,7 @@ test.describe("screens", () => {
     await usable(
       "history of a holding",
       history,
-      history.getByRole("button", { name: "Back", exact: true }),
+      backToHoldings(page),
       history.getByRole("button", { name: "Rename" }),
     );
   });
@@ -648,7 +651,7 @@ test.describe("screens", () => {
       };
     });
     expect([look.body, look.html]).toContain(PAGE_COLOUR);
-    expect(look.size).toBe("120px");
+    expect(look.size).toBe("80px");
     expect(look.weight).toBe("300");
     expect(look.colour).toBe(INK);
     expect(look.family).toContain("Hanken Grotesk");
@@ -697,8 +700,7 @@ test.describe("screens", () => {
       const cards = all.filter((el) => {
         const s = getComputedStyle(el);
         return (
-          s.backgroundColor === "rgb(255, 255, 255)" &&
-          s.borderRadius === "12px"
+          s.backgroundColor === "rgb(255, 255, 255)" && s.borderRadius === "8px"
         );
       });
       const controls = Array.from(
@@ -731,15 +733,19 @@ test.describe("screens", () => {
         }),
       };
     });
-    expect(shapes.span).toBeLessThanOrEqual(1096.5);
+    expect(shapes.span).toBeLessThanOrEqual(1600.5);
     expect(shapes.cards).toBeGreaterThan(0);
     for (const shadow of shapes.cardShadows) expect(shadow).toBe("none");
     expect(shapes.controls.length).toBeGreaterThan(0);
     for (const c of shapes.controls) {
-      expect(c.height, `${c.name} height`).toBeGreaterThanOrEqual(43.5);
-      expect(c.radius, `${c.name} radius`).toBe("8px");
+      expect(c.height, `${c.name} height`).toBeGreaterThanOrEqual(27.5);
+      expect(c.height, `${c.name} height`).toBeLessThanOrEqual(32.5);
+      expect(c.radius, `${c.name} radius`).toBe("6px");
     }
     const buttons = shapes.controls.filter((c) => c.tag === "BUTTON");
+    for (const b of buttons) {
+      expect(b.height, `${b.name} height`).toBeGreaterThanOrEqual(31.5);
+    }
     expect(buttons.filter((c) => c.filled)).toHaveLength(1);
     for (const b of buttons.filter((c) => !c.filled)) {
       expect(
@@ -769,5 +775,311 @@ test.describe("screens", () => {
     }));
     expect([look.body, look.html]).toContain(PAGE_COLOUR);
     expect(look.ink).toBe(INK);
+  });
+  test("screens / Menu / Menu at the left edge", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await goTo(page, "Holdings");
+    const column = (await page.locator("header").boundingBox())!;
+    expect(column.x).toBeLessThanOrEqual(1);
+    expect(Math.abs(column.width - 208)).toBeLessThanOrEqual(1);
+    const inColumn = async (locator: Locator, what: string) => {
+      const b = (await locator.boundingBox())!;
+      expect(b, what).not.toBeNull();
+      expect(b.x, what).toBeGreaterThanOrEqual(column.x - 1);
+      expect(b.x + b.width, what).toBeLessThanOrEqual(
+        column.x + column.width + 1,
+      );
+      return b;
+    };
+    await inColumn(page.locator("header").getByText("Solvent"), "name");
+    let lastEntry = 0;
+    for (const name of SCREENS) {
+      const b = await inColumn(
+        menu(page).getByRole("link", { name, exact: true }),
+        name,
+      );
+      lastEntry = Math.max(lastEntry, b.y + b.height);
+    }
+    const lock = await inColumn(
+      page.getByRole("button", { name: "Lock", exact: true }),
+      "Lock",
+    );
+    expect(lock.y).toBeGreaterThanOrEqual(lastEntry - 1);
+    const main = (await page.locator("main").boundingBox())!;
+    expect(main.x).toBeGreaterThanOrEqual(column.x + column.width - 1);
+  });
+
+  test("screens / Menu / Menu stays while scrolling", async ({ page }) => {
+    test.setTimeout(180_000);
+    await page.setViewportSize({ width: 1280, height: 500 });
+    await createVault(page);
+    for (let i = 1; i <= 14; i++) {
+      await addHolding(page, `Holding ${String(i).padStart(2, "0")}`, "100");
+      await expect(page.getByTestId("holding")).toHaveCount(i);
+    }
+    await goTo(page, "Holdings");
+    const scrolls = await page.evaluate(
+      () => document.documentElement.scrollHeight > window.innerHeight,
+    );
+    expect(scrolls).toBe(true);
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await expect
+      .poll(() => page.evaluate(() => window.scrollY))
+      .toBeGreaterThan(0);
+    const parts = [
+      page.locator("header").getByText("Solvent"),
+      ...SCREENS.map((name) =>
+        menu(page).getByRole("link", { name, exact: true }),
+      ),
+      page.getByRole("button", { name: "Lock", exact: true }),
+    ];
+    for (const part of parts) {
+      await expect(part).toBeInViewport({ ratio: 1 });
+      expect((await part.boundingBox())!.x).toBeLessThan(208);
+    }
+  });
+
+  test("screens / Menu / Menu on top in a narrow window", async ({ page }) => {
+    await page.setViewportSize({ width: 800, height: 800 });
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await goTo(page, "Holdings");
+    const entries = (await unionBox(menu(page).getByRole("link")))!;
+    const main = (await page.locator("main").boundingBox())!;
+    expect(entries.y + entries.height).toBeLessThanOrEqual(main.y + 1);
+  });
+
+  test("screens / Overview / Record values at the top right", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await savingsVault(page);
+    await expect(page.getByTestId("chart")).toBeVisible();
+    const button = (await page
+      .getByRole("button", { name: "Record values", exact: true })
+      .boundingBox())!;
+    const worth = (await page.getByTestId("net-worth").boundingBox())!;
+    const chart = (await unionBox(page.getByTestId("chart")))!;
+    const main = (await page.locator("main").boundingBox())!;
+    expect(button.x + button.width).toBeGreaterThan(main.x + main.width - 80);
+    expect(button.x).toBeGreaterThan(worth.x + worth.width / 2);
+    expect(button.y).toBeLessThan(worth.y + worth.height);
+    expect(button.y + button.height).toBeGreaterThan(worth.y);
+    expect(button.y + button.height).toBeLessThanOrEqual(chart.y + 1);
+  });
+
+  test("screens / Overview / Chart takes the height that is left", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await savingsVault(page);
+    await expect(page.getByTestId("chart")).toBeVisible();
+    const fits = () =>
+      page.evaluate(
+        () =>
+          document.documentElement.scrollHeight <= window.innerHeight &&
+          document.documentElement.scrollWidth <= window.innerWidth,
+      );
+    const low = (await unionBox(page.getByTestId("chart")))!.height;
+    expect(await fits()).toBe(true);
+    await page.setViewportSize({ width: 1280, height: 1100 });
+    await expect
+      .poll(async () => (await unionBox(page.getByTestId("chart")))!.height)
+      .toBeGreaterThan(low + 50);
+    expect(await fits()).toBe(true);
+  });
+
+  test("screens / Holdings screen / Title and buttons on one line", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await defineDimensions(page, { Liquidity: ["Cash"] });
+    await goTo(page, "Holdings");
+    const parts = [
+      page.getByRole("heading", { name: "Holdings", exact: true }),
+      page.getByLabel("Group by", { exact: true }),
+      page.getByRole("button", { name: "Add holding", exact: true }),
+      page.getByRole("button", { name: "Record values", exact: true }),
+    ];
+    const mids: number[] = [];
+    for (const part of parts) {
+      const b = (await part.boundingBox())!;
+      expect(b).not.toBeNull();
+      mids.push(b.y + b.height / 2);
+    }
+    expect(Math.max(...mids) - Math.min(...mids)).toBeLessThanOrEqual(12);
+  });
+
+  test("screens / One calm look / Titles and headings", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await addHolding(page, "Mortgage", "-400");
+    await goTo(page, "Holdings");
+    const type = async (locator: Locator) => {
+      const st = await styleOf(locator, ["font-size", "font-weight"]);
+      return [st["font-size"], st["font-weight"]];
+    };
+    expect(
+      await type(page.getByRole("heading", { name: "Holdings", exact: true })),
+    ).toEqual(["22px", "500"]);
+    for (const name of ["Assets", "Debts"]) {
+      expect(
+        await type(page.getByRole("heading", { name, exact: true })),
+        name,
+      ).toEqual(["16px", "600"]);
+    }
+    const th = page.getByTestId("assets").getByRole("columnheader").first();
+    expect((await type(th))[0]).toBe("13px");
+  });
+
+  test("screens / Shapes / Content fills the width", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await goTo(page, "Holdings");
+    const panels = (await unionBox(
+      page.getByTestId("assets").or(page.getByTestId("debts")),
+    ))!;
+    expect(panels.x).toBeGreaterThanOrEqual(207);
+    expect(panels.x).toBeLessThanOrEqual(208 + 64);
+    expect(panels.x + panels.width).toBeGreaterThanOrEqual(1280 - 64);
+    expect(panels.x + panels.width).toBeLessThanOrEqual(1280.5);
+  });
+
+  test("screens / Shapes / Very wide screen", async ({ page }) => {
+    await page.setViewportSize({ width: 2400, height: 1000 });
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await goTo(page, "Holdings");
+    const panels = (await unionBox(
+      page.getByTestId("assets").or(page.getByTestId("debts")),
+    ))!;
+    expect(panels.width).toBeLessThanOrEqual(1600.5);
+    expect(panels.width).toBeGreaterThan(1200);
+  });
+
+  test("screens / Compact on a computer, large on touch / Compact with a mouse", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await goTo(page, "Holdings");
+    for (const name of ["Add holding", "Record values"]) {
+      const b = (await page
+        .getByRole("button", { name, exact: true })
+        .boundingBox())!;
+      expect(b.height, name).toBeGreaterThanOrEqual(31.5);
+      expect(b.height, name).toBeLessThanOrEqual(32.5);
+    }
+  });
+
+  test.describe("touch", () => {
+    test.describe("phone", () => {
+      test.use({
+        hasTouch: true,
+        isMobile: true,
+        viewport: { width: 390, height: 844 },
+      });
+
+      test("screens / Compact on a computer, large on touch / Large on a touch screen", async ({
+        page,
+      }) => {
+        await createVault(page);
+        await addHolding(page, "Savings", "1000");
+        await defineDimensions(page, { Liquidity: ["Cash"] });
+        await goTo(page, "Holdings");
+        for (const target of [
+          page.getByRole("button", { name: "Add holding", exact: true }),
+          page.getByRole("button", { name: "Record values", exact: true }),
+          page.getByLabel("Group by", { exact: true }),
+        ]) {
+          await target.scrollIntoViewIfNeeded();
+          expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(
+            43.5,
+          );
+        }
+      });
+    });
+
+    test.describe("large touch screen", () => {
+      test.use({
+        hasTouch: true,
+        isMobile: true,
+        viewport: { width: 1280, height: 900 },
+      });
+
+      test("screens / Compact on a computer, large on touch / Size follows the pointer", async ({
+        page,
+      }) => {
+        await createVault(page);
+        await addHolding(page, "Savings", "1000");
+        await goTo(page, "Holdings");
+        for (const name of ["Add holding", "Record values"]) {
+          const target = page.getByRole("button", { name, exact: true });
+          await target.scrollIntoViewIfNeeded();
+          expect(
+            (await target.boundingBox())!.height,
+            name,
+          ).toBeGreaterThanOrEqual(43.5);
+        }
+      });
+    });
+  });
+
+  test("screens / Holdings open by name / Name is not a button", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await goTo(page, "Holdings");
+    const st = await styleOf(holdingOpener(page, "Savings"), [
+      "border-top-width",
+      "border-top-style",
+      "background-color",
+    ]);
+    expect(
+      st["border-top-width"] === "0px" || st["border-top-style"] === "none",
+    ).toBe(true);
+    expect(["rgba(0, 0, 0, 0)", "transparent"]).toContain(
+      st["background-color"],
+    );
+  });
+
+  test("screens / Holdings open by name / Click on the row", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await goTo(page, "Holdings");
+    await holdingRow(page, "Savings").getByTestId("holding-value").click();
+    await expect(page.getByTestId("history")).toBeVisible();
+    await expect(page).toHaveURL(/#\/holding$/);
+    await expect(
+      page.getByRole("heading", { name: "Savings", exact: true }),
+    ).toBeVisible();
+  });
+
+  test("screens / Holdings open by name / Keyboard", async ({ page }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await goTo(page, "Holdings");
+    await page.locator("main").click({ position: { x: 1, y: 1 } });
+    let reached = false;
+    for (let i = 0; i < 40 && !reached; i++) {
+      await page.keyboard.press("Tab");
+      reached = await page.evaluate(
+        () => document.activeElement?.textContent?.trim() === "Savings",
+      );
+    }
+    expect(reached).toBe(true);
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("history")).toBeVisible();
+    await expect(page).toHaveURL(/#\/holding$/);
   });
 });
