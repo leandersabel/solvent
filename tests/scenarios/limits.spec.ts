@@ -6,6 +6,7 @@ import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { DB, PORT } from "../../web/playwright.config";
 import { expect, invite, test } from "./fixtures";
+import { KDF, opaqueLogins } from "./registration";
 
 const BASE = `http://localhost:${PORT}`;
 const JSON_HEADERS = {
@@ -34,7 +35,8 @@ async function newAccount(base = BASE, link = invite()): Promise<Account> {
       account_id: id,
       salt: randomBytes(16).toString("base64"),
       auth_key: randomBytes(32).toString("base64"),
-      wrapped_key: "wrapped",
+      kdf: KDF,
+      logins: opaqueLogins(),
       records: [],
     }),
   });
@@ -484,7 +486,8 @@ c.execute("update sessions set expires_at=? where account_id=?",(int(time.time()
         account_id: `acc-${randomBytes(8).toString("hex")}`,
         salt: randomBytes(16).toString("base64"),
         auth_key: authKey,
-        wrapped_key: "wrapped",
+        kdf: KDF,
+        logins: opaqueLogins(),
         records: records.map(rec),
       }),
     });

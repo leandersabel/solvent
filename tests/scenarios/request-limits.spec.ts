@@ -6,6 +6,7 @@ import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "./fixtures";
+import { KDF, opaqueLogins } from "./registration";
 
 const JSON_HEADERS = {
   "Content-Type": "application/json",
@@ -86,7 +87,8 @@ function registration(token: string, extra: Record<string, unknown> = {}) {
     account_id: `acc-${randomBytes(8).toString("hex")}`,
     salt: randomBytes(16).toString("base64"),
     auth_key: randomBytes(32).toString("base64"),
-    wrapped_key: "wrapped",
+    kdf: KDF,
+    logins: opaqueLogins(),
     records: [],
     ...extra,
   };

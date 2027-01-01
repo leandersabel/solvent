@@ -1,3 +1,4 @@
+import json
 import sqlite3
 from pathlib import Path
 
@@ -97,9 +98,9 @@ def test_password_change_rewraps_and_ends_other_sessions_and_deletion_cascades(
     new = base64.b64encode(b"n" * 32).decode()
     salt = base64.b64encode(b"s" * 16).decode()
     conn.execute(
-        "INSERT INTO accounts (id, username, salt, auth_hash, wrapped_key, created_at, role) "
-        "VALUES ('u1', 'u1', ?, ?, 'w', 1, 'user')",
-        (salt, PasswordHasher().hash(old)),
+        "INSERT INTO accounts (id, username, salt, auth_hash, wrapped_key, created_at, role, logins) "
+        "VALUES ('u1', 'u1', ?, ?, '', 1, 'user', ?)",
+        (salt, PasswordHasher().hash(old), json.dumps([login("a")])),
     )
     conn.execute(
         "INSERT INTO records (account_id, id, type, version, schema_version, data) "
@@ -112,17 +113,35 @@ def test_password_change_rewraps_and_ends_other_sessions_and_deletion_cascades(
         )
     hdr = {"X-Solvent-Request": "1"}
     client.set_cookie("__Host-solvent_session", "here")
-    change = {"auth_key": old, "new_auth_key": new, "new_salt": salt, "wrapped_key": "w2"}
+    change = {
+        "auth_key": old,
+        "new_auth_key": new,
+        "new_salt": salt,
+        "new_kdf": {"v": 2, "m": 65536, "t": 3, "p": 1},
+        "logins": [login("b")],
+    }
     wrong = client.post("/api/account/password", json={**change, "auth_key": new}, headers=hdr)
     assert wrong.status_code == 403
-    assert conn.execute("SELECT wrapped_key FROM accounts").fetchone()[0] == "w"
+    assert json.loads(conn.execute("SELECT logins FROM accounts").fetchone()[0]) == [login("a")]
+    weak = {**change, "new_kdf": {"v": 2, "m": 8, "t": 1, "p": 1}}
+    assert client.post("/api/account/password", json=weak, headers=hdr).status_code == 400
     assert client.post("/api/account/password", json=change, headers=hdr).status_code == 200
-    assert conn.execute("SELECT wrapped_key FROM accounts").fetchone()[0] == "w2"
+    assert json.loads(conn.execute("SELECT logins FROM accounts").fetchone()[0]) == [login("b")]
     assert conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0] == 1
     assert client.delete("/api/account", json={"auth_key": old}, headers=hdr).status_code == 403
     assert client.delete("/api/account", json={"auth_key": new}, headers=hdr).status_code == 200
     for table in ("accounts", "records", "sessions"):
         assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
+
+
+def login(tag: str) -> dict[str, str]:
+    return {
+        "id": "pw",
+        "type": "password",
+        "public_key": tag,
+        "private_key": tag,
+        "vault_key": tag,
+    }
 
 
 def test_replacing_records_is_all_or_nothing(
