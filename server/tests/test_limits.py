@@ -25,3 +25,7 @@ def test_forwarded_entry_counts_from_the_right() -> None:
 def test_subkey_is_not_the_secret() -> None:
     assert limits.subkey(b"secret") != b"secret"
     assert len(limits.subkey(b"secret")) == 32
+
+
+def test_log_value_is_quoted_and_escaped() -> None:
+    assert limits._quoted("ann\r\nFAKE\x1b[0m") == "'ann\\r\\nFAKE\\x1b[0m'"

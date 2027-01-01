@@ -12,6 +12,7 @@ import sqlite3
 import time
 
 log = logging.getLogger("solvent")
+
 if not log.handlers:
     _handler = logging.StreamHandler()
     _formatter = logging.Formatter(
@@ -128,6 +129,12 @@ class ForwardedWarning:
         log.warning("forwarded header from a connection that is not a trusted proxy was ignored")
 
 
+def _quoted(value: str) -> str:
+    """Quotes a value with every control character escaped so it cannot forge log lines."""
+    # repr already escapes line breaks; the replaces state it in a form the code scanner knows.
+    return repr(value).replace("\r", "").replace("\n", "")
+
+
 class Limiter:
     def __init__(self, conn: sqlite3.Connection, secret: bytes, settings: Settings) -> None:
         self.conn = conn
@@ -178,7 +185,7 @@ class Limiter:
                     (scope, key, now + self.s.lock_seconds),
                 )
                 if scope == USER:
-                    log.warning("sign-in locked for username %r", username)
+                    log.warning("sign-in locked for username %s", _quoted(username))
                 else:
                     log.warning("sign-in locked for a connection")
         # The 10-in-15 limit has no lock row: it is a sliding count. Log when it is first reached.
@@ -186,7 +193,7 @@ class Limiter:
         count, _ = self._count(USER, ukey, self.s.user_window, now)
         long_count, _ = self._count(USER, ukey, self.s.user_long_window, now)
         if count == self.s.user_limit and long_count < self.s.user_long_limit:
-            log.warning("sign-in locked for username %r", username)
+            log.warning("sign-in locked for username %s", _quoted(username))
 
     def sweep(self) -> None:
         """Deletes every trace that no limit needs any more."""
