@@ -646,7 +646,7 @@ export async function browserStorageDump(page: Page): Promise<string> {
  *   password shows role alert containing "password is wrong"; success returns
  *   to the sign-in screen.
  * - The API: POST /api/account/password with JSON {auth_key, new_auth_key,
- *   new_salt, wrapped_key} and DELETE /api/account with JSON {auth_key}, both
+ *   new_salt, new_kdf, logins} and DELETE /api/account with JSON {auth_key}, both
  *   needing the header X-Solvent-Request: 1 and the session cookie. A wrong
  *   current password gives 403, too many wrong ones give 429.
  */
@@ -1019,18 +1019,36 @@ export async function recordValues(
   await expect(page).toHaveURL(/#\/overview$/);
 }
 
-/** Archives a holding as of the day `iso`, by setting the browser clock for the click. */
+/**
+ * Archives a holding as of the day `iso`. Only the page's notion of today moves
+ * (`new Date()` without arguments); `Date.now()` keeps running, so the jump does
+ * not look like an idle computer to the vault's idle lock.
+ */
 export async function archiveOn(
   page: Page,
   name: string,
   iso: string,
 ): Promise<void> {
-  const now = new Date();
-  await page.clock.setFixedTime(new Date(`${iso}T12:00:00`));
+  const fake = new Date(`${iso}T12:00:00`).getTime();
+  await page.evaluate((fake) => {
+    const Real = Date;
+    const w = window as unknown as { __RealDate?: DateConstructor };
+    w.__RealDate = Real;
+    class Fake extends Real {
+      constructor(...args: unknown[]) {
+        // @ts-expect-error spread into the Date constructor
+        super(...(args.length ? args : [fake]));
+      }
+    }
+    window.Date = Fake as unknown as DateConstructor;
+  }, fake);
   const history = await openHistory(page, name);
   await history.getByRole("button", { name: "Archive" }).click();
   if (await page.getByTestId("history").isVisible()) await closeHistory(page);
-  await page.clock.setFixedTime(now);
+  await page.evaluate(() => {
+    const w = window as unknown as { __RealDate?: DateConstructor };
+    if (w.__RealDate) window.Date = w.__RealDate;
+  });
   await goTo(page, "Holdings");
   await expect(page.getByTestId("archived-holding")).toContainText(name);
   await goTo(page, "Overview");

@@ -32,6 +32,14 @@ Solvent SHALL let the signed-in user restore a backup file into their vault by e
 - **WHEN** ben restores the file and enters the password of the file
 - **THEN** ben's vault shows what anna's vault held, and ben signs in afterwards with ben's own password
 
+### Requirement: A restore does not outlive its vault
+Solvent MUST NOT bring a vault back after it was locked during a restore.
+
+#### Scenario: Locked during a restore
+- **GIVEN** a backup file, an open vault and a restore that has not finished yet
+- **WHEN** the vault locks and the restore then finishes
+- **THEN** the sign-in screen stays and the page contains no holding name or value
+
 ### Requirement: Restore is all or nothing
 Solvent MUST complete a restore entirely or leave the vault exactly as it was. It MUST check the complete contents of the file before it sends anything, and refuse a file with a missing, added, exchanged or unusable record. After an unclear answer from the server it MUST read the vault again before it says whether the vault was restored. A file made without the list of records MUST still restore.
 
@@ -105,3 +113,21 @@ A backup MUST NOT give access to an account. Restoring MUST need a signed-in vau
 - **GIVEN** nobody is signed in
 - **WHEN** a request to replace records is sent to the server
 - **THEN** the server refuses it
+
+### Requirement: Protection recorded in the backup
+A backup file SHALL hold the settings of the password protection of its key, and Solvent MUST refuse to restore a file whose settings are weaker than those of a new vault. A file from an earlier version, without settings, MUST still restore.
+
+#### Scenario: Settings in the file
+- **GIVEN** an open vault
+- **WHEN** the user downloads a backup
+- **THEN** the file holds the settings of the password protection
+
+#### Scenario: Weaker settings in the file
+- **GIVEN** a backup file whose recorded settings are changed to a weaker protection
+- **WHEN** the user restores it with its password
+- **THEN** Solvent refuses the file and the vault stays as it was
+
+#### Scenario: File of an earlier version
+- **GIVEN** a backup file made before the settings were recorded
+- **WHEN** the user restores it with its password
+- **THEN** the vault is restored

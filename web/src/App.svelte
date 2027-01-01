@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
-  import { ApiError, api, onWrongAccount, type OpenInvite, type AccountRow } from "./lib/api";
+  import { ApiError, api, onSignInEnded, onWrongAccount, type OpenInvite, type AccountRow } from "./lib/api";
   import { groupAssets, sheet, worth } from "./lib/balance";
   import { chartData, hasValues, overviewData } from "./lib/chart";
   import OverviewChart from "./lib/OverviewChart.svelte";
@@ -15,6 +15,7 @@
   import { marketRate, type Market } from "./lib/rates";
   import { CURRENCIES, METALS, NAMED, hasMarket, unitCode, unitLabel } from "./lib/units";
   import { passwordProblem } from "./lib/password";
+  import { WeakProtection } from "./lib/crypto";
   import { RestoreError, makeBackup, restoreBackup } from "./lib/backup";
   import {
     addCategory,
@@ -40,6 +41,7 @@
     lastValue,
     lock,
     lockOnLeave,
+    onOtherTabLocked,
     openVault,
     saveRecording,
     moveRecording,
@@ -61,6 +63,8 @@
   const IDLE_MS = 5 * 60 * 1000;
   const USE_EVENTS = ["keydown", "pointerdown", "touchstart", "scroll", "input"];
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  /** When the vault was last used, by the clock of the computer, which keeps running while it sleeps. */
+  let lastUse = Date.now();
 
   type View = "loading" | "invalid" | "create" | "create-admin" | "signin" | "vault" | "admin";
   let view = $state<View>("loading");
@@ -314,6 +318,8 @@
     catNames = {};
     currentPw = newPw = deletePw = "";
     changed = restored = false;
+    backupFile = null;
+    backupPw = "";
     deletingAccount = false;
     problems = [];
     problemsIn = "other";
@@ -407,8 +413,12 @@
       return;
     }
     busy = true;
+    const before = vault;
     try {
-      vault = await restoreBackup(vault, await backupFile.text(), backupPw);
+      const restoredVault = await restoreBackup(before, await backupFile.text(), backupPw);
+      // The vault was locked meanwhile: the restored one must not come back.
+      if (!vault || vault.key !== before.key) return;
+      vault = restoredVault;
       forgetMarkets();
       backupFile = null;
       backupPw = "";
@@ -420,7 +430,9 @@
           ? "This file is not a backup."
           : failure === "newer_version"
             ? "This backup comes from a newer version of Solvent. Update Solvent to restore it."
-            : failure === "wrong_password"
+            : failure === "weak_protection"
+              ? "The password protection of this backup is too weak to restore it."
+              : failure === "wrong_password"
               ? "This password does not open the backup."
               : failure === "damaged"
                 ? "The backup is damaged and cannot be restored."
@@ -453,6 +465,8 @@
     onWrongAccount(() => {
       if (vault) void lockVault();
     });
+    onSignInEnded(() => lockAnything(false));
+    onOtherTabLocked(() => lockAnything(false));
     if (!(await openInvite())) view = "signin";
   });
 
@@ -461,8 +475,28 @@
     if (!vault && view !== "loading" && view !== "admin") void openInvite();
   }
 
+  /** Locks whatever is open: the vault, or the administration screen. */
+  function lockAnything(announce = true) {
+    if (vault) void lockVault(announce);
+    else if (view === "admin") void lockAdmin(announce);
+  }
+
+  /** Locks when the computer's clock shows more than the idle time since the last use. */
+  function lockIfIdle(): boolean {
+    if (!vault && view !== "admin") return false;
+    if (Date.now() - lastUse < IDLE_MS) return false;
+    lockAnything();
+    return true;
+  }
+
+  function onUse() {
+    if (lockIfIdle()) return;
+    restartIdle();
+  }
+
   function restartIdle() {
     clearTimeout(idleTimer);
+    lastUse = Date.now();
     if (vault) idleTimer = setTimeout(() => void lockVault(), IDLE_MS);
     else if (view === "admin") idleTimer = setTimeout(() => void lockAdmin(), IDLE_MS);
   }
@@ -470,6 +504,11 @@
   $effect(() => {
     if (!vault && view !== "admin") return;
     restartIdle();
+    const watch = setInterval(lockIfIdle, 60_000);
+    const visible = () => {
+      if (document.visibilityState === "visible") lockIfIdle();
+    };
+    document.addEventListener("visibilitychange", visible);
     const leave = () => {
       lockOnLeave();
       if (!vault) {
@@ -484,11 +523,13 @@
       name = value = "";
       resetScreens();
     };
-    for (const e of USE_EVENTS) addEventListener(e, restartIdle, { capture: true, passive: true });
+    for (const e of USE_EVENTS) addEventListener(e, onUse, { capture: true, passive: true });
     addEventListener("pagehide", leave);
     return () => {
       clearTimeout(idleTimer);
-      for (const e of USE_EVENTS) removeEventListener(e, restartIdle, { capture: true });
+      clearInterval(watch);
+      document.removeEventListener("visibilitychange", visible);
+      for (const e of USE_EVENTS) removeEventListener(e, onUse, { capture: true });
       removeEventListener("pagehide", leave);
     };
   });
@@ -506,6 +547,8 @@
   }
 
   function message(e: unknown): string {
+    if (e instanceof WeakProtection)
+      return "The password protection of this account is too weak, so Solvent does not open it.";
     if (e instanceof ApiError) {
       if (e.code === "username_taken") return "That username is taken.";
       if (e.code === "invalid_invite") return "This link is not valid.";
@@ -518,7 +561,7 @@
     event.preventDefault();
     const found: string[] = [];
     if (!username.trim()) found.push("Enter a username.");
-    const weak = passwordProblem(password);
+    const weak = passwordProblem(password, username);
     if (weak) found.push(weak);
     if (!understood) found.push("Confirm that a lost password cannot be recovered.");
     problems = found;
@@ -533,7 +576,7 @@
     event.preventDefault();
     const found: string[] = [];
     if (!username.trim()) found.push("Enter a username.");
-    const weak = passwordProblem(password);
+    const weak = passwordProblem(password, username);
     if (weak) found.push(weak);
     problems = found;
     if (found.length) return;
@@ -564,7 +607,7 @@
     view = "admin";
   }
 
-  async function lockAdmin() {
+  async function lockAdmin(announce = true) {
     openInvites = [];
     accounts = [];
     removing = null;
@@ -573,7 +616,7 @@
     changed = false;
     username = password = "";
     view = "signin";
-    await lock();
+    await lock(announce);
   }
 
   async function createInvite(kind: "user" | "admin" = "user") {
@@ -624,7 +667,7 @@
     view = "vault";
   }
 
-  async function lockVault() {
+  async function lockVault(announce = true) {
     const open = vault;
     if (open) await stashDraft(open, { name, value, date }).catch(() => undefined);
     vault = null;
@@ -632,10 +675,12 @@
     password = "";
     name = value = "";
     date = today();
+    // The engine keeps the text of the last regular expression match, such as a typed value.
+    /^/.test("");
     resetScreens();
     view = "signin";
     history.replaceState(null, "", location.pathname);
-    await lock();
+    await lock(announce);
   }
 
   async function add(event: SubmitEvent) {
@@ -1051,7 +1096,7 @@
     const current = vault;
     if (!current) return;
     changed = false;
-    const weak = passwordProblem(newPw);
+    const weak = passwordProblem(newPw, username);
     if (weak) {
       problems = [weak];
       return;
@@ -1170,6 +1215,13 @@
     }
     return { assets, debts, net: assets - debts };
   });
+
+  // Derived values keep their last result while nothing reads them, so a lock
+  // reads them once to let them recompute to empty and drop the vault's data.
+  $effect(() => {
+    if (vault) return;
+    void [active, archived, selected, recList, recDates, recRows, upUnits, upSheet, upResult, upSince, correctingValue, period, startNet, endNet, change, split, chart, balance, groups, totals];
+  });
 </script>
 
 <svelte:window onkeydown={escape} onpopstate={onPop} onhashchange={onHashChange} />
@@ -1196,7 +1248,7 @@
     </section></div>
   {:else if view === "admin"}
     <div class="center"><section class="card" data-testid="admin-screen">
-      <div class="bar"><button class="quiet" onclick={lockAdmin}>Lock</button></div>
+      <div class="bar"><button class="quiet" onclick={() => lockAdmin()}>Lock</button></div>
       <h1>Administration</h1>
       <button class="main" data-testid="invite-create" onclick={() => createInvite("user")} disabled={busy}>Create invite</button>
       <button class="main" data-testid="invite-create-admin" onclick={() => createInvite("admin")} disabled={busy}>Create administrator invite</button>
@@ -1356,7 +1408,7 @@
               onclick={(e) => { e.preventDefault(); if (screen !== key) go(key); }}>{label}</a>
           {/each}
         </nav>
-        <button class="quiet" onclick={lockVault}>Lock</button>
+        <button class="quiet" onclick={() => lockVault()}>Lock</button>
       </div>
     </header>
     <div class="page">

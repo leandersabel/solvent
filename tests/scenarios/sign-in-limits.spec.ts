@@ -4,12 +4,13 @@ import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "./fixtures";
+import { KDF, opaqueLogins } from "./registration";
 
 const JSON_HEADERS = {
   "Content-Type": "application/json",
   "X-Solvent-Request": "1",
 };
-const SECRET = "sign-in-limits-secret";
+const SECRET = "sign-in-limits-secret-padded-to-be-long-enough-for-the-minimum";
 const PROXY = {
   TRUSTED_PROXY_HOPS: "1",
   TRUSTED_PROXY_ADDRESSES: "127.0.0.1,::1",
@@ -53,7 +54,14 @@ async function withServer(
     let up = false;
     for (let i = 0; i < 120 && !up; i++) {
       try {
-        await fetch(`${base}/api/salt?username=x`);
+        await fetch(`${base}/api/salt`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Solvent-Request": "1",
+          },
+          body: JSON.stringify({ username: "x" }),
+        });
         up = true;
       } catch {
         await new Promise((r) => setTimeout(r, 500));
@@ -95,7 +103,8 @@ async function newAccount(s: Server): Promise<Account> {
       account_id: `acc-${randomBytes(8).toString("hex")}`,
       salt: randomBytes(16).toString("base64"),
       auth_key: authKey,
-      wrapped_key: "wrapped",
+      kdf: KDF,
+      logins: opaqueLogins(),
       records: [],
     }),
   });

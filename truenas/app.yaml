@@ -1,5 +1,5 @@
 # Paste into TrueNAS: Apps > Discover Apps > Custom App > Install via YAML.
-# The secret is the only required setting. Choose a long random string and keep it.
+# The secret is the only required setting. Create it with `openssl rand -base64 32` (at least 32 characters) and keep it.
 # Behind a reverse proxy, publish the port only to the proxy (for example "127.0.0.1:8000:8000"),
 # and set TRUSTED_PROXY_ADDRESSES to the proxy's address or network so Solvent can tell clients apart.
 # Wrong passwords are limited per username (10 in 15 minutes) and per connection (30 in 15 minutes),
@@ -10,7 +10,7 @@ services:
     restart: unless-stopped
     environment:
       # TRUSTED_PROXY_ADDRESSES: 172.16.0.0/12
-      SOLVENT_SECRET: ${SOLVENT_SECRET:?SOLVENT_SECRET must be set to a long random string}
+      SOLVENT_SECRET: ${SOLVENT_SECRET:?SOLVENT_SECRET must be set to the output of openssl rand -base64 32}
     ports:
       - "8000:8000"
     volumes:

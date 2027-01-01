@@ -1,13 +1,29 @@
 """Command line: `solvent serve` and `solvent invite`."""
 
 import argparse
+import logging
 import os
 import sys
+from typing import Any
 
 from waitress import serve
+from waitress.channel import HTTPChannel
+from waitress.task import ErrorTask
 
 from . import db, invites
-from .app import BODY_ALL_RECORDS, create_app
+from .app import BODY_ALL_RECORDS, SAFE_HEADERS, create_app
+
+
+class SafeErrorTask(ErrorTask):
+    """An answer the server writes itself, such as 400 or 431, with the safety headers."""
+
+    def execute(self) -> None:
+        headers: Any = self.response_headers
+        headers.extend(SAFE_HEADERS.items())
+        super().execute()
+
+
+HTTPChannel.error_task_class = SafeErrorTask
 
 
 def base_url() -> str:
@@ -41,8 +57,10 @@ def main() -> None:
         print(f"{base_url()}/#/invite/{token}")
         return
     if not os.environ.get("SOLVENT_SECRET"):
-        sys.exit("SOLVENT_SECRET must be set: choose a long random string.")
+        sys.exit("SOLVENT_SECRET must be set: create one with `openssl rand -base64 32`.")
     app = create_app()
+    # Under a flood waitress warns on almost every request, which fills the log and slows the server.
+    logging.getLogger("waitress.queue").setLevel(logging.ERROR)
     # One process with threads. The server writes no access log, so no client address is kept.
     serve(
         app,

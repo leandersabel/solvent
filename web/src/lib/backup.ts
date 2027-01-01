@@ -1,24 +1,36 @@
 import { api, type StoredRecord } from "./api";
 import { loadArgon2id } from "./argon";
 import {
+  EARLIER_KDF,
   SCHEMA_VERSION,
+  WeakProtection,
+  checkKdf,
   deriveKeys,
   fromB64,
+  openLogin,
   openRecord,
   sealRecord,
   unwrapDataKey,
+  validKdf,
+  type Kdf,
+  type Login,
 } from "./crypto";
 import { loadVault, type Vault } from "./vault";
 
-/** The version of the file layout. */
-export const BACKUP_FORMAT = 1;
+/** The version of the file layout. Files of format 1 hold a wrapped data key instead of ways to sign in. */
+export const BACKUP_FORMAT = 2;
 
-/** The vault as stored: encrypted records and the data key wrapped by the password. */
+/** The vault as stored: encrypted records and the data key locked by the password. */
 export interface BackupFile {
   format: number;
   account_id: string;
   salt: string;
-  wrapped_key: string;
+  /** The protection of the password. Missing in files of format 1. */
+  kdf?: Kdf;
+  /** The ways to sign in. Missing in files of format 1. */
+  logins?: Login[];
+  /** The data key wrapped by the password. Only in files of format 1. */
+  wrapped_key?: string;
   records: StoredRecord[];
   /** The list of records with their versions, sealed with the data key. Missing in older files. */
   manifest?: string;
@@ -69,7 +81,11 @@ function usable(type: string, c: unknown): boolean {
 }
 
 export type RestoreFailure =
-  "not_a_backup" | "newer_version" | "wrong_password" | "damaged";
+  | "not_a_backup"
+  | "newer_version"
+  | "wrong_password"
+  | "weak_protection"
+  | "damaged";
 
 export class RestoreError extends Error {
   constructor(readonly failure: RestoreFailure) {
@@ -96,11 +112,13 @@ export async function makeBackup(vault: Vault): Promise<BackupFile> {
     },
     list,
   );
+  const locked = own.logins
+    ? { format: BACKUP_FORMAT, kdf: own.kdf, logins: own.logins }
+    : { format: 1, wrapped_key: own.wrapped_key };
   return {
-    format: BACKUP_FORMAT,
+    ...locked,
     account_id: vault.accountId,
     salt: own.salt,
-    wrapped_key: own.wrapped_key,
     records,
     manifest: manifest.data,
   };
@@ -109,6 +127,14 @@ export async function makeBackup(vault: Vault): Promise<BackupFile> {
 const isText = (x: unknown): x is string => typeof x === "string";
 const isCount = (x: unknown): x is number =>
   typeof x === "number" && Number.isInteger(x) && x >= 1;
+
+const isLogin = (x: unknown): x is Login =>
+  isObj(x) &&
+  isText(x.id) &&
+  x.type === "password" &&
+  isText(x.public_key) &&
+  isText(x.private_key) &&
+  isText(x.vault_key);
 
 /** Reads a backup file. Throws RestoreError when it is none or from a newer version. */
 export function parseBackup(text: string): BackupFile {
@@ -125,10 +151,17 @@ export function parseBackup(text: string): BackupFile {
     !isCount(f.format) ||
     !isText(f.account_id) ||
     !isText(f.salt) ||
-    !isText(f.wrapped_key) ||
     !Array.isArray(f.records)
   )
     throw new RestoreError("not_a_backup");
+  if (f.format >= 2) {
+    if (
+      !validKdf(f.kdf) ||
+      !Array.isArray(f.logins) ||
+      !f.logins.every(isLogin)
+    )
+      throw new RestoreError("not_a_backup");
+  } else if (!isText(f.wrapped_key)) throw new RestoreError("not_a_backup");
   if (f.format > BACKUP_FORMAT) throw new RestoreError("newer_version");
   for (const r of f.records) {
     if (
@@ -160,18 +193,25 @@ export async function restoreBackup(
   const file = parseBackup(text);
   let source: CryptoKey;
   try {
+    const kdf = file.kdf ?? EARLIER_KDF;
+    checkKdf(kdf);
     const keys = await deriveKeys(
       await loadArgon2id(),
       password,
       fromB64(file.salt),
+      kdf,
     );
-    source = await unwrapDataKey(
-      keys.master,
-      file.account_id,
-      file.wrapped_key,
+    source = file.logins
+      ? await openLogin(keys.master, file.account_id, file.logins)
+      : await unwrapDataKey(
+          keys.master,
+          file.account_id,
+          file.wrapped_key as string,
+        );
+  } catch (e) {
+    throw new RestoreError(
+      e instanceof WeakProtection ? "weak_protection" : "wrong_password",
     );
-  } catch {
-    throw new RestoreError("wrong_password");
   }
   const sealed: StoredRecord[] = [];
   try {

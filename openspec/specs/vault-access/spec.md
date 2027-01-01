@@ -46,7 +46,7 @@ Solvent MUST NOT create a vault until the user confirms that nobody can recover 
 - **THEN** no vault is created and Solvent asks for the confirmation
 
 ### Requirement: Password strength
-Solvent MUST refuse a new password that is shorter than 12 characters or easy to guess, and SHALL NOT demand particular kinds of characters.
+Solvent MUST refuse a new password that is shorter than 12 characters or easy to guess, and SHALL NOT demand particular kinds of characters. A password is easy to guess when it is built from common English or German words, the username, or the words "solvent", "net worth", "vault" and "truenas".
 
 #### Scenario: Short password
 - **WHEN** a person tries to create a vault with an 11 character password
@@ -56,12 +56,24 @@ Solvent MUST refuse a new password that is shorter than 12 characters or easy to
 - **WHEN** a person tries to create a vault with the password "passwordpassword"
 - **THEN** no vault is created and Solvent says the password is too easy to guess
 
+#### Scenario: German words
+- **WHEN** a person tries to create a vault with the password "versicherung2024"
+- **THEN** no vault is created and Solvent says the password is too easy to guess
+
+#### Scenario: Username as password
+- **WHEN** a person tries to create a vault with a username of at least 12 characters and the same text as password
+- **THEN** no vault is created and Solvent says the password is too easy to guess
+
+#### Scenario: Words of the product
+- **WHEN** a person tries to create a vault with the password "solventvaulttruenas"
+- **THEN** no vault is created and Solvent says the password is too easy to guess
+
 #### Scenario: Long phrase in lower case
 - **WHEN** a person creates a vault with the password "copper lantern drifts past seven quiet harbors"
 - **THEN** the vault is created
 
 ### Requirement: Opening a vault
-Solvent SHALL open a vault with its username and password.
+Solvent SHALL open a vault with its username and password, however the device writes the characters of the password.
 
 #### Scenario: Correct password
 - **GIVEN** a locked vault that holds a holding
@@ -72,6 +84,11 @@ Solvent SHALL open a vault with its username and password.
 - **GIVEN** an account with the username "anna"
 - **WHEN** someone signs in as "anna" with a wrong password, and then with a username that does not exist
 - **THEN** both attempts show the same message, and the server's answers have the same status and the same fields
+
+#### Scenario: Umlaut written in another form
+- **GIVEN** a vault created with a password whose "ü" is written as "u" and a separate mark
+- **WHEN** the user signs in with the same password whose "ü" is one character
+- **THEN** the vault is open
 
 ### Requirement: Limited sign-in attempts
 Solvent SHALL refuse sign-in for a username after 10 wrong passwords within 15 minutes, until the oldest of them is older than 15 minutes, and for 15 minutes after 20 wrong passwords within 60 minutes. An attempt during a refusal MUST NOT extend it.
@@ -108,6 +125,31 @@ Solvent SHALL let the user lock an open vault at any moment.
 - **GIVEN** an open vault
 - **WHEN** the user reloads the page
 - **THEN** Solvent asks for the password again
+
+#### Scenario: Locking without a connection
+- **GIVEN** an open vault and a browser without a connection
+- **WHEN** the user locks the vault and the connection comes back
+- **THEN** the sign-in on the server has ended and the server refuses a request for the vault's records with the status 401
+
+#### Scenario: Opening fails after the password was accepted
+- **GIVEN** a locked vault and a connection over which the vault's records cannot be fetched
+- **WHEN** the user signs in with the right password
+- **THEN** the vault does not open, and the sign-in on the server has ended
+
+#### Scenario: The sign-in ended on the server
+- **GIVEN** an open vault with a holding whose sign-in the server has ended
+- **WHEN** the user records a value and the server answers with the status 401
+- **THEN** the sign-in screen appears and the page contains no holding name or value
+
+#### Scenario: Locking one tab locks the others
+- **GIVEN** the same vault open in two tabs of one browser
+- **WHEN** the user locks it in the first tab
+- **THEN** the second tab shows the sign-in screen without further use, and its page contains no holding name or value
+
+#### Scenario: Closing one tab locks the others
+- **GIVEN** the same vault open in two tabs of one browser
+- **WHEN** the user closes the first tab
+- **THEN** the second tab shows the sign-in screen without further use, and its page contains no holding name or value
 
 ### Requirement: Nothing on the device opens a vault
 Solvent MUST NOT store a password, a key or readable vault contents on the device.
@@ -215,11 +257,15 @@ Solvent MUST refuse a request that changes data unless it carries the header `X-
 - **THEN** the server refuses it with the status 403 and the account's records are unchanged
 
 ### Requirement: Safe response headers
-Solvent SHALL send every response with a content security policy that allows no inline script and no framing, a strict transport security header, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. It SHALL allow no other site to read its responses, and its main page and every answer of the API MUST NOT be cached.
+Solvent SHALL send every response, including one the built-in server writes itself such as 400 and 431, with a content security policy that allows no inline script and no framing, a strict transport security header that includes subdomains, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. It SHALL allow no other site to read its responses, and its main page and every answer of the API MUST NOT be cached.
 
 #### Scenario: Main page
 - **WHEN** a browser requests the main page
-- **THEN** the response carries the four headers, forbids caching and carries no `Access-Control-Allow-Origin` header
+- **THEN** the response carries the four headers, the transport security header includes `includeSubDomains`, caching is forbidden and there is no `Access-Control-Allow-Origin` header
+
+#### Scenario: Answer written by the server itself
+- **WHEN** a client sends a request that the built-in server refuses before Solvent sees it, such as a request with headers too large for the status 431
+- **THEN** the response carries the four headers
 
 ### Requirement: Older record versions are refused
 Solvent MUST refuse a record whose version is not newer than the stored one, so that an outdated browser tab cannot overwrite newer data.
@@ -267,6 +313,22 @@ Solvent MUST NOT show through a sign-in answer whether a username exists, before
 - **GIVEN** an account with the username "anna"
 - **WHEN** someone enters a wrong password 10 times for "anna" and 10 times for a username that does not exist, and then tries both again
 - **THEN** both are refused with the same status, the same fields and the same message, and a `Retry-After` header of the same size
+
+### Requirement: Account creation reveals no usernames without an invite
+Solvent MUST refuse an invalid invite before it looks at the username, so that someone without a valid invite cannot learn which usernames exist.
+
+#### Scenario: Invalid invite with an existing and with a free username
+- **GIVEN** an account with the username "anna" and no valid invite
+- **WHEN** someone creates an account with an invalid invite once as "anna" and once as "ghost"
+- **THEN** both are refused with the same status, the same fields and the same message
+
+### Requirement: Salt request stays out of the address
+Solvent SHALL take the username for a salt request in the body of the request, so that it appears in no address.
+
+#### Scenario: Salt requested by address
+- **GIVEN** an account with the username "anna"
+- **WHEN** someone asks for the salt of "anna" with the username in the address of a GET request
+- **THEN** the server does not answer with a salt
 
 ### Requirement: Only wrong passwords count
 Solvent SHALL count only a wrong password toward a limit. A refused or malformed sign-in MUST NOT count.
@@ -345,11 +407,21 @@ Solvent SHALL read every number of these limits from the operator's settings, wi
 - **THEN** the server refuses the last attempt with the status 429
 
 ### Requirement: An idle vault locks
-Solvent SHALL lock an open vault after 5 minutes without use, and MUST NOT offer a way to switch this off. Typing, clicking, touching and scrolling count as use.
+Solvent SHALL lock an open vault after 5 minutes without use, measured by the clock of the computer so that time the computer spends asleep counts, and MUST NOT offer a way to switch this off. Typing, clicking, touching and scrolling count as use.
 
 #### Scenario: Left idle
 - **GIVEN** an open vault with a holding
 - **WHEN** 5 minutes pass without any use
+- **THEN** the sign-in screen appears and the page contains no holding name or value
+
+#### Scenario: Computer asleep
+- **GIVEN** an open vault with a holding
+- **WHEN** the clock of the computer jumps ahead by 8 hours and a minute passes
+- **THEN** the sign-in screen appears and the page contains no holding name or value
+
+#### Scenario: First use after sleep
+- **GIVEN** an open vault with a holding
+- **WHEN** the clock of the computer jumps ahead by 8 hours and the user clicks in the page
 - **THEN** the sign-in screen appears and the page contains no holding name or value
 
 #### Scenario: Use keeps it open
@@ -370,6 +442,19 @@ Solvent SHALL lock an open vault when the page is closed or left.
 - **WHEN** the user opens another address in the same tab and then returns with the back button
 - **THEN** Solvent asks for the password and the page contains no holding name or value
 
+### Requirement: Nothing of a visit is left behind
+Solvent MUST NOT leave a password typed for a backup in its field after the user leaves Settings, and MUST NOT leave an invite link in the browser's history once the page has opened it.
+
+#### Scenario: Backup password cleared
+- **GIVEN** an open vault and a password typed into "Backup password" in Settings
+- **WHEN** the user leaves Settings and returns
+- **THEN** "Backup password" is empty
+
+#### Scenario: Invite link not kept
+- **GIVEN** an unused invite link
+- **WHEN** a person opens it, the offer to create a vault appears, and the person goes to another address and back
+- **THEN** no address in the tab's history holds the invite link's token
+
 ### Requirement: Unsaved input survives a lock
 Solvent SHALL keep unsaved form input through a lock, MUST keep it unreadable while the vault is locked, and SHALL restore it when the same vault is opened again in the same page.
 
@@ -389,7 +474,7 @@ Solvent SHALL keep unsaved form input through a lock, MUST keep it unreadable wh
 - **THEN** its form is empty
 
 ### Requirement: Changing the password
-Solvent SHALL let a signed-in user change their password after entering the current one. The new password MUST meet the password strength rule. The vault's contents MUST stay readable with the new password and MUST NOT be readable with the old one. Every other sign-in of the account MUST end, and the current one goes on. Wrong current passwords count toward the same sign-in limits as wrong passwords at sign-in. Neither password MUST leave the browser.
+Solvent SHALL let a signed-in user change their password after entering the current one. The new password MUST meet the password strength rule. The vault MUST open with the new password and not with the old one. Every other sign-in MUST end, and the current one goes on with a new token while the old token is refused. Wrong current passwords count toward the sign-in limits. Neither password MUST leave the browser.
 
 #### Scenario: Password changed
 - **GIVEN** an open vault with the holding "Zurich savings"
@@ -410,6 +495,11 @@ Solvent SHALL let a signed-in user change their password after entering the curr
 - **GIVEN** a user signed in in two browsers
 - **WHEN** one of them changes the password
 - **THEN** the other browser's request for the vault's records is refused with the status 401, and the first browser's is answered
+
+#### Scenario: Current sign-in gets a new token
+- **GIVEN** a signed-in user who keeps the cookie
+- **WHEN** they change the password
+- **THEN** the answer sets a different cookie, a request with the old cookie is refused with the status 401 and a request with the new one is answered
 
 #### Scenario: Wrong current passwords are limited
 - **GIVEN** a signed-in user
@@ -548,3 +638,88 @@ Solvent MUST refuse every change to the records of an account, whether it saves,
 - **GIVEN** a restore of an account's records
 - **WHEN** the person signs in again and sends a newer version of a restored record
 - **THEN** the server accepts it
+
+### Requirement: Recorded password protection
+Solvent SHALL record with each account the settings of the password protection its key was made with, and MUST refuse to sign in when the recorded settings are weaker than those of a new vault.
+
+#### Scenario: Settings recorded
+- **WHEN** a person creates a vault
+- **THEN** the account holds the settings of its password protection
+
+#### Scenario: Weaker settings
+- **GIVEN** an account whose answer to the sign-in lookup names weaker settings than a new vault uses
+- **WHEN** the user signs in with the right password
+- **THEN** Solvent refuses to sign in, says the account's protection is too weak and opens nothing
+
+#### Scenario: New password uses current settings
+- **GIVEN** an open vault
+- **WHEN** the user changes the password
+- **THEN** the account holds the settings of a new vault and the user signs in with the new password
+
+### Requirement: Ways to sign in
+Solvent SHALL let an account hold a list of ways to sign in, each with a key pair of its own and the key of the vault stored for it. The password SHALL be the only way for now, and the user MUST NOT notice the list.
+
+#### Scenario: One way for a new vault
+- **WHEN** a person creates a vault
+- **THEN** the account holds exactly one way to sign in, a password, with a public key and the vault key stored for it, and the vault opens with the password
+
+#### Scenario: Changed password keeps the vault
+- **GIVEN** an open vault with a holding
+- **WHEN** the user changes the password and signs in again with the new one
+- **THEN** the vault shows that holding and the account still holds one way to sign in with the same public key
+
+### Requirement: Existing vaults are converted
+Solvent SHALL convert a vault made by an earlier version once, when the user next opens it, without losing anything.
+
+#### Scenario: Earlier vault
+- **GIVEN** an account made by an earlier version, with a holding
+- **WHEN** the user signs in with the right password
+- **THEN** the vault shows that holding, the account now holds its protection settings and one way to sign in, and the next sign-in opens the vault as well
+
+#### Scenario: Earlier vault with a password written with separate marks
+- **GIVEN** an account made by an earlier version with a password whose "ü" is written as "u" and a separate mark
+- **WHEN** the user signs in with that password
+- **THEN** Solvent shows the same message as for a wrong password and opens nothing
+
+### Requirement: A new sign-in replaces the previous one
+Solvent SHALL end the sign-in a browser presents when it signs in again, and every sign-in MUST get a new token. The ended token MUST be refused.
+
+#### Scenario: Signing in again
+- **GIVEN** a user who signed in and keeps the first cookie
+- **WHEN** they sign in again in the same browser and request the vault's records with the first cookie
+- **THEN** the server refuses it with the status 401, and the cookie of the second sign-in is answered
+
+#### Scenario: Another browser stays signed in
+- **GIVEN** a user signed in in two browsers
+- **WHEN** one of them signs in again
+- **THEN** the other browser's request for the vault's records is still answered
+
+### Requirement: Session cookie
+Solvent SHALL name its session cookie `__Host-solvent_session` and set it with `Secure`, `HttpOnly`, `SameSite=Lax` and the path `/`. The answer that deletes the cookie MUST carry `Secure` too.
+
+#### Scenario: Cookie set
+- **WHEN** a user signs in
+- **THEN** the cookie is named `__Host-solvent_session`, carries `Secure`, `HttpOnly`, `SameSite=Lax` and `Path=/`, and has no `Domain`
+
+#### Scenario: Cookie deleted
+- **GIVEN** a signed-in user
+- **WHEN** they sign out
+- **THEN** the answer deletes the cookie `__Host-solvent_session` and carries `Secure`
+
+### Requirement: A locked vault leaves nothing readable in memory
+Solvent MUST NOT keep holding names or values, or a password typed to create a vault or to change the password, in the memory of the page once the vault is locked.
+
+#### Scenario: Memory after a lock
+- **GIVEN** an open vault with a holding named "Memory holding" valued 6419731
+- **WHEN** the vault locks
+- **THEN** a snapshot of the page's memory holds neither "Memory holding" nor "6419731"
+
+#### Scenario: Memory after creating a vault
+- **GIVEN** a new vault created with a password
+- **WHEN** the vault locks
+- **THEN** a snapshot of the page's memory does not hold the password
+
+#### Scenario: Memory after changing the password
+- **GIVEN** an open vault whose password was changed to a new one
+- **WHEN** the vault locks
+- **THEN** a snapshot of the page's memory holds neither the old nor the new password

@@ -1,3 +1,4 @@
+import type { Kdf, Login } from "./crypto";
 import type { Market } from "./rates";
 
 export class ApiError extends Error {
@@ -22,6 +23,13 @@ export function onWrongAccount(handler: () => void): void {
   onForeignAccount = handler;
 }
 
+let onEnded: (() => void) | null = null;
+
+/** Runs when the server says the sign-in of this tab has ended. */
+export function onSignInEnded(handler: () => void): void {
+  onEnded = handler;
+}
+
 async function call<T>(
   method: string,
   path: string,
@@ -41,6 +49,7 @@ async function call<T>(
   if (!res.ok) {
     const code = json.error ?? "error";
     if (code === "wrong_account") onForeignAccount?.();
+    if (res.status === 401 && code === "unauthorized") onEnded?.();
     throw new ApiError(res.status, code);
   }
   return json;
@@ -68,10 +77,7 @@ export interface AccountRow {
 
 export const api = {
   salt: (username: string) =>
-    call<{ salt: string }>(
-      "GET",
-      `/api/salt?username=${encodeURIComponent(username)}`,
-    ),
+    call<{ salt: string; kdf: Kdf }>("POST", "/api/salt", { username }),
   /** The kind of a valid invite, or null when it is not valid. */
   inviteKind: (token: string) =>
     call<{ valid: boolean; kind: "user" | "admin" | null }>(
@@ -94,21 +100,27 @@ export const api = {
   register: (body: unknown) =>
     call<{ account_id: string }>("POST", "/api/register", body),
   login: (username: string, auth_key: string) =>
-    call<{ account_id: string; wrapped_key: string; role: "user" | "admin" }>(
-      "POST",
-      "/api/login",
-      {
-        username,
-        auth_key,
-      },
-    ),
+    call<{
+      account_id: string;
+      wrapped_key: string;
+      logins: Login[] | null;
+      role: "user" | "admin";
+    }>("POST", "/api/login", {
+      username,
+      auth_key,
+    }),
   account: () =>
-    call<{ username: string; salt: string; wrapped_key: string }>(
-      "GET",
-      "/api/account",
-    ),
+    call<{
+      username: string;
+      salt: string;
+      kdf: Kdf;
+      wrapped_key: string;
+      logins: Login[] | null;
+    }>("GET", "/api/account"),
   changePassword: (body: unknown) =>
     call<object>("POST", "/api/account/password", body),
+  convertAccount: (body: unknown) =>
+    call<object>("POST", "/api/account/convert", body),
   deleteAccount: (auth_key: string) =>
     call<object>("DELETE", "/api/account", { auth_key }),
   /** Market rates of a date. The date is all the server is told. */
