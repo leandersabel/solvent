@@ -14,6 +14,7 @@ import {
   goTo,
   closeAccount,
 } from "./helpers";
+import { KDF, opaqueLogins } from "./registration";
 
 const NEW = "violet anchor hums beyond eleven calm rivers";
 const WRONG = "this is definitely not the password 12345";
@@ -105,7 +106,8 @@ async function newAccount(s: Server): Promise<Account> {
       account_id: `acc-${randomBytes(8).toString("hex")}`,
       salt: randomBytes(16).toString("base64"),
       auth_key: authKey,
-      wrapped_key: "wrapped",
+      kdf: KDF,
+      logins: opaqueLogins(),
       records: [],
     }),
   });
@@ -126,7 +128,8 @@ function changePassword(s: Server, a: Account, authKey: string) {
       auth_key: authKey,
       new_auth_key: randomBytes(32).toString("base64"),
       new_salt: randomBytes(16).toString("base64"),
-      wrapped_key: "wrapped-again",
+      new_kdf: KDF,
+      logins: opaqueLogins(),
     }),
   });
 }
@@ -262,13 +265,13 @@ test.describe("vault-access account", () => {
     const { username, password } = await createVault(page);
     await addHolding(page, "Zurich savings", "1000");
     const stored = (await (await page.request.get("/api/account")).json())
-      .wrapped_key as string;
-    // The browser sends the right current password but the key as stored.
+      .logins as unknown;
+    // The browser sends the right current password but the keys as stored.
     let status = 0;
     await page.route("**/api/account/password", async (route) => {
       const sent = route.request().postDataJSON();
       const res = await route.fetch({
-        postData: JSON.stringify({ ...sent, wrapped_key: stored }),
+        postData: JSON.stringify({ ...sent, logins: stored }),
       });
       status = res.status();
       await route.fulfill({ response: res });

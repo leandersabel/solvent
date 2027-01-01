@@ -4,6 +4,7 @@ import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "./fixtures";
+import { KDF, opaqueLogins } from "./registration";
 
 const JSON_HEADERS = {
   "Content-Type": "application/json",
@@ -95,7 +96,8 @@ async function newAccount(s: Server): Promise<Account> {
       account_id: `acc-${randomBytes(8).toString("hex")}`,
       salt: randomBytes(16).toString("base64"),
       auth_key: authKey,
-      wrapped_key: "wrapped",
+      kdf: KDF,
+      logins: opaqueLogins(),
       records: [],
     }),
   });
