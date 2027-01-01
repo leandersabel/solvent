@@ -141,6 +141,50 @@ test.describe("vault-access", () => {
     await expect(page.getByTestId("net-worth")).toHaveCount(0);
   });
 
+  test("vault-access / Password strength / German words", async ({ page }) => {
+    await page.goto(invite());
+    await fillCreateForm(page, {
+      username: uniqueName(),
+      password: "versicherung2024", // gitleaks:allow
+      currency: "CHF",
+    });
+    await page.getByLabel(CONFIRM).check();
+    await page.getByRole("button", { name: "Create vault" }).click();
+    await expect(page.getByRole("alert")).toContainText(/too easy to guess/i);
+    await expect(page.getByTestId("net-worth")).toHaveCount(0);
+  });
+
+  test("vault-access / Password strength / Username as password", async ({
+    page,
+  }) => {
+    const username = uniqueName("longusername");
+    await page.goto(invite());
+    await fillCreateForm(page, {
+      username,
+      password: username,
+      currency: "CHF",
+    });
+    await page.getByLabel(CONFIRM).check();
+    await page.getByRole("button", { name: "Create vault" }).click();
+    await expect(page.getByRole("alert")).toContainText(/too easy to guess/i);
+    await expect(page.getByTestId("net-worth")).toHaveCount(0);
+  });
+
+  test("vault-access / Password strength / Words of the product", async ({
+    page,
+  }) => {
+    await page.goto(invite());
+    await fillCreateForm(page, {
+      username: uniqueName(),
+      password: "solventvaulttruenas",
+      currency: "CHF",
+    });
+    await page.getByLabel(CONFIRM).check();
+    await page.getByRole("button", { name: "Create vault" }).click();
+    await expect(page.getByRole("alert")).toContainText(/too easy to guess/i);
+    await expect(page.getByTestId("net-worth")).toHaveCount(0);
+  });
+
   test("vault-access / Password strength / Long phrase in lower case", async ({
     page,
   }) => {
@@ -161,6 +205,28 @@ test.describe("vault-access", () => {
     await expect(page.getByTestId("net-worth")).toBeVisible();
     await goTo(page, "Holdings");
     await expect(page.getByTestId("holding")).toContainText("Savings");
+  });
+
+  test("vault-access / Opening a vault / Umlaut written in another form", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    // "ü" as "u" and a combining diaeresis, then as one character.
+    const apart = "copper lantern drifts past seven quiet mu\u0308de harbors";
+    const whole = apart.normalize("NFC");
+    expect(whole).not.toBe(apart);
+    const { username } = await createVault(page, { password: apart });
+    await addHolding(page, "Zurich savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+
+    const other = await freshPage(browser, baseURL);
+    await other.goto("/");
+    await signIn(other, username, whole);
+    await expect(other.getByTestId("net-worth")).toBeVisible();
+    await goTo(other, "Holdings");
+    await expect(other.getByTestId("holding")).toContainText("Zurich savings");
+    await other.context().close();
   });
 
   test("vault-access / Opening a vault / Wrong password and unknown username", async ({
@@ -195,7 +261,12 @@ test.describe("vault-access", () => {
       return { status: res.status(), keys };
     };
     const salt = async (u: string) =>
-      shape(await api.get(`/api/salt?username=${u}`));
+      shape(
+        await api.post("/api/salt", {
+          headers: { "X-Solvent-Request": "1" },
+          data: { username: u },
+        }),
+      );
     expect(await salt(anna)).toEqual(await salt(ghost));
     const authKey = () =>
       Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString(
@@ -212,6 +283,63 @@ test.describe("vault-access", () => {
     const unknown = await login(ghost);
     expect(wrong).toEqual(unknown);
     expect(wrong.status).toBeGreaterThanOrEqual(400);
+  });
+
+  test("vault-access / Account creation reveals no usernames without an invite / Invalid invite with an existing and with a free username", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    const anna = `anna${uniqueName("")}`;
+    const ghost = `ghost${uniqueName("")}`;
+    await createVault(page, { username: anna });
+    const api = (await freshPage(browser, baseURL)).request;
+    const b64 = (n: number) =>
+      Buffer.from(crypto.getRandomValues(new Uint8Array(n))).toString("base64");
+    const register = async (username: string) => {
+      const res = await api.post("/api/register", {
+        headers: { "X-Solvent-Request": "1" },
+        data: {
+          username,
+          token: "not-a-valid-invite",
+          account_id: `acc-${uniqueName("")}`,
+          salt: b64(16),
+          auth_key: b64(32),
+          wrapped_key: "wrapped",
+          records: [],
+        },
+      });
+      let body: unknown;
+      try {
+        body = await res.json();
+      } catch {
+        body = await res.text();
+      }
+      return { status: res.status(), body };
+    };
+    const existing = await register(anna);
+    const free = await register(ghost);
+    expect(existing.status).toBeGreaterThanOrEqual(400);
+    expect(existing).toEqual(free);
+  });
+
+  test("vault-access / Salt request stays out of the address / Salt requested by address", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    const anna = `anna${uniqueName("")}`;
+    await createVault(page, { username: anna });
+    const api = (await freshPage(browser, baseURL)).request;
+    const res = await api.get(`/api/salt?username=${anna}`);
+    let body = "";
+    try {
+      body = await res.text();
+    } catch {
+      /* no body */
+    }
+    expect(res.status()).toBeGreaterThanOrEqual(400);
+    expect(body).not.toMatch(/"salt"/);
   });
 
   test("vault-access / Locking a vault / Lock", async ({ page }) => {

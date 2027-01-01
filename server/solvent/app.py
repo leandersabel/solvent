@@ -4,6 +4,7 @@ import base64
 import binascii
 import hashlib
 import hmac
+import json
 import os
 import re
 import secrets
@@ -20,9 +21,10 @@ from flask import Flask, Response, g, jsonify, request, send_from_directory
 from . import db, invites, limits, rates
 
 SESSION_LIFETIME = 12 * 3600
+MIN_SECRET = 32
 # A sign-in that makes no request for this long ends. A missing time counts as just used.
 SESSION_IDLE = 30 * 60
-COOKIE = "solvent_session"
+COOKIE = "__Host-solvent_session"
 MAX_RECORD = 64 * 1024
 MAX_RECORDS = 50_000
 MAX_VERSION = 2**53 - 1
@@ -49,7 +51,62 @@ CSP = (
     "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 )
 
+# Sent with every answer, also those the built-in server writes itself.
+SAFE_HEADERS = {
+    "Content-Security-Policy": CSP,
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+}
+
 Json = dict[str, Any]
+
+# The protection of accounts made before it was recorded: the password is used as typed.
+EARLIER_KDF = {"v": 2, "m": 65536, "t": 3, "p": 1}
+CURRENT_KDF = {"v": 2, "m": 65536, "t": 3, "p": 1}
+KDF_BOUNDS = {"m": (65536, 1048576), "t": (3, 16), "p": (1, 4)}
+MAX_LOGINS = 8
+MAX_LOGINS_BYTES = 8192
+
+
+def _valid_kdf(kdf: object) -> Json | None:
+    """The settings as the browser sends them, or None when they are weak, huge or malformed."""
+    if not isinstance(kdf, dict) or set(kdf) != {"v", "m", "t", "p"} or kdf["v"] != 2:
+        return None
+    for name, (low, high) in KDF_BOUNDS.items():
+        value = kdf[name]
+        if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+            return None
+    return {key: kdf[key] for key in ("v", "m", "t", "p")}
+
+
+def _valid_logins(logins: object) -> list[Json] | None:
+    """A list of ways to sign in, each made of short text fields."""
+    if not isinstance(logins, list) or not 1 <= len(logins) <= MAX_LOGINS:
+        return None
+    fields = {"id", "type", "public_key", "private_key", "vault_key"}
+    seen: set[str] = set()
+    for login in logins:
+        if (
+            not isinstance(login, dict)
+            or set(login) != fields
+            or not all(isinstance(login[f], str) and 0 < len(login[f]) <= 2048 for f in fields)
+            or login["type"] != "password"
+            or login["id"] in seen
+        ):
+            return None
+        seen.add(login["id"])
+    if len(json.dumps(logins)) > MAX_LOGINS_BYTES:
+        return None
+    return logins
+
+
+def _stored_kdf(raw: str | None) -> Json:
+    return json.loads(raw) if raw else dict(EARLIER_KDF)
+
+
+def _stored_logins(raw: str | None) -> list[Json] | None:
+    return json.loads(raw) if raw else None
 
 
 def _b64_exact(value: object, size: int | None = None) -> bytes | None:
@@ -75,6 +132,11 @@ def create_app() -> Flask:
     secret = os.environ.get("SOLVENT_SECRET", "")
     if not secret:
         raise RuntimeError("SOLVENT_SECRET must be set")
+    if len(secret) < MIN_SECRET:
+        raise RuntimeError(
+            f"SOLVENT_SECRET must be a random string of at least {MIN_SECRET} characters: "
+            "try `openssl rand -base64 32`"
+        )
     secret_key = secret.encode()
     conn = db.connect(os.environ.get("SOLVENT_DB", "/data/solvent.db"))
     static = Path(os.environ.get("SOLVENT_STATIC", "/app/static")).resolve()
@@ -83,6 +145,14 @@ def create_app() -> Flask:
 
     settings = limits.Settings()
     limiter = limits.Limiter(conn, secret_key, settings)
+    forwarded_warning = limits.ForwardedWarning()
+
+    @app.before_request
+    def warn_untrusted_forwarded() -> None:
+        forwarded_warning.check(
+            request.remote_addr, request.headers.get("X-Forwarded-For"), settings
+        )
+
     limiter.sweep()
     # Every verification, real or decoy, waits for one of a few slots.
     slots = threading.BoundedSemaphore(VERIFY_SLOTS)
@@ -184,10 +254,8 @@ def create_app() -> Flask:
 
     @app.after_request
     def headers(resp: Response) -> Response:
-        resp.headers["Content-Security-Policy"] = CSP
-        resp.headers["Strict-Transport-Security"] = "max-age=31536000"
-        resp.headers["X-Content-Type-Options"] = "nosniff"
-        resp.headers["Referrer-Policy"] = "no-referrer"
+        for name, value in SAFE_HEADERS.items():
+            resp.headers[name] = value
         if request.path == "/" or request.path.startswith("/api/"):
             resp.headers["Cache-Control"] = "no-store"
         return resp
@@ -227,11 +295,21 @@ def create_app() -> Flask:
         return account, None
 
     def start_session(resp: Response, account_id: str) -> None:
+        """Ends the sign-in this browser presents and starts one with a new token."""
+        old = request.cookies.get(COOKIE)
+        if old:
+            conn.execute("DELETE FROM sessions WHERE token_hash = ?", (_hash(old),))
         token = secrets.token_urlsafe(32)
         conn.execute(
-            "INSERT INTO sessions (token_hash, account_id, expires_at, last_seen_at)"
-            " VALUES (?, ?, ?, ?)",
-            (_hash(token), account_id, int(time.time()) + SESSION_LIFETIME, int(time.time())),
+            "INSERT INTO sessions (token_hash, account_id, expires_at, last_seen_at, seen_restores)"
+            " VALUES (?, ?, ?, ?, (SELECT restores FROM accounts WHERE id = ?))",
+            (
+                _hash(token),
+                account_id,
+                int(time.time()) + SESSION_LIFETIME,
+                int(time.time()),
+                account_id,
+            ),
         )
         resp.set_cookie(
             COOKIE,
@@ -242,6 +320,27 @@ def create_app() -> Flask:
             samesite="Lax",
             path="/",
         )
+
+    def see_restores(account: str) -> None:
+        """Marks that this sign-in has loaded the records as they are now."""
+        conn.execute(
+            "UPDATE sessions SET seen_restores = (SELECT restores FROM accounts WHERE id = ?)"
+            " WHERE token_hash = ?",
+            (account, _hash(request.cookies.get(COOKIE, ""))),
+        )
+
+    def outdated(account: str) -> bool:
+        """Whether a restore happened since this sign-in loaded the records.
+
+        Versions cannot tell: a restore resets them, and an outdated device may
+        add records the restore removed.
+        """
+        row = conn.execute(
+            "SELECT 1 FROM sessions s JOIN accounts a ON a.id = s.account_id"
+            " WHERE s.token_hash = ? AND s.seen_restores != a.restores AND a.id = ?",
+            (_hash(request.cookies.get(COOKIE, "")), account),
+        ).fetchone()
+        return row is not None
 
     def body() -> Json | None:
         data = request.get_json(silent=True)
@@ -264,11 +363,19 @@ def create_app() -> Flask:
         )
         return rec if ok else None
 
-    @app.get("/api/salt")
+    @app.post("/api/salt")
     def salt() -> tuple[Response, int] | Response:
-        username = request.args.get("username", "").strip().lower()[:64]
-        row = conn.execute("SELECT salt FROM accounts WHERE username = ?", (username,)).fetchone()
-        return jsonify({"salt": row["salt"] if row else fake_salt(username)})
+        data = body() or {}
+        name = data.get("username")
+        username = name.strip().lower()[:64] if isinstance(name, str) else ""
+        row = conn.execute(
+            "SELECT salt, kdf FROM accounts WHERE username = ?", (username,)
+        ).fetchone()
+        if row is None:
+            return jsonify({"salt": fake_salt(username), "kdf": CURRENT_KDF})
+        # An account of an earlier version looks like any other: the browser does not need its version to sign in.
+        kdf = {**_stored_kdf(row["kdf"]), "v": CURRENT_KDF["v"]}
+        return jsonify({"salt": row["salt"], "kdf": kdf})
 
     @app.post("/api/invite/check")
     def invite_check() -> Response:
@@ -287,16 +394,16 @@ def create_app() -> Flask:
         account_id = data.get("account_id")
         salt_raw = _b64_exact(data.get("salt"), 16)
         auth_key = _b64_exact(data.get("auth_key"), 32)
-        wrapped = data.get("wrapped_key")
+        kdf = _valid_kdf(data.get("kdf"))
+        logins = data.get("logins")
         records = data.get("records")
         kind = invites.kind_of(conn, token) if isinstance(token, str) else None
         if kind is None:
             return error("invalid_invite", 403)
         if kind == "admin":
-            # An administrator has no vault, so no data key and no records.
-            wrapped = wrapped if wrapped is not None else ""
+            # An administrator has no vault, so no ways to sign in with a key and no records.
             records = records if records is not None else []
-            if wrapped != "" or records != []:
+            if logins is not None or records != []:
                 return error("invalid", 400)
         if not (
             isinstance(username, str)
@@ -306,8 +413,7 @@ def create_app() -> Flask:
             and ID_PATTERN.match(account_id)
             and salt_raw
             and auth_key
-            and isinstance(wrapped, str)
-            and len(wrapped) <= 1024
+            and kdf is not None
             and isinstance(records, list)
             and len(records) <= 10
         ):
@@ -316,7 +422,7 @@ def create_app() -> Flask:
         if any(r is None for r in checked):
             return error("invalid", 400)
         role = "admin" if kind == "admin" else "user"
-        if role == "user" and not wrapped:
+        if role == "user" and _valid_logins(logins) is None:
             return error("invalid", 400)
         name = username.strip().lower()
         auth_hash = hash_password(base64.b64encode(auth_key).decode())
@@ -333,9 +439,19 @@ def create_app() -> Flask:
                 conn.execute("ROLLBACK")
                 return error("invalid_invite", 403)
             conn.execute(
-                "INSERT INTO accounts (id, username, salt, auth_hash, wrapped_key, created_at, role) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (account_id, name, data["salt"], auth_hash, wrapped, int(time.time()), role),
+                "INSERT INTO accounts"
+                " (id, username, salt, auth_hash, wrapped_key, created_at, role, kdf, logins) "
+                "VALUES (?, ?, ?, ?, '', ?, ?, ?, ?)",
+                (
+                    account_id,
+                    name,
+                    data["salt"],
+                    auth_hash,
+                    int(time.time()),
+                    role,
+                    json.dumps(kdf),
+                    json.dumps(logins) if role == "user" else None,
+                ),
             )
             for r in checked:
                 assert r is not None
@@ -356,21 +472,24 @@ def create_app() -> Flask:
     def login() -> tuple[Response, int] | Response:
         data = body() or {}
         username = data.get("username")
-        auth_key = _b64_exact(data.get("auth_key"), 32)
-        if not isinstance(username, str) or auth_key is None:
+        key = _b64_exact(data.get("auth_key"), 32)
+        if not isinstance(username, str) or key is None:
             return error("invalid_credentials", 401)
         name = username.strip().lower()[:64]
         address = limits.client_address(
-            request.remote_addr, request.headers.get("X-Forwarded-For"), settings.proxy_hops
+            request.remote_addr,
+            request.headers.get("X-Forwarded-For"),
+            settings.proxy_hops,
+            settings.proxy_networks,
         )
         wait = limiter.retry_after(name, address)
         if wait is not None:
             return too_many(wait)
         row = conn.execute(
-            "SELECT id, auth_hash, wrapped_key, role FROM accounts WHERE username = ?", (name,)
+            "SELECT id, auth_hash, wrapped_key, role, logins FROM accounts WHERE username = ?",
+            (name,),
         ).fetchone()
-        candidate = base64.b64encode(auth_key).decode()
-        checked = verify(row["auth_hash"] if row else decoy, candidate)
+        checked = verify(row["auth_hash"] if row else decoy, base64.b64encode(key).decode())
         if checked is None:
             resp, status = error("busy", 503)
             resp.headers["Retry-After"] = "10"
@@ -384,7 +503,12 @@ def create_app() -> Flask:
             limiter.fail(name, address)
             return error("invalid_credentials", 401)
         resp = jsonify(
-            {"account_id": row["id"], "wrapped_key": row["wrapped_key"], "role": row["role"]}
+            {
+                "account_id": row["id"],
+                "wrapped_key": row["wrapped_key"],
+                "logins": _stored_logins(row["logins"]),
+                "role": row["role"],
+            }
         )
         start_session(resp, row["id"])
         return resp
@@ -395,7 +519,7 @@ def create_app() -> Flask:
         if token:
             conn.execute("DELETE FROM sessions WHERE token_hash = ?", (_hash(token),))
         resp = jsonify({})
-        resp.delete_cookie(COOKIE, path="/")
+        resp.delete_cookie(COOKIE, path="/", secure=True, httponly=True, samesite="Lax")
         return resp
 
     def prove_password(account: str, data: Json) -> tuple[Response, int] | None:
@@ -410,7 +534,10 @@ def create_app() -> Flask:
             return error("unauthorized", 401)
         name = str(row["username"])
         address = limits.client_address(
-            request.remote_addr, request.headers.get("X-Forwarded-For"), settings.proxy_hops
+            request.remote_addr,
+            request.headers.get("X-Forwarded-For"),
+            settings.proxy_hops,
+            settings.proxy_networks,
         )
         wait = limiter.retry_after(name, address)
         if wait is not None:
@@ -434,51 +561,84 @@ def create_app() -> Flask:
         if refused or account is None:
             return refused or error("unauthorized", 401)
         row = conn.execute(
-            "SELECT username, salt, wrapped_key FROM accounts WHERE id = ?", (account,)
+            "SELECT username, salt, kdf, wrapped_key, logins FROM accounts WHERE id = ?",
+            (account,),
         ).fetchone()
         return jsonify(
-            {"username": row["username"], "salt": row["salt"], "wrapped_key": row["wrapped_key"]}
+            {
+                "username": row["username"],
+                "salt": row["salt"],
+                "kdf": _stored_kdf(row["kdf"]),
+                "wrapped_key": row["wrapped_key"],
+                "logins": _stored_logins(row["logins"]),
+            }
         )
 
-    @app.post("/api/account/password")
-    def change_password() -> tuple[Response, int] | Response:
+    def replace_password(convert: bool) -> tuple[Response, int] | Response:
+        """Stores a new password, its settings and the ways to sign in made for it.
+
+        A conversion does the same for an account of an earlier version, once,
+        and leaves the other sign-ins open.
+        """
         account, refused = vault_owner()
         if refused or account is None:
             return refused or error("unauthorized", 401)
         data = body()
         new_key = _b64_exact(data.get("new_auth_key"), 32) if data else None
         new_salt = _b64_exact(data.get("new_salt"), 16) if data else None
-        wrapped = data.get("wrapped_key") if data else None
-        if (
-            data is None
-            or new_key is None
-            or new_salt is None
-            or not isinstance(wrapped, str)
-            or not wrapped
-            or len(wrapped) > 1024
-        ):
+        kdf = _valid_kdf(data.get("new_kdf")) if data else None
+        logins = _valid_logins(data.get("logins")) if data else None
+        if data is None or new_key is None or new_salt is None or kdf is None or logins is None:
             return error("invalid", 400)
         refused = prove_password(account, data)
         if refused:
             return refused
-        stored = conn.execute(
-            "SELECT wrapped_key FROM accounts WHERE id = ?", (account,)
-        ).fetchone()
-        # A key wrapped again never equals the old wrapping, so this one was not wrapped for the new password.
-        if stored is None or wrapped == stored["wrapped_key"]:
+        stored = conn.execute("SELECT logins FROM accounts WHERE id = ?", (account,)).fetchone()
+        if stored is None:
+            return error("unauthorized", 401)
+        if convert:
+            if stored["logins"] is not None:
+                return error("invalid", 400)
+        # Ways to sign in made again never equal the stored ones, so these were not made for the new password.
+        elif stored["logins"] is not None and json.loads(stored["logins"]) == logins:
             return error("invalid", 400)
         auth_hash = hasher.hash(base64.b64encode(new_key).decode())
         current = _hash(request.cookies.get(COOKIE, ""))
         conn.execute("BEGIN IMMEDIATE")
         conn.execute(
-            "UPDATE accounts SET salt = ?, auth_hash = ?, wrapped_key = ? WHERE id = ?",
-            (data["new_salt"], auth_hash, wrapped, account),
+            "UPDATE accounts SET salt = ?, auth_hash = ?, wrapped_key = '', kdf = ?, logins = ?"
+            " WHERE id = ?",
+            (data["new_salt"], auth_hash, json.dumps(kdf), json.dumps(logins), account),
         )
+        if not convert:
+            conn.execute(
+                "DELETE FROM sessions WHERE account_id = ? AND token_hash != ?", (account, current)
+            )
+        # The current sign-in goes on with a new token, keeping its expiry and what it has seen.
+        token = secrets.token_urlsafe(32)
         conn.execute(
-            "DELETE FROM sessions WHERE account_id = ? AND token_hash != ?", (account, current)
+            "UPDATE sessions SET token_hash = ? WHERE token_hash = ?", (_hash(token), current)
         )
         conn.execute("COMMIT")
-        return jsonify({})
+        resp = jsonify({})
+        resp.set_cookie(
+            COOKIE,
+            token,
+            max_age=SESSION_LIFETIME,
+            httponly=True,
+            secure=True,
+            samesite="Lax",
+            path="/",
+        )
+        return resp
+
+    @app.post("/api/account/password")
+    def change_password() -> tuple[Response, int] | Response:
+        return replace_password(convert=False)
+
+    @app.post("/api/account/convert")
+    def convert_account() -> tuple[Response, int] | Response:
+        return replace_password(convert=True)
 
     @app.delete("/api/account")
     def delete_account() -> tuple[Response, int] | Response:
@@ -490,7 +650,7 @@ def create_app() -> Flask:
             return refused
         conn.execute("DELETE FROM accounts WHERE id = ?", (account,))
         resp = jsonify({})
-        resp.delete_cookie(COOKIE, path="/")
+        resp.delete_cookie(COOKIE, path="/", secure=True, httponly=True, samesite="Lax")
         return resp
 
     def administrator() -> tuple[Response, int] | None:
@@ -597,6 +757,7 @@ def create_app() -> Flask:
         account, refused = vault_owner()
         if refused or account is None:
             return refused or error("unauthorized", 401)
+        see_restores(account)
         rows = conn.execute(
             "SELECT id, type, version, schema_version, data FROM records WHERE account_id = ?",
             (account,),
@@ -623,7 +784,12 @@ def create_app() -> Flask:
         if sum(len(r["data"].encode()) for r in good) > MAX_ACCOUNT_BYTES:
             return error("too_large", 413)
         conn.execute("BEGIN IMMEDIATE")
+        if outdated(account):
+            conn.execute("ROLLBACK")
+            return error("stale", 409)
         try:
+            conn.execute("UPDATE accounts SET restores = restores + 1 WHERE id = ?", (account,))
+            see_restores(account)
             conn.execute("DELETE FROM records WHERE account_id = ?", (account,))
             conn.executemany(
                 "INSERT INTO records (account_id, id, type, version, schema_version, data) "
@@ -649,6 +815,9 @@ def create_app() -> Flask:
         if rec is None or rec["id"] != record_id:
             return error("invalid", 400)
         conn.execute("BEGIN IMMEDIATE")
+        if outdated(account):
+            conn.execute("ROLLBACK")
+            return error("stale", 409)
         existing = conn.execute(
             "SELECT version, LENGTH(CAST(data AS BLOB)) AS size FROM records "
             "WHERE account_id = ? AND id = ?",
@@ -683,6 +852,8 @@ def create_app() -> Flask:
             return refused or error("unauthorized", 401)
         if not ID_PATTERN.match(record_id):
             return error("invalid", 400)
+        if outdated(account):
+            return error("stale", 409)
         conn.execute("DELETE FROM records WHERE account_id = ? AND id = ?", (account, record_id))
         return jsonify({})
 

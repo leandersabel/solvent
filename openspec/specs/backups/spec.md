@@ -7,7 +7,7 @@ Lets a user keep their own copy of their vault as one locked file and restore it
 ## Requirements
 
 ### Requirement: Download a backup
-Solvent SHALL let the user download the whole vault as one file that only the password the vault has at that time opens, and the file MUST NOT contain anything of the vault in readable form.
+Solvent SHALL let the user download the whole vault as one file that only the password the vault has at that time opens, and the file MUST NOT contain anything of the vault in readable form. The file MUST carry an encrypted list of its records with their versions.
 
 #### Scenario: Download
 - **GIVEN** an open vault with a holding "Savings" worth 1250
@@ -41,7 +41,7 @@ Solvent MUST NOT bring a vault back after it was locked during a restore.
 - **THEN** the sign-in screen stays and the page contains no holding name or value
 
 ### Requirement: Restore is all or nothing
-Solvent MUST complete a restore entirely or leave the vault exactly as it was.
+Solvent MUST complete a restore entirely or leave the vault exactly as it was. It MUST check the complete contents of the file before it sends anything, and refuse a file with a missing, added, exchanged or unusable record. After an unclear answer from the server it MUST read the vault again before it says whether the vault was restored. A file made without the list of records MUST still restore.
 
 #### Scenario: Wrong password for the file
 - **GIVEN** an open vault with a holding "Car" and a backup file
@@ -58,11 +58,36 @@ Solvent MUST complete a restore entirely or leave the vault exactly as it was.
 - **WHEN** the user restores a file that is not a backup
 - **THEN** Solvent says the file is not a backup and the vault still holds "Car" only
 
+#### Scenario: Record removed from the file
+- **GIVEN** a backup of a vault with savings of 1500 and a mortgage of -500000, with the record of the mortgage's value removed, and a vault with a holding "Car"
+- **WHEN** the user restores the file with its password
+- **THEN** Solvent says the file cannot be restored and the vault still holds "Car" only
+
+#### Scenario: Record replaced by an older one
+- **GIVEN** a backup of a vault whose holding "Savings" was corrected after an earlier backup, with that record replaced by its version from the earlier backup, and a vault with a holding "Car"
+- **WHEN** the user restores the file with its password
+- **THEN** Solvent says the file cannot be restored and the vault still holds "Car" only
+
+#### Scenario: Unusable contents
+- **GIVEN** a backup that opens with its password but holds a holding without contents, and a vault with a holding "Car"
+- **WHEN** the user restores the file with its password
+- **THEN** Solvent says the file cannot be restored and the vault still holds "Car" only
+
+#### Scenario: Unclear answer after the vault was replaced
+- **GIVEN** a backup file and a vault with a holding "Car", and the connection is lost after the server replaced the records
+- **WHEN** the user restores the file with its password
+- **THEN** Solvent says the backup was restored and shows what the file held
+
+#### Scenario: Unclear answer before the vault was replaced
+- **GIVEN** a backup file and a vault with a holding "Car", and the connection is lost before the server replaced the records
+- **WHEN** the user restores the file with its password
+- **THEN** Solvent says the backup was not restored and the vault still holds "Car" only
+
 ### Requirement: Backups from other versions
-Solvent SHALL restore a backup made by an older version and MUST refuse one made by a newer version without changing the vault.
+Solvent SHALL restore a backup made by an older version, with or without the list of records, and MUST refuse one made by a newer version without changing the vault.
 
 #### Scenario: File of an earlier version
-- **GIVEN** a backup file made by the first version that offered backups, and a vault with a holding "Car"
+- **GIVEN** a backup file made without the list of records, and a vault with a holding "Car"
 - **WHEN** the user restores the file with its password
 - **THEN** the vault holds what the file held
 
@@ -88,3 +113,21 @@ A backup MUST NOT give access to an account. Restoring MUST need a signed-in vau
 - **GIVEN** nobody is signed in
 - **WHEN** a request to replace records is sent to the server
 - **THEN** the server refuses it
+
+### Requirement: Protection recorded in the backup
+A backup file SHALL hold the settings of the password protection of its key, and Solvent MUST refuse to restore a file whose settings are weaker than those of a new vault. A file from an earlier version, without settings, MUST still restore.
+
+#### Scenario: Settings in the file
+- **GIVEN** an open vault
+- **WHEN** the user downloads a backup
+- **THEN** the file holds the settings of the password protection
+
+#### Scenario: Weaker settings in the file
+- **GIVEN** a backup file whose recorded settings are changed to a weaker protection
+- **WHEN** the user restores it with its password
+- **THEN** Solvent refuses the file and the vault stays as it was
+
+#### Scenario: File of an earlier version
+- **GIVEN** a backup file made before the settings were recorded
+- **WHEN** the user restores it with its password
+- **THEN** the vault is restored

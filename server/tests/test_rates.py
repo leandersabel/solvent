@@ -42,7 +42,7 @@ def test_one_failing_source_leaves_the_other(monkeypatch: pytest.MonkeyPatch) ->
 def _client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, role: str = "user"):  # type: ignore[no-untyped-def]
     from solvent.app import create_app
 
-    monkeypatch.setenv("SOLVENT_SECRET", "s")
+    monkeypatch.setenv("SOLVENT_SECRET", "unit-test-secret-of-at-least-32-chars")
     monkeypatch.setenv("SOLVENT_DB", str(tmp_path / "s.db"))
     client = create_app().test_client()
     conn = db.connect(str(tmp_path / "s.db"))
@@ -55,7 +55,7 @@ def _client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, role: str = "user")
         "INSERT INTO sessions (token_hash, account_id, expires_at) VALUES (?, 'u1', ?)",
         (hashlib.sha256(b"tok").hexdigest(), int(time.time()) + 999),
     )
-    client.set_cookie("solvent_session", "tok")
+    client.set_cookie("__Host-solvent_session", "tok")
     return client
 
 
@@ -76,7 +76,7 @@ def test_route_takes_only_a_date_and_a_session(
     assert seen == ["2024-01-05"]
     assert client.get("/api/rates?date=2024-01-05&unit=USD").status_code == 400
     assert client.get("/api/rates?date=x").status_code == 400
-    client.delete_cookie("solvent_session")
+    client.delete_cookie("__Host-solvent_session")
     assert client.get("/api/rates?date=2024-01-05").status_code == 401
 
 
