@@ -2061,10 +2061,12 @@
         {#if problems.length && !pending}
           <p role="alert" class="res-alert">{problems.join(" ")}</p>
         {/if}
-        <div class="acts">
+        {#if !pending}
+          <div class="acts">
           <button class="quiet" onclick={() => back("overview")}>Cancel</button>
           <button class="main" disabled={busy} type="submit" form="rec-form">Save</button>
         </div>
+        {/if}
       </div>
     {:else if screen === "add"}
       <h1>Add holding</h1>
