@@ -578,9 +578,9 @@ test.describe("vault-access account", () => {
       await expect
         .poll(async () => {
           const a = await (await page.request.get("/api/account")).json();
-          return JSON.stringify([a.kdf, a.logins?.length]);
+          return { kdf: a.kdf, logins: a.logins?.length };
         })
-        .toBe(JSON.stringify([CURRENT_KDF, 1]));
+        .toEqual({ kdf: CURRENT_KDF, logins: 1 });
 
       await lock(page);
       await signIn(page, username, password);
