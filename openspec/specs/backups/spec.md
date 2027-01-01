@@ -131,3 +131,11 @@ A backup file SHALL hold the settings of the password protection of its key, and
 - **GIVEN** a backup file made before the settings were recorded
 - **WHEN** the user restores it with its password
 - **THEN** the vault is restored
+
+### Requirement: Restore repairs a damaged vault
+Solvent SHALL let the user restore a backup into a vault that holds damaged records. The restored vault MUST hold no damaged record, and Solvent MUST then stop saying that records are damaged.
+
+#### Scenario: Restore into a damaged vault
+- **GIVEN** a backup of a vault with the holding "Savings", and the same vault now holding a damaged record and Solvent saying that 1 record is damaged
+- **WHEN** the user restores the file
+- **THEN** the vault shows "Savings" and Solvent no longer says that records are damaged
