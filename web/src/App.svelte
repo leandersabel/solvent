@@ -1273,16 +1273,16 @@
 
 <svelte:window onkeydown={escape} onpopstate={onPop} onhashchange={onHashChange} />
 
-<main aria-busy={busy}>
+<div class="app" aria-busy={busy}>
   {#if view === "loading"}
     <p class="note">Loading…</p>
   {:else if view === "invalid"}
-    <div class="center"><section class="card">
+    <main class="center"><section class="card">
       <h1>Solvent</h1>
       <p role="alert">This link is not valid.</p>
-    </section></div>
+    </section></main>
   {:else if view === "create-admin"}
-    <div class="center"><section class="card">
+    <main class="center"><section class="card">
       <h1>Solvent</h1>
       <form onsubmit={createAdministrator} novalidate>
         <label>Username <input name="username" autocomplete="username" bind:value={username} /></label>
@@ -1292,9 +1292,9 @@
         {/if}
         <button class="main" disabled={busy}>Create administrator</button>
       </form>
-    </section></div>
+    </section></main>
   {:else if view === "admin"}
-    <div class="center"><section class="card" data-testid="admin-screen">
+    <main class="center"><section class="card" data-testid="admin-screen">
       <div class="bar"><button class="quiet" onclick={() => lockAdmin()}>Lock</button></div>
       <h1>Administration</h1>
       <button class="main" data-testid="invite-create" onclick={() => createInvite("user")} disabled={busy}>Create invite</button>
@@ -1339,9 +1339,9 @@
       {#if changed}
         <p role="status">Password changed.</p>
       {/if}
-    </section></div>
+    </section></main>
   {:else if view === "create" || view === "signin"}
-    <div class="center"><section class="card">
+    <main class="center"><section class="card">
       <h1>Solvent</h1>
       <form onsubmit={view === "create" ? create : signIn} novalidate>
         <label>Username <input name="username" autocomplete="username" bind:value={username} /></label>
@@ -1373,24 +1373,25 @@
           {view === "create" ? "Create vault" : "Open vault"}
         </button>
       </form>
-    </section></div>
+    </section></main>
   {:else if vault}
     {#snippet when(date: string)}
-      <span class="when"><span class="date">{formatDate(date, vault?.formats.dateOrder ?? "ymd")}</span>
-      <span class="date" data-testid="age">{age(date, today())}</span></span>
+      <span class="when"><span>{formatDate(date, vault?.formats.dateOrder ?? "ymd")}</span> <span data-testid="age">{age(date, today())}</span></span>
     {/snippet}
     {#snippet row(h: Holding)}
-      <li data-testid="holding">
-        <button class="quiet name" onclick={() => openHistory(h)}>{h.name}</button>
-        {#if lastValue(h)}
-          {@render when(lastValue(h)?.date ?? "")}
-          {@const w = worth(vault!, h)}
-          <span class="fig">
-            {#if w !== null}<span data-testid="holding-value">{formatUnits(w, vault!.formats.thousands)}</span>{/if}
-            {#if unitOf(vault!, h) !== vault!.currency}<span class="unit" data-testid="holding-unit-value">{format(lastValue(h)?.value ?? "0", vault!.formats.thousands)}&nbsp;{unitLabel(unitOf(vault!, h))}</span>{/if}
-          </span>
-        {/if}
-      </li>
+      {@const last = lastValue(h)}
+      {@const w = worth(vault!, h)}
+      <tr data-testid="holding" class="hrow" onclick={() => openHistory(h)}>
+        <th scope="row" class="ind"><button class="plain name" onclick={(e) => { e.stopPropagation(); openHistory(h); }}>{h.name}</button></th>
+        <td class="r muted">
+          {#if last && unitOf(vault!, h) !== vault!.currency}<span data-testid="holding-unit-value">{format(last.value, vault!.formats.thousands)}&nbsp;{unitLabel(unitOf(vault!, h))}</span>{/if}
+        </td>
+        <td class="r">{#if last && w !== null}<span data-testid="holding-value">{formatUnits(w, vault!.formats.thousands)}</span>{/if}</td>
+        <td class="muted">{#if last}{@render when(last.date)}{/if}</td>
+      </tr>
+    {/snippet}
+    {#snippet holdingHead()}
+      <thead><tr><th scope="col" class="w34">Holding</th><th scope="col" class="r w20">Amount</th><th scope="col" class="r w18">{vault?.currency}</th><th scope="col" class="w28">Recorded</th></tr></thead>
     {/snippet}
     {#snippet rateNote(rec: string | undefined, mkt: { rate: string; day: string } | null, current: string, use: () => void)}
       {#if mkt && rec !== undefined && mkt.rate !== rec}
@@ -1441,31 +1442,38 @@
       {/if}
     {/snippet}
     {#snippet back_(label: string, to: Screen)}
-      <button class="quiet" onclick={() => back(to)}>{label}</button>
+      <button class="plain" onclick={() => back(to)}>{label}</button>
     {/snippet}
     <header class="top">
-      <div class="top-in">
-        <span class="brand">Solvent</span>
-        <nav aria-label="Menu">
-          {#each MENU as [key, label] (key)}
-            <a
-              href={ADDRESS[key]}
-              class:current={screen === key || (key === "holdings" && (screen === "holding" || screen === "add" || screen === "record") && cameFrom !== "overview")}
-              aria-current={screen === key ? "page" : undefined}
-              onclick={(e) => { e.preventDefault(); if (screen !== key) go(key); }}>{label}</a>
-          {/each}
-        </nav>
-        <button class="quiet" onclick={() => lockVault()}>Lock</button>
-      </div>
+      <span class="brand">Solvent</span>
+      <nav aria-label="Menu">
+        {#each MENU as [key, label] (key)}
+          <a
+            href={ADDRESS[key]}
+            class:current={screen === key || (key === "holdings" && (screen === "holding" || screen === "add" || screen === "record") && cameFrom !== "overview")}
+            aria-current={screen === key ? "page" : undefined}
+            onclick={(e) => { e.preventDefault(); if (screen !== key) go(key); }}>{label}</a>
+        {/each}
+      </nav>
+      <div class="lock"><button class="plain" onclick={() => lockVault()}>Lock</button></div>
     </header>
-    <div class="page">
+    <main class="page" class:fill={screen === "overview"}>
     {#if screen === "overview"}
-      <section class="card overview">
-        <p class="label">Net worth</p>
-        <p class="net" data-testid="net-worth">
-          <span class="cur">{vault.currency}</span>
-          <span>{formatUnits(totals.net, vault.formats.thousands)}</span>
-        </p>
+      <section class="overview">
+        <div class="ov-top">
+          <div>
+            <h1 class="label">Net worth</h1>
+            <p class="net" data-testid="net-worth">
+              <span>{formatUnits(totals.net, vault.formats.thousands)}</span>
+              <span class="cur">{vault.currency}</span>
+            </p>
+          </div>
+          {#if active.length}
+            <button class="main" onclick={startRecording}>Record values</button>
+          {:else}
+            <button class="main" onclick={() => go("add")}>Add holding</button>
+          {/if}
+        </div>
         <div class="head">
           <div class="head-left">
             {@render changeLine()}
@@ -1473,6 +1481,7 @@
           </div>
           {@render periodButtons()}
         </div>
+        <div class="fill-chart">
         {#if period && hasValues(vault)}
           <OverviewChart
             points={overviewData(vault, period)}
@@ -1484,11 +1493,7 @@
         {:else}
           <p class="label">There is nothing to chart yet.</p>
         {/if}
-        {#if active.length}
-          <button class="main" onclick={startRecording}>Record values</button>
-        {:else}
-          <button class="main" onclick={() => go("add")}>Add holding</button>
-        {/if}
+        </div>
       </section>
     {:else if screen === "over-time"}
       <h1>Over time</h1>
@@ -1612,13 +1617,54 @@
       {/if}
       </div>
     {:else if screen === "holding" && selected}
-      <h1>{selected.name}</h1>
-      <section class="card" data-testid="history">
-        {#if selected.archived}<p class="note">Archived</p>{/if}
+            {@const other = unitOf(vault, selected) !== vault.currency}
+      {@const nowWorth = worth(vault, selected)}
+      <div class="hist" data-testid="history">
+      <div class="titlebar">
+        <div class="crumb">
+          {@render back_("Holdings", "holdings")}
+          <span aria-hidden="true">/</span>
+          <h1>{selected.name}</h1>
+        </div>
+        <div class="acts">
+          <button class="plain" onclick={() => { renaming = true; newName = selected.name; problems = []; }}>Rename</button>
+          {#if !selected.archived}
+            <button class="plain" onclick={() => archive(selected)} disabled={busy}>Archive</button>
+          {/if}
+          <button class="plain" onclick={() => { confirmDelete = true; }}>Delete</button>
+          {#if !selected.archived && active.length}
+            <button class="main" onclick={startRecording}>Record values</button>
+          {/if}
+        </div>
+      </div>
+      {#if selected.archived}<p class="note">Archived</p>{/if}
+      {#if renaming}
+        <div class="acts">
+          <label>Name <input autocomplete="off" bind:value={newName} /></label>
+          <button class="quiet" onclick={() => saveName(selected)} disabled={busy}>Save name</button>
+        </div>
+      {/if}
+      {#if confirmDelete}
+        <div class="acts">
+          <p>Delete {selected.name} with all its history?</p>
+          <button class="quiet" onclick={() => remove(selected)} disabled={busy}>Confirm delete</button>
+          <button class="quiet" onclick={() => (confirmDelete = false)}>Cancel</button>
+        </div>
+      {/if}
+      {#if problems.length}
+        <p role="alert">{problems.join(" ")}</p>
+      {/if}
+      <div class="now">
+        {#if nowWorth !== null}
+          <div class="big" data-testid="holding-worth">{formatUnits(nowWorth, vault.formats.thousands)} <span class="cur">{vault.currency}</span></div>
+        {/if}
+        {#if other && lastValue(selected)}
+          <div class="muted">{format(lastValue(selected)?.value ?? "0", vault.formats.thousands)} {unitLabel(unitOf(vault, selected))}, {@render when(lastValue(selected)?.date ?? "")}</div>
+        {/if}
         {#if vault.dimensions.length}
-          <div data-testid="filing">
+          <div data-testid="filing" class="filing">
             {#each vault.dimensions as d (d.id)}
-              <label><span>{d.name}</span>
+              <label class="inline"><span>{d.name}</span>
                 <select
                   aria-label={d.name}
                   value={categoryOf(selected, d)?.id ?? ""}
@@ -1632,54 +1678,56 @@
             {/each}
           </div>
         {/if}
-        <ul>
-          {#each selected.values as v (v.id)}
-            <li data-testid="value" class="value">
-              {@render when(v.date)}
-              {#if correcting === v.id}
-                <label>Value <input inputmode="decimal" autocomplete="off" bind:value={correction} /></label>
-                {#if unitOf(vault, selected) !== vault.currency}
-                  <label>Rate <input inputmode="decimal" autocomplete="off" bind:value={corrRate} /></label>
-                  {@render rateNote(recordedRate(vault, unitOf(vault, selected), v.date)?.rate, market(unitOf(vault, selected), v.date), corrRate, () => (corrRate = market(unitOf(vault!, selected), v.date)?.rate ?? corrRate))}
-                  {#if failed(unitOf(vault, selected), v.date)}
-                    <p role="alert">The rates could not be looked up. Enter the rate yourself.</p>
+      </div>
+      <section class="card">
+        <div class="tw"><table class="t">
+          <thead><tr>
+            <th scope="col" class="w13">Date</th><th scope="col">Age</th>
+            <th scope="col" class="r">{other ? unitCode(unitOf(vault, selected)) : vault.currency}</th>
+            {#if other}<th scope="col" class="r">Rate</th><th scope="col" class="r">{vault.currency}</th>{/if}
+            <th scope="col" class="r">Change</th><th scope="col" class="r"><span class="sr">Actions</span></th>
+          </tr></thead>
+          <tbody>
+            {#each selected.values as v, i (v.id)}
+              {@const mine = inMain(vault, selected, v)}
+              {@const prev = selected.values[i + 1] ? inMain(vault, selected, selected.values[i + 1]) : null}
+              <tr data-testid="value" class="vrow">
+                <th scope="row">{formatDate(v.date, vault.formats.dateOrder)}</th>
+                <td class="muted" data-testid="age">{age(v.date, today())}</td>
+                {#if correcting === v.id}
+                  <td class="r" colspan={other ? 4 : 2}>
+                    <span class="corr">
+                      <label>Value <input class="cell" inputmode="decimal" autocomplete="off" bind:value={correction} /></label>
+                      {#if other}
+                        <label>Rate <input class="cell" inputmode="decimal" autocomplete="off" bind:value={corrRate} /></label>
+                        {@render rateNote(recordedRate(vault, unitOf(vault, selected), v.date)?.rate, market(unitOf(vault, selected), v.date), corrRate, () => (corrRate = market(unitOf(vault!, selected), v.date)?.rate ?? corrRate))}
+                        {#if failed(unitOf(vault, selected), v.date)}
+                          <span role="alert">The rates could not be looked up. Enter the rate yourself.</span>
+                        {/if}
+                      {/if}
+                    </span>
+                  </td>
+                  <td class="r"><button class="quiet" onclick={() => saveCorrection(selected, v)} disabled={busy}>Save correction</button></td>
+                {:else}
+                  <td class="r">{format(v.value, vault.formats.thousands)}</td>
+                  {#if other}
+                    <td class="r muted">{recordedRate(vault, unitOf(vault, selected), v.date)?.rate ?? ""}</td>
+                    <td class="r">{mine === null ? "" : formatUnits(mine, vault.formats.thousands)}</td>
                   {/if}
+                  <td class="r">{mine !== null && prev !== null ? signed(mine - prev) : ""}</td>
+                  <td class="r">
+                    <span class="racts">
+                      <button class="link" onclick={() => { forgetMarket(v.date); correcting = v.id; correction = v.value; corrRate = recordedRate(vault!, unitOf(vault!, selected), v.date)?.rate ?? ""; problems = []; }}>Correct</button>
+                      <button class="link" onclick={() => removeOne(selected, v)} disabled={busy}>Remove</button>
+                    </span>
+                  </td>
                 {/if}
-                <button class="quiet" onclick={() => saveCorrection(selected, v)} disabled={busy}>Save correction</button>
-              {:else}
-                <span class="fig">{format(v.value, vault.formats.thousands)}</span>
-                {#if unitOf(vault, selected) !== vault.currency}
-                  <span class="date">{unitLabel(unitOf(vault, selected))}, rate {recordedRate(vault, unitOf(vault, selected), v.date)?.rate ?? ""}</span>
-                {/if}
-                <span class="acts">
-                  <button class="quiet" onclick={() => { forgetMarket(v.date); correcting = v.id; correction = v.value; corrRate = recordedRate(vault!, unitOf(vault!, selected), v.date)?.rate ?? ""; problems = []; }}>Correct</button>
-                  <button class="quiet" onclick={() => removeOne(selected, v)} disabled={busy}>Remove</button>
-                </span>
-              {/if}
-            </li>
-          {/each}
-        </ul>
-        {#if renaming}
-          <label>Name <input autocomplete="off" bind:value={newName} /></label>
-          <button class="quiet" onclick={() => saveName(selected)} disabled={busy}>Save name</button>
-        {/if}
-        {#if confirmDelete}
-          <p>Delete {selected.name} with all its history?</p>
-          <button class="quiet" onclick={() => remove(selected)} disabled={busy}>Confirm delete</button>
-          <button class="quiet" onclick={() => (confirmDelete = false)}>Cancel</button>
-        {/if}
-        {#if problems.length}
-          <p role="alert">{problems.join(" ")}</p>
-        {/if}
-        <p class="acts">
-          <button class="quiet" onclick={() => { renaming = true; newName = selected.name; problems = []; }}>Rename</button>
-          {#if !selected.archived}
-            <button class="quiet" onclick={() => archive(selected)} disabled={busy}>Archive</button>
-          {/if}
-          <button class="quiet" onclick={() => { confirmDelete = true; }}>Delete</button>
-          {@render back_("Back", "holdings")}
-        </p>
+              </tr>
+            {/each}
+          </tbody>
+        </table></div>
       </section>
+      </div>
     {:else if screen === "record"}
       {@const title = recOpen === null ? `New recording ${formatDate(upDate || today(), vault.formats.dateOrder)}` : `Existing recording ${formatDate(recOpen, vault.formats.dateOrder)}`}
       <h1>{title}</h1>
@@ -1849,43 +1897,52 @@
         </form>
       </section>
     {:else}
-      <h1>Holdings</h1>
-      <p class="acts bar">
-        {#if vault.dimensions.length}
-          <label class="inline"><span aria-hidden="true">Group by</span>
-            <select aria-label="Group by" value={groupBy} onchange={(e) => (groupChoice = e.currentTarget.value)}>
-              {#each vault.dimensions as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
-              <option value="none">None</option>
-            </select>
-          </label>
-        {/if}
-        <button class="quiet" onclick={() => go("add")}>Add holding</button>
-        {#if active.length}
-          <button class="main" onclick={startRecording}>Record values</button>
-        {/if}
-      </p>
+      <div class="titlebar">
+        <h1>Holdings</h1>
+        <div class="acts">
+          {#if vault.dimensions.length}
+            <label class="inline"><span aria-hidden="true">Group by</span>
+              <select aria-label="Group by" value={groupBy} onchange={(e) => (groupChoice = e.currentTarget.value)}>
+                {#each vault.dimensions as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
+                <option value="none">None</option>
+              </select>
+            </label>
+          {/if}
+          <button class="quiet" onclick={() => go("add")}>Add holding</button>
+          {#if active.length}
+            <button class="main" onclick={startRecording}>Record values</button>
+          {/if}
+        </div>
+      </div>
       <div class="sheet">
         <section class="card" data-testid="assets">
           <div class="total"><h2>Assets</h2><span data-testid="assets-total" class="fig">{formatUnits(balance.assetsTotal, vault.formats.thousands)}</span></div>
-          {#if groups}
-            {#each groups as g (g.key)}
-              <section>
-                <div class="group" data-testid="group">
-                  <span class="swatch" data-testid="group-colour" aria-hidden="true" style:background-color={g.colour} style:background-image={g.pattern}></span>
-                  <h3>{g.name ?? "Not filed"}</h3>
-                  <span class="fig">{formatUnits(g.total, vault.formats.thousands)}</span>
-                </div>
-                <ul>{#each g.holdings as h (h.id)}{@render row(h)}{/each}</ul>
-              </section>
-            {/each}
-          {:else}
-            <ul>{#each balance.assets as h (h.id)}{@render row(h)}{/each}</ul>
-          {/if}
+          <div class="tw"><table class="t">
+            {@render holdingHead()}
+            <tbody>
+              {#if groups}
+                {#each groups as g (g.key)}
+                  <tr class="grp" data-testid="group">
+                    <th scope="row"><span class="swatch" data-testid="group-colour" aria-hidden="true" style:background-color={g.colour} style:background-image={g.pattern}></span><h3>{g.name ?? "Not filed"}</h3></th>
+                    <td></td>
+                    <td class="r"><span class="fig">{formatUnits(g.total, vault.formats.thousands)}</span></td>
+                    <td></td>
+                  </tr>
+                  {#each g.holdings as h (h.id)}{@render row(h)}{/each}
+                {/each}
+              {:else}
+                {#each balance.assets as h (h.id)}{@render row(h)}{/each}
+              {/if}
+            </tbody>
+          </table></div>
         </section>
         <div class="side">
           <section class="card" data-testid="debts">
             <div class="total"><h2>Debts</h2><span data-testid="debts-total" class="fig">{formatUnits(balance.debtsTotal, vault.formats.thousands)}</span></div>
-            <ul>{#each balance.debts as h (h.id)}{@render row(h)}{/each}</ul>
+            <div class="tw"><table class="t">
+              {@render holdingHead()}
+              <tbody>{#each balance.debts as h (h.id)}{@render row(h)}{/each}</tbody>
+            </table></div>
           </section>
           <section class="card" data-testid="sum">
             <dl>
@@ -1901,7 +1958,7 @@
                 <ul>
                   {#each archived as h (h.id)}
                     <li data-testid="archived-holding">
-                      <button class="quiet name" onclick={() => openHistory(h)}>{h.name}</button>
+                      <button class="plain name" onclick={() => openHistory(h)}>{h.name}</button>
                     </li>
                   {/each}
                 </ul>
@@ -1911,89 +1968,305 @@
         </div>
       </div>
     {/if}
-    </div>
+    </main>
   {/if}
-</main>
+</div>
 
 <style>
-  main {
+  .app {
     min-height: 100vh;
   }
-  .page,
-  .top-in,
   .center {
+    display: block;
     max-width: 1096px;
     margin: 0 auto;
-    padding-left: 1rem;
-    padding-right: 1rem;
-  }
-  .page {
-    padding-bottom: 2rem;
-    display: grid;
-    gap: 1rem;
-    align-content: start;
-  }
-  .top {
-    padding: 0.75rem 0;
-  }
-  .top-in {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem 1.5rem;
-  }
-  .brand {
-    font-size: 22px;
-    font-weight: 500;
-  }
-  nav {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.25rem 1.25rem;
-    flex: 1;
-  }
-  nav a {
-    color: var(--ink);
-    text-decoration: none;
-    padding: 0.6rem 0.1rem;
-    border-bottom: 2px solid transparent;
-  }
-  nav a[aria-current="page"] {
-    border-bottom-color: var(--ink);
-    text-decoration: underline;
-    text-underline-offset: 6px;
-    font-weight: 500;
-  }
-  h1 {
-    font-weight: 400;
-    font-size: 36px;
-    margin: 1rem 0 0;
-  }
-  h2 {
-    font-weight: 500;
-    font-size: 22px;
-    margin: 0 0 0.75rem;
-  }
-  .card {
-    background: #fff;
-    border-radius: 12px;
-    padding: 1.25rem 1.5rem;
+    padding: 0 1rem;
   }
   .center .card {
     margin-top: 2rem;
   }
+  .page {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 22px 28px;
+    min-width: 0;
+    width: 100%;
+    max-width: 1600px;
+    margin: 0 auto;
+  }
+  .page > * {
+    flex: none;
+    min-width: 0;
+  }
+  .page.fill {
+    min-height: 100vh;
+  }
+  .hist {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .top {
+    background: #fff;
+    border-bottom: 1px solid var(--line);
+    padding: 10px 16px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 16px;
+  }
+  .brand {
+    font-size: 16px;
+    font-weight: 600;
+  }
+  nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 4px;
+    flex: 1;
+  }
+  nav a {
+    color: var(--muted);
+    text-decoration: none;
+    display: flex;
+    align-items: center;
+    min-height: 34px;
+    padding: 0 12px;
+    border-radius: 6px;
+  }
+  nav a[aria-current="page"] {
+    background: var(--page);
+    color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 6px;
+    font-weight: 600;
+  }
+  @media (min-width: 900px) {
+    .app:has(> .top) {
+      display: grid;
+      grid-template-columns: 208px minmax(0, 1fr);
+      align-items: start;
+    }
+    .top {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      flex-direction: column;
+      flex-wrap: nowrap;
+      align-items: stretch;
+      gap: 18px;
+      padding: 18px 12px;
+      border-bottom: 0;
+      border-right: 1px solid var(--line);
+    }
+    .brand {
+      padding: 0 12px;
+    }
+    nav {
+      flex-direction: column;
+      flex-wrap: nowrap;
+      flex: 1;
+    }
+    .lock {
+      padding: 0 4px;
+    }
+  }
+  h1 {
+    font-weight: 500;
+    font-size: 22px;
+    margin: 0;
+  }
+  h2 {
+    font-weight: 600;
+    font-size: 16px;
+    margin: 0 0 0.5rem;
+  }
+  .card {
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 12px 16px;
+  }
+  .titlebar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px 16px;
+  }
+  .crumb {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    color: var(--muted);
+  }
   .overview {
-    padding-top: 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .ov-top {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 16px;
+  }
+  .ov-top h1.label {
+    font-size: 14px;
+    font-weight: 400;
+    margin: 0;
+  }
+  .fill-chart {
+    flex: 1 1 0;
+    min-height: 240px;
+    position: relative;
+  }
+  .fill-chart > :global(.chart-link) {
+    position: absolute;
+    inset: 0;
+    height: auto;
+    min-height: 0;
   }
   .head {
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
-    gap: 0.5rem 1.5rem;
+    gap: 10px 16px;
+  }
+  .head-left {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 12px;
+  }
+  .now {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 28px;
+  }
+  .now .big {
+    font-size: 28px;
+    font-weight: 300;
+    font-variant-numeric: tabular-nums;
+  }
+  .filing {
+    display: flex;
+    gap: 16px;
+  }
+  .tw {
+    position: relative;
+    overflow-x: auto;
+  }
+  .t {
+    border-collapse: separate;
+    border-spacing: 0;
+    width: 100%;
+    font-variant-numeric: tabular-nums;
+  }
+  .t td,
+  .t th {
+    border-top: 1px solid var(--line);
+    padding: 0 12px;
+    height: 36px;
+    font-weight: 400;
+    text-align: left;
+    white-space: nowrap;
+  }
+  .t thead th {
+    border-top: 0;
+    height: 30px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .t .r {
+    text-align: right;
+  }
+  .t .w34 { width: 34%; }
+  .t .w20 { width: 20%; }
+  .t .w18 { width: 18%; }
+  .t .w28 { width: 28%; }
+  .t .w13 { width: 13%; }
+  .t tbody tr:hover td,
+  .t tbody tr:hover th {
+    background: #f4f9fa;
+  }
+  .t th.ind {
+    padding-left: 30px;
+  }
+  .hrow {
+    cursor: pointer;
+  }
+  .grp th,
+  .grp td {
+    background: #f4f9fa;
+    font-weight: 600;
+  }
+  .grp h3 {
+    display: inline;
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .grp .swatch {
+    display: inline-block;
+    vertical-align: middle;
+    margin-right: 8px;
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+  }
+  .when > span:first-child::after {
+    content: ",";
+  }
+  .muted {
+    color: var(--muted);
+  }
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .racts {
+    display: inline-flex;
+    gap: 12px;
+    opacity: 0;
+  }
+  .vrow:hover .racts,
+  .vrow:focus-within .racts {
+    opacity: 1;
+  }
+  @media (pointer: coarse) {
+    .racts {
+      opacity: 1;
+    }
+  }
+  .corr {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .corr label {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+  }
+  .corr input {
+    width: 8rem;
   }
   .note {
-    padding: 1rem;
+    font-size: 13px;
+    color: var(--muted);
+    margin: 0;
   }
   form {
     display: grid;
@@ -2013,11 +2286,11 @@
   input:not([type="checkbox"]),
   select {
     font: inherit;
-    font-size: 16px;
-    min-height: 44px;
-    padding: 0.55rem 0.6rem;
+    font-size: 14px;
+    min-height: 32px;
+    padding: 0 8px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: 6px;
     color: var(--ink);
     background: #fff;
     min-width: 0;
@@ -2030,10 +2303,44 @@
   }
   button {
     font: inherit;
+    font-size: 14px;
     cursor: pointer;
-    min-height: 44px;
-    border-radius: 8px;
-    padding: 0.5rem 1.1rem;
+    min-height: 32px;
+    border-radius: 6px;
+    padding: 0 12px;
+  }
+  button.plain,
+  button.link {
+    background: none;
+    border: 0;
+    color: var(--ink);
+    padding: 0 8px;
+  }
+  button.link {
+    padding: 0;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    text-decoration-color: var(--border);
+  }
+  button.name {
+    font-weight: 500;
+    padding: 0;
+  }
+  @media (pointer: coarse) {
+    button,
+    input:not([type="checkbox"]),
+    select,
+    nav a,
+    summary {
+      min-height: 44px;
+    }
+    .t td,
+    .t th {
+      height: 44px;
+    }
+    .t thead th {
+      height: 36px;
+    }
   }
   button.main {
     justify-self: start;
@@ -2062,8 +2369,9 @@
   }
   .net {
     margin: 0;
-    font-size: 120px;
-    line-height: 1.05;
+    font-size: 80px;
+    letter-spacing: -0.035em;
+    line-height: 1.1;
     font-weight: 300;
     font-variant-numeric: tabular-nums;
     overflow-wrap: anywhere;
@@ -2075,7 +2383,8 @@
     font-weight: 400;
   }
   .net .cur {
-    font-size: 22px;
+    font-size: 16px;
+    margin: 0 0 0 0.6rem;
   }
   ul {
     list-style: none;
@@ -2105,11 +2414,6 @@
     font-size: 14px;
     color: var(--muted);
   }
-  .when {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0 0.5rem;
-  }
   .fig {
     text-align: right;
     min-width: 6ch;
@@ -2136,40 +2440,30 @@
   .sheet {
     display: flex;
     flex-wrap: wrap;
-    gap: 1.5rem;
+    gap: 16px;
     align-items: flex-start;
   }
   .sheet > section {
-    flex: 3 1 480px;
+    flex: 3 1 520px;
     min-width: 0;
   }
   .side {
-    flex: 2 1 320px;
+    flex: 2 1 400px;
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 1.5rem;
+    gap: 16px;
   }
   .total,
-  .group,
   dl div {
     display: flex;
     justify-content: space-between;
     align-items: baseline;
     gap: 0.75rem;
   }
-  .total h2,
-  .group h3 {
+  .total h2 {
     margin: 0;
     flex-grow: 1;
-  }
-  .group {
-    padding-top: 1rem;
-    font-weight: 600;
-  }
-  .group h3 {
-    font-size: 15px;
-    font-weight: 600;
   }
   .swatch {
     width: 12px;
@@ -2193,10 +2487,10 @@
     font-weight: 600;
   }
   .net-row dt {
-    font-size: 18px;
+    font-size: 14px;
   }
   .net-row dd {
-    font-size: 26px;
+    font-size: 20px;
   }
   .bar {
     margin-bottom: 1rem;
@@ -2207,9 +2501,6 @@
     align-items: center;
     gap: 0.5rem;
     font-size: 14px;
-  }
-  .fig .unit {
-    display: block;
   }
   .unit {
     font-size: 14px;
@@ -2247,9 +2538,6 @@
     min-width: 3ch;
     margin-left: 0.5rem;
   }
-  .upd-table .fig {
-    color: var(--muted);
-  }
   .rec {
     display: grid;
     gap: 1.5rem;
@@ -2261,8 +2549,9 @@
   }
   .rec-form {
     background: #fff;
-    border-radius: 12px;
-    padding: 0.5rem 1.5rem 1rem;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 8px 16px 12px;
   }
   .rec-list ul {
     list-style: none;
@@ -2314,9 +2603,6 @@
   .row input {
     grid-column: 1 / -1;
   }
-  li.value {
-    grid-template-columns: auto 1fr;
-  }
   summary {
     cursor: pointer;
     min-height: 44px;
@@ -2324,13 +2610,30 @@
     align-items: center;
     font-weight: 500;
   }
+  @media (max-width: 600px) {
+    .when {
+      display: flex;
+      flex-wrap: wrap;
+      column-gap: 0.4em;
+    }
+    .when > span {
+      white-space: nowrap;
+    }
+    .t td,
+    .t th {
+      white-space: normal;
+      padding: 4px 6px;
+    }
+    .t th.ind {
+      padding-left: 12px;
+    }
+    .page {
+      padding: 16px 12px;
+    }
+  }
   @media (max-width: 420px) {
     li {
       grid-template-columns: 1fr auto;
-    }
-    .when {
-      grid-row: 2;
-      grid-column: 1;
     }
     .fig {
       grid-row: 1 / span 2;

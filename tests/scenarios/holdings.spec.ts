@@ -2,6 +2,8 @@ import type { Locator } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import {
   addHolding,
+  backToHoldings,
+  isShown,
   addHoldingIn,
   archiveOn,
   closeHistory,
@@ -732,6 +734,16 @@ test.describe("holdings", () => {
     const a = await assets.boundingBox();
     const d = await debts.boundingBox();
     expect(a && d && a.x + a.width <= d.x + 1).toBe(true);
+    for (const table of [assets, debts]) {
+      expect(
+        await table.evaluate(
+          (el) => el.tagName === "TABLE" || !!el.querySelector("table"),
+        ),
+      ).toBe(true);
+    }
+    const total = (await page.getByTestId("assets-total").boundingBox())!;
+    const first = (await assets.getByTestId("holding").boundingBox())!;
+    expect(total.y + total.height).toBeLessThanOrEqual(first.y + 1);
   });
 
   test("holdings / Holdings read like a balance sheet / Sum", async ({
@@ -978,6 +990,183 @@ test.describe("holdings", () => {
     await addHolding(page, "Savings", "1000");
     await goTo(page, "Holdings");
     expect(await figure(page.getByTestId("assets-total"))).toBe("1090");
+  });
+
+  test("holdings / Holdings read like a balance sheet / One line for each holding", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "Savings", "1000");
+    await goTo(page, "Holdings");
+    const headings = (
+      await page.getByTestId("assets").getByRole("columnheader").allInnerTexts()
+    ).map((t) => t.trim());
+    expect(headings).toEqual(["Holding", "Amount", "CHF", "Recorded"]);
+    const row = (await holdingRow(page, "Savings").boundingBox())!;
+    expect(row.height).toBeGreaterThanOrEqual(35.5);
+    expect(row.height).toBeLessThanOrEqual(36.5);
+  });
+
+  test("holdings / A single holding reads like a table / Header on one line", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await openHistory(page, "Savings");
+    const parts = [
+      page.getByRole("heading", { name: "Savings", exact: true }),
+      backToHoldings(page),
+      page.getByRole("button", { name: "Rename", exact: true }),
+      page.getByRole("button", { name: "Archive", exact: true }),
+      page.getByRole("button", { name: "Delete", exact: true }),
+      page
+        .getByRole("button", { name: "Record values", exact: true })
+        .or(page.getByRole("link", { name: "Record values", exact: true }))
+        .first(),
+    ];
+    const mids: number[] = [];
+    for (const part of parts) {
+      const b = await part.boundingBox();
+      expect(b).not.toBeNull();
+      mids.push(b!.y + b!.height / 2);
+    }
+    expect(Math.max(...mids) - Math.min(...mids)).toBeLessThanOrEqual(12);
+  });
+
+  test("holdings / A single holding reads like a table / History as a table", async ({
+    page,
+  }) => {
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "Savings", "1000", isoMonthsAgo(1));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await recordValues(page, { Savings: "1800" });
+    const history = await openHistory(page, "Savings");
+    await expect(history.getByRole("table")).toBeVisible();
+    const rows = history.getByTestId("value");
+    await expect(rows).toHaveCount(2);
+    const texts = await rows.allInnerTexts();
+    const older = texts.findIndex((t) => showsDate(t, isoMonthsAgo(1)));
+    const today = texts.findIndex((t) => showsDate(t, isoDate()));
+    expect(older).toBeGreaterThanOrEqual(0);
+    expect(today).toBeGreaterThanOrEqual(0);
+    expect(older).not.toBe(today);
+    expect(norm(texts[older])).toContain("1000");
+    expect(norm(texts[today])).toContain("1800");
+    await expect(rows.nth(older).getByTestId("age")).toContainText(/month/i);
+    await expect(rows.nth(today).getByTestId("age")).toContainText(/today/i);
+    expect(norm(texts[today])).toContain("+800");
+  });
+
+  test("holdings / A single holding reads like a table / Other unit in the history", async ({
+    page,
+  }) => {
+    await mockRates(page);
+    await createVault(page, { currency: "CHF" });
+    await addHoldingIn(page, "Dollars", "100", "USD", "0.9");
+    const history = await openHistory(page, "Dollars");
+    const row = history.getByTestId("value");
+    await expect(row).toHaveCount(1);
+    const cells = (await row.getByRole("cell").allInnerTexts()).map(norm);
+    expect(cells.some((c) => /(^|\D)100(\D|$)/.test(c))).toBe(true);
+    expect(cells.some((c) => /(^|[^\d.])0\.9(\D|$)/.test(c))).toBe(true);
+    expect(cells.some((c) => /(^|[^\d.])90(\D|$)/.test(c))).toBe(true);
+    await expect(
+      history.getByRole("columnheader", { name: "CHF" }),
+    ).toHaveCount(1);
+  });
+
+  test("holdings / A single holding reads like a table / First value has no change", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    const history = await openHistory(page, "Savings");
+    const row = history.getByTestId("value");
+    await expect(row).toHaveCount(1);
+    const cells = await row.getByRole("cell").allInnerTexts();
+    expect(cells.at(-2)!.trim()).toBe("");
+  });
+
+  /** A vault with the holding "Savings" worth 800 a month ago and 1000 today. */
+  const twoValues = async (page: import("@playwright/test").Page) => {
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "Savings", "800", isoMonthsAgo(1));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await recordValues(page, { Savings: "1000" });
+    const history = await openHistory(page, "Savings");
+    await expect(history.getByTestId("value")).toHaveCount(2);
+    return history;
+  };
+
+  const actionsOf = (row: Locator) => [
+    row.getByRole("button", { name: "Correct" }),
+    row.getByRole("button", { name: "Remove" }),
+  ];
+
+  test("holdings / Correct and Remove in the row / Pointer on a row", async ({
+    page,
+  }) => {
+    const history = await twoValues(page);
+    const rows = history.getByTestId("value");
+    await page.mouse.move(0, 0);
+    await rows.nth(0).hover();
+    for (const action of actionsOf(rows.nth(0))) {
+      await expect.poll(() => isShown(action)).toBe(true);
+    }
+    for (const action of actionsOf(rows.nth(1))) {
+      await expect.poll(() => isShown(action)).toBe(false);
+    }
+  });
+
+  test("holdings / Correct and Remove in the row / Keyboard on a row", async ({
+    page,
+  }) => {
+    const history = await twoValues(page);
+    const rows = history.getByTestId("value");
+    await page.mouse.move(0, 0);
+    await page.locator("main").click({ position: { x: 1, y: 1 } });
+    await page.mouse.move(0, 0);
+    let row = -1;
+    for (let i = 0; i < 60 && row < 0; i++) {
+      await page.keyboard.press("Tab");
+      row = await page.evaluate(() => {
+        const el = document.activeElement;
+        if (!el || el.textContent?.trim() !== "Correct") return -1;
+        const mine = el.closest('[data-testid="value"]');
+        if (!mine) return -1;
+        return Array.from(
+          document.querySelectorAll('[data-testid="value"]'),
+        ).indexOf(mine);
+      });
+    }
+    expect(row).toBeGreaterThanOrEqual(0);
+    for (const action of actionsOf(rows.nth(row))) {
+      await expect.poll(() => isShown(action)).toBe(true);
+    }
+  });
+
+  test.describe("touch", () => {
+    test.use({
+      hasTouch: true,
+      isMobile: true,
+      viewport: { width: 390, height: 844 },
+    });
+
+    test("holdings / Correct and Remove in the row / Touch screen", async ({
+      page,
+    }) => {
+      const history = await twoValues(page);
+      const rows = history.getByTestId("value");
+      await expect(rows).toHaveCount(2);
+      for (const i of [0, 1]) {
+        for (const action of actionsOf(rows.nth(i))) {
+          await action.scrollIntoViewIfNeeded();
+          await expect.poll(() => isShown(action)).toBe(true);
+        }
+      }
+    });
   });
   test("holdings / Recordings / Existing values are recordings", async ({
     page,
