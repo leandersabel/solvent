@@ -17,11 +17,13 @@ export default defineConfig({
     reuseExistingServer: false,
     env: {
       SOLVENT_DB: DB,
-      SOLVENT_SECRET: "scenario-test-secret-0123456789abcdef0123456789",
+      SOLVENT_SECRET:
+        "scenario-test-secret-padded-to-be-long-enough-for-the-minimum",
       SOLVENT_PORT: String(PORT),
       SOLVENT_BASE_URL: `http://localhost:${PORT}`,
       SOLVENT_STATIC: "dist",
       TRUSTED_PROXY_HOPS: "1",
+      TRUSTED_PROXY_ADDRESSES: "127.0.0.1,::1",
     },
   },
 });

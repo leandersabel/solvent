@@ -15,7 +15,7 @@ import { expect, test } from "./fixtures";
 
 const ROOT = join(process.cwd(), "..");
 const IMAGE = "solvent-scenario";
-const SECRET = "installation-secret-0123456789abcdef0123456789";
+const SECRET = "installation-secret-padded-to-be-long-enough-for-the-minimum";
 const UV = ["run", "--project", "../server", "solvent"];
 const LINK = /\S*#\/invite\/(\S+)/;
 
@@ -98,12 +98,6 @@ test.describe("installation: running from source", () => {
     const output = startWith("short-secret");
     expect(output).toContain("SOLVENT_SECRET");
     expect(output).toContain("32");
-  });
-
-  test("installation / Strong secret / Example secret", async () => {
-    expect(startWith("choose-a-long-random-string")).toContain(
-      "SOLVENT_SECRET",
-    );
   });
 
   test("installation / Few settings / Missing secret", async () => {

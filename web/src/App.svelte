@@ -15,6 +15,7 @@
   import { marketRate, type Market } from "./lib/rates";
   import { CURRENCIES, METALS, NAMED, hasMarket, unitCode, unitLabel } from "./lib/units";
   import { passwordProblem } from "./lib/password";
+  import { WeakProtection } from "./lib/crypto";
   import { RestoreError, makeBackup, restoreBackup } from "./lib/backup";
   import {
     addCategory,
@@ -419,7 +420,9 @@
           ? "This file is not a backup."
           : failure === "newer_version"
             ? "This backup comes from a newer version of Solvent. Update Solvent to restore it."
-            : failure === "wrong_password"
+            : failure === "weak_protection"
+              ? "The password protection of this backup is too weak to restore it."
+              : failure === "wrong_password"
               ? "This password does not open the backup."
               : failure === "damaged"
                 ? "The backup is damaged and cannot be restored."
@@ -463,13 +466,21 @@
   function restartIdle() {
     clearTimeout(idleTimer);
     if (vault) idleTimer = setTimeout(() => void lockVault(), IDLE_MS);
+    else if (view === "admin") idleTimer = setTimeout(() => void lockAdmin(), IDLE_MS);
   }
 
   $effect(() => {
-    if (!vault) return;
+    if (!vault && view !== "admin") return;
     restartIdle();
     const leave = () => {
       lockOnLeave();
+      if (!vault) {
+        openInvites = [];
+        accounts = [];
+        newLink = "";
+        view = "signin";
+        return;
+      }
       forgetMarkets();
       vault = null;
       name = value = "";
@@ -497,6 +508,8 @@
   }
 
   function message(e: unknown): string {
+    if (e instanceof WeakProtection)
+      return "The password protection of this account is too weak, so Solvent does not open it.";
     if (e instanceof ApiError) {
       if (e.code === "username_taken") return "That username is taken.";
       if (e.code === "invalid_invite") return "This link is not valid.";
@@ -509,7 +522,7 @@
     event.preventDefault();
     const found: string[] = [];
     if (!username.trim()) found.push("Enter a username.");
-    const weak = passwordProblem(password);
+    const weak = passwordProblem(password, username);
     if (weak) found.push(weak);
     if (!understood) found.push("Confirm that a lost password cannot be recovered.");
     problems = found;
@@ -524,7 +537,7 @@
     event.preventDefault();
     const found: string[] = [];
     if (!username.trim()) found.push("Enter a username.");
-    const weak = passwordProblem(password);
+    const weak = passwordProblem(password, username);
     if (weak) found.push(weak);
     problems = found;
     if (found.length) return;
@@ -1040,7 +1053,7 @@
     const current = vault;
     if (!current) return;
     changed = false;
-    const weak = passwordProblem(newPw);
+    const weak = passwordProblem(newPw, username);
     if (weak) {
       problems = [weak];
       return;

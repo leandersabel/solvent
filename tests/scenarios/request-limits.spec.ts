@@ -6,12 +6,13 @@ import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "./fixtures";
+import { KDF, opaqueLogins } from "./registration";
 
 const JSON_HEADERS = {
   "Content-Type": "application/json",
   "X-Solvent-Request": "1",
 };
-const SECRET = "request-limits-secret-0123456789abcdef0123456789";
+const SECRET = "request-limits-secret-padded-to-be-long-enough-for-the-minimum";
 const MIB = 1024 * 1024;
 
 type Server = { base: string; db: string; dir: string };
@@ -96,7 +97,8 @@ function registration(token: string, extra: Record<string, unknown> = {}) {
     account_id: `acc-${randomBytes(8).toString("hex")}`,
     salt: randomBytes(16).toString("base64"),
     auth_key: randomBytes(32).toString("base64"),
-    wrapped_key: "wrapped",
+    kdf: KDF,
+    logins: opaqueLogins(),
     records: [],
     ...extra,
   };

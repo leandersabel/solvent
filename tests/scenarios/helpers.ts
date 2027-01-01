@@ -646,7 +646,7 @@ export async function browserStorageDump(page: Page): Promise<string> {
  *   password shows role alert containing "password is wrong"; success returns
  *   to the sign-in screen.
  * - The API: POST /api/account/password with JSON {auth_key, new_auth_key,
- *   new_salt, wrapped_key} and DELETE /api/account with JSON {auth_key}, both
+ *   new_salt, new_kdf, logins} and DELETE /api/account with JSON {auth_key}, both
  *   needing the header X-Solvent-Request: 1 and the session cookie. A wrong
  *   current password gives 403, too many wrong ones give 429.
  */

@@ -139,6 +139,50 @@ test.describe("vault-access", () => {
     await expect(page.getByTestId("net-worth")).toHaveCount(0);
   });
 
+  test("vault-access / Password strength / German words", async ({ page }) => {
+    await page.goto(invite());
+    await fillCreateForm(page, {
+      username: uniqueName(),
+      password: "versicherung2024", // gitleaks:allow
+      currency: "CHF",
+    });
+    await page.getByLabel(CONFIRM).check();
+    await page.getByRole("button", { name: "Create vault" }).click();
+    await expect(page.getByRole("alert")).toContainText(/too easy to guess/i);
+    await expect(page.getByTestId("net-worth")).toHaveCount(0);
+  });
+
+  test("vault-access / Password strength / Username as password", async ({
+    page,
+  }) => {
+    const username = uniqueName("longusername");
+    await page.goto(invite());
+    await fillCreateForm(page, {
+      username,
+      password: username,
+      currency: "CHF",
+    });
+    await page.getByLabel(CONFIRM).check();
+    await page.getByRole("button", { name: "Create vault" }).click();
+    await expect(page.getByRole("alert")).toContainText(/too easy to guess/i);
+    await expect(page.getByTestId("net-worth")).toHaveCount(0);
+  });
+
+  test("vault-access / Password strength / Words of the product", async ({
+    page,
+  }) => {
+    await page.goto(invite());
+    await fillCreateForm(page, {
+      username: uniqueName(),
+      password: "solventvaulttruenas",
+      currency: "CHF",
+    });
+    await page.getByLabel(CONFIRM).check();
+    await page.getByRole("button", { name: "Create vault" }).click();
+    await expect(page.getByRole("alert")).toContainText(/too easy to guess/i);
+    await expect(page.getByTestId("net-worth")).toHaveCount(0);
+  });
+
   test("vault-access / Password strength / Long phrase in lower case", async ({
     page,
   }) => {
@@ -159,6 +203,28 @@ test.describe("vault-access", () => {
     await expect(page.getByTestId("net-worth")).toBeVisible();
     await goTo(page, "Holdings");
     await expect(page.getByTestId("holding")).toContainText("Savings");
+  });
+
+  test("vault-access / Opening a vault / Umlaut written in another form", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    // "ü" as "u" and a combining diaeresis, then as one character.
+    const apart = "copper lantern drifts past seven quiet mu\u0308de harbors";
+    const whole = apart.normalize("NFC");
+    expect(whole).not.toBe(apart);
+    const { username } = await createVault(page, { password: apart });
+    await addHolding(page, "Zurich savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+
+    const other = await freshPage(browser, baseURL);
+    await other.goto("/");
+    await signIn(other, username, whole);
+    await expect(other.getByTestId("net-worth")).toBeVisible();
+    await goTo(other, "Holdings");
+    await expect(other.getByTestId("holding")).toContainText("Zurich savings");
+    await other.context().close();
   });
 
   test("vault-access / Opening a vault / Wrong password and unknown username", async ({

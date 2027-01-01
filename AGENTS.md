@@ -68,7 +68,7 @@ Anyone may open an issue. Only one with `ready` exists for you. When you open a 
 
 Build one change at a time, in the order given under Issues, on the branch `change/issue-<number>`, or `change/<change-name>` without an issue.
 
-1. **Skeleton.** If the project has no code yet, build a walking skeleton on the stack named in `product.md`: the thinnest path through the whole system that runs end to end. Declare the toolchain in `mise.toml`. Define every `Makefile` target: `check` runs the formatter check, linter, tests, the comparison of scenarios and tests described under Tests, secret scan, dependency vulnerability scan and static security analysis, `merge` and `nightly` follow the cadence table under Deliver, `package` builds `VERSION` and writes its files into `dist/`, and `publish` moves `VERSION` to `CHANNEL`, `nightly`, `test` or `stable`, without building anything. Remotely, `publish` has `GH_TOKEN` for GitHub releases and packages, and `PUBLISH_TOKEN` for any other destination. If it needs `PUBLISH_TOKEN`, ask the product owner to add it as a repository secret. Set the scenario test folder.
+1. **Skeleton.** If the project has no code yet, build a walking skeleton on the stack named in `product.md`: the thinnest path through the whole system that runs end to end. Declare the toolchain in `mise.toml`. Define every `Makefile` target: `check` runs the formatter check, linter, tests, the comparison of scenarios and tests described under Tests, secret scan, dependency vulnerability scan and static security analysis, `quick` runs all of `check` but the scenario tests, `merge` and `nightly` follow the cadence table under Deliver, `package` builds `VERSION` and writes its files into `dist/`, and `publish` moves `VERSION` to `CHANNEL`, `nightly`, `test` or `stable`, without building anything. Remotely, `publish` has `GH_TOKEN` for GitHub releases and packages, and `PUBLISH_TOKEN` for any other destination. If it needs `PUBLISH_TOKEN`, ask the product owner to add it as a repository secret. Set the scenario test folder.
 2. **Tests.** A test subagent with no prior context brings the scenario tests in line with the delta spec, from the spec alone, and commits them, as described under Tests. New tests fail at first.
 3. **Code.** The build agent records technical decisions in `design.md` when the change needs any, puts a reason that outlives the change in a comment beside the code, orders `tasks.md` so every task leaves the other tests green, and implements task by task.
 4. **Commit.** Each task is one Conventional Commits commit, ticked in `tasks.md`.
@@ -86,7 +86,7 @@ A test is worth keeping only while it proves something that is true now.
 
 A change passes when all of these hold:
 
-- `make check` passes.
+- `make check` passes. On GitHub, it is the `check` job, so never run it yourself.
 - Every scenario, including those of measurable quality requirements, has a passing test that would fail if the behavior broke.
 - No file outside the archive states something the change made untrue.
 - A reviewer with no prior context finds no blocker by the criteria in `.github/review.md`. In a session, that is a subagent you start. On GitHub, it is the `verify` job, so start none of your own.
@@ -136,7 +136,7 @@ The file of a security issue ends with its private advisory or its code scanning
 - **Intent.** For the enhancement you are given: if `product.md` already covers it, stop. If the intent is unclear, ask as described under Issues and stop. Otherwise write the `product.md` edit on the branch you are given, push it, and open a pull request with `gh pr create` that refers to the issue without closing it. Turn on auto-merge with `gh pr merge --auto --squash <branch>`, so that it merges once the product owner approves it.
 - **Backlog.** Compare `product.md` with the living spec and the open issues, in both directions. Open an issue for a difference that has none, correct an issue that no longer fits, and close one that `product.md` no longer wants as not planned. Build nothing.
 - **Build.** The workflow gives you one job. Do only that one, with the state file you are given:
-  - *Fix a pull request.* Its latest checks failed, it conflicts with main, or its auto-merge is off. The log shows the failed checks and the review. Bring the branch up to date with main, run `make check` before you push the fix, and turn on its auto-merge if that is off.
+  - *Fix a pull request.* Its latest checks failed, it conflicts with main, or its auto-merge is off. The log shows the failed checks and the review. Bring the branch up to date with main, fix what failed, push, and turn on its auto-merge if that is off.
   - *Give up on a pull request.* Do it as described under Verify, and close the pull request.
   - *Fix main.* Work on the branch `change/fix-main`.
   - *Build an issue.* Continue from its branch if it has one. If it is an enhancement `product.md` does not cover, do the Intent step for it instead, on the branch `product/issue-<number>`. If nothing in it is left to build, close it with a comment that says why.
@@ -145,7 +145,9 @@ The file of a security issue ends with its private advisory or its code scanning
 
   If you change nothing, the workflow posts your closing message on the issue and adds `help wanted`. So close with a message the product owner can understand.
 
-  A session ends after 50 minutes or as soon as you end your turn, and a new one continues from what is pushed. So wait for tests and subagents to finish before you end your turn, and push the branch after every commit, including those of subagents. When the change is verified and archived, open a pull request with `gh pr create` whose body closes the issue, or only refers to it while slices are left, turn on auto-merge with `gh pr merge --auto --merge <branch>` and stop.
+  Before you open or update a pull request, run `make quick` and the scenario tests that cover what you changed, nothing more. Never wait for its jobs: they merge it, or start the next session with their log.
+
+  A session ends after 50 minutes or as soon as you end your turn, and a new one continues from what is pushed. So wait for tests and subagents to finish before you end your turn, and push the branch after every commit, including those of subagents. When the change is built and archived, open a pull request with `gh pr create` whose body closes the issue, or only refers to it while slices are left, turn on auto-merge with `gh pr merge --auto --merge <branch>` and stop.
 - **QA.** Start the build you are given, from its files in `dist/`, as described under Project, and use it as a person would, on a computer and at phone width. Compare what it does with the living spec and `product.md`, with most time on what changed recently and on what the scenario tests do not reach. Open a bug with the labels `bug` and `ready` for each break that no approved issue covers, and put screenshots into `qa/`. Change no code. End with a short summary of what you tested and found.
 - **Candidate.** For the version you are given, with its files in `dist/` and the list of closed bugs, write the release notes and the report into `release/notes.md` and the evidence files into `release/`, without subfolders.
 
@@ -162,7 +164,7 @@ Fill this in on the first build and keep it current.
 
 - **Scenario tests:** `tests/scenarios/`, Playwright tests run from `web/`.
 - **Toolchain:** `mise.toml`, which takes Node, Python and uv from the `Dockerfile`.
-- **Check:** `make check` runs every test, linter and scanner.
+- **Check:** `make check` runs every test, linter and scanner. `make quick` leaves out the scenario tests, and `npx playwright test -g "<part of the name>"` in `web/` runs single ones.
 - **Run:** `make install`, then `cd web && npm run build`, then from `server/` with `SOLVENT_SECRET` set and `SOLVENT_STATIC=../web/dist`, `uv run solvent serve` serves the app at http://localhost:8000 and `uv run solvent invite` prints an invite link. The container image does the same with `docker run -e SOLVENT_SECRET=... -v solvent:/data -p 8000:8000`.
 - **Build:** `make package VERSION=...` writes the image to `dist/solvent-<version>.tar.gz`. `docker load -i` on that file loads it as `ghcr.io/leandersabel/solvent:<version>`.
 - **Publish:** `make publish VERSION=... CHANNEL=nightly` pushes that image to `ghcr.io/leandersabel/solvent`. `CHANNEL=test` and `CHANNEL=stable` give the pushed image another tag.

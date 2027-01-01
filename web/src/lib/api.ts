@@ -1,3 +1,4 @@
+import type { Kdf, Login } from "./crypto";
 import type { Market } from "./rates";
 
 export class ApiError extends Error {
@@ -68,7 +69,7 @@ export interface AccountRow {
 
 export const api = {
   salt: (username: string) =>
-    call<{ salt: string }>("POST", "/api/salt", { username }),
+    call<{ salt: string; kdf: Kdf }>("POST", "/api/salt", { username }),
   /** The kind of a valid invite, or null when it is not valid. */
   inviteKind: (token: string) =>
     call<{ valid: boolean; kind: "user" | "admin" | null }>(
@@ -91,21 +92,27 @@ export const api = {
   register: (body: unknown) =>
     call<{ account_id: string }>("POST", "/api/register", body),
   login: (username: string, auth_key: string) =>
-    call<{ account_id: string; wrapped_key: string; role: "user" | "admin" }>(
-      "POST",
-      "/api/login",
-      {
-        username,
-        auth_key,
-      },
-    ),
+    call<{
+      account_id: string;
+      wrapped_key: string;
+      logins: Login[] | null;
+      role: "user" | "admin";
+    }>("POST", "/api/login", {
+      username,
+      auth_key,
+    }),
   account: () =>
-    call<{ username: string; salt: string; wrapped_key: string }>(
-      "GET",
-      "/api/account",
-    ),
+    call<{
+      username: string;
+      salt: string;
+      kdf: Kdf;
+      wrapped_key: string;
+      logins: Login[] | null;
+    }>("GET", "/api/account"),
   changePassword: (body: unknown) =>
     call<object>("POST", "/api/account/password", body),
+  convertAccount: (body: unknown) =>
+    call<object>("POST", "/api/account/convert", body),
   deleteAccount: (auth_key: string) =>
     call<object>("DELETE", "/api/account", { auth_key }),
   /** Market rates of a date. The date is all the server is told. */

@@ -46,7 +46,7 @@ Solvent MUST NOT create a vault until the user confirms that nobody can recover 
 - **THEN** no vault is created and Solvent asks for the confirmation
 
 ### Requirement: Password strength
-Solvent MUST refuse a new password that is shorter than 12 characters or easy to guess, and SHALL NOT demand particular kinds of characters.
+Solvent MUST refuse a new password that is shorter than 12 characters or easy to guess, and SHALL NOT demand particular kinds of characters. A password is easy to guess when it is built from common English or German words, the username, or the words "solvent", "net worth", "vault" and "truenas".
 
 #### Scenario: Short password
 - **WHEN** a person tries to create a vault with an 11 character password
@@ -56,12 +56,24 @@ Solvent MUST refuse a new password that is shorter than 12 characters or easy to
 - **WHEN** a person tries to create a vault with the password "passwordpassword"
 - **THEN** no vault is created and Solvent says the password is too easy to guess
 
+#### Scenario: German words
+- **WHEN** a person tries to create a vault with the password "versicherung2024"
+- **THEN** no vault is created and Solvent says the password is too easy to guess
+
+#### Scenario: Username as password
+- **WHEN** a person tries to create a vault with a username of at least 12 characters and the same text as password
+- **THEN** no vault is created and Solvent says the password is too easy to guess
+
+#### Scenario: Words of the product
+- **WHEN** a person tries to create a vault with the password "solventvaulttruenas"
+- **THEN** no vault is created and Solvent says the password is too easy to guess
+
 #### Scenario: Long phrase in lower case
 - **WHEN** a person creates a vault with the password "copper lantern drifts past seven quiet harbors"
 - **THEN** the vault is created
 
 ### Requirement: Opening a vault
-Solvent SHALL open a vault with its username and password.
+Solvent SHALL open a vault with its username and password, however the device writes the characters of the password.
 
 #### Scenario: Correct password
 - **GIVEN** a locked vault that holds a holding
@@ -72,6 +84,11 @@ Solvent SHALL open a vault with its username and password.
 - **GIVEN** an account with the username "anna"
 - **WHEN** someone signs in as "anna" with a wrong password, and then with a username that does not exist
 - **THEN** both attempts show the same message, and the server's answers have the same status and the same fields
+
+#### Scenario: Umlaut written in another form
+- **GIVEN** a vault created with a password whose "ü" is written as "u" and a separate mark
+- **WHEN** the user signs in with the same password whose "ü" is one character
+- **THEN** the vault is open
 
 ### Requirement: Limited sign-in attempts
 Solvent SHALL refuse sign-in for a username after 10 wrong passwords within 15 minutes, until the oldest of them is older than 15 minutes, and for 15 minutes after 20 wrong passwords within 60 minutes. An attempt during a refusal MUST NOT extend it.
@@ -215,11 +232,15 @@ Solvent MUST refuse a request that changes data unless it carries the header `X-
 - **THEN** the server refuses it with the status 403 and the account's records are unchanged
 
 ### Requirement: Safe response headers
-Solvent SHALL send every response with a content security policy that allows no inline script and no framing, a strict transport security header, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. It SHALL allow no other site to read its responses, and its main page and every answer of the API MUST NOT be cached.
+Solvent SHALL send every response, including one the built-in server writes itself such as 400 and 431, with a content security policy that allows no inline script and no framing, a strict transport security header that includes subdomains, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. It SHALL allow no other site to read its responses, and its main page and every answer of the API MUST NOT be cached.
 
 #### Scenario: Main page
 - **WHEN** a browser requests the main page
-- **THEN** the response carries the four headers, forbids caching and carries no `Access-Control-Allow-Origin` header
+- **THEN** the response carries the four headers, the transport security header includes `includeSubDomains`, caching is forbidden and there is no `Access-Control-Allow-Origin` header
+
+#### Scenario: Answer written by the server itself
+- **WHEN** a client sends a request that the built-in server refuses before Solvent sees it, such as a request with headers too large for the status 431
+- **THEN** the response carries the four headers
 
 ### Requirement: Older record versions are refused
 Solvent MUST refuse a record whose version is not newer than the stored one, so that an outdated browser tab cannot overwrite newer data.
@@ -292,14 +313,14 @@ Solvent SHALL count only a wrong password toward a limit. A refused or malformed
 - **THEN** the sign-in succeeds
 
 ### Requirement: Connections are told apart without a readable address
-Solvent MUST NOT store a readable client address. It SHALL use the address of the connection itself, or, when the operator declares N trusted proxies, the Nth entry from the right of `X-Forwarded-For`, and no other forwarded header. Addresses of one IPv6 /64 network SHALL count as one connection, and an IPv4 address written as IPv6 as the IPv4 address.
+Solvent MUST NOT store a readable client address. It SHALL use the address of the connection itself, or, when the operator declares N trusted proxies and their addresses and the connection comes from one of them, the Nth entry from the right of `X-Forwarded-For`, and no other forwarded header. Addresses of one IPv6 /64 network SHALL count as one connection, and an IPv4 address written as IPv6 as the IPv4 address.
 
 #### Scenario: Database holds no address
 - **WHEN** someone enters a wrong password
 - **THEN** the server's database files do not contain the client's address in any readable form
 
 #### Scenario: Trusted proxy
-- **GIVEN** the server told to trust 1 proxy and a connection refused after 30 wrong passwords
+- **GIVEN** the server told to trust 1 proxy at 127.0.0.1 and a connection from it, refused after 30 wrong passwords
 - **WHEN** a sign-in arrives from that connection with an `X-Forwarded-For` header of "203.0.113.9, 198.51.100.4", and another one with "203.0.113.9, 198.51.100.5"
 - **THEN** the first is refused and the second is not, because the last entry counts
 
@@ -309,14 +330,24 @@ Solvent MUST NOT store a readable client address. It SHALL use the address of th
 - **THEN** it is refused
 
 #### Scenario: Same IPv6 network
-- **GIVEN** the server told to trust 1 proxy and the address 2001:db8:1:2::1 refused after 30 wrong passwords
+- **GIVEN** the server told to trust 1 proxy at 127.0.0.1 and the address 2001:db8:1:2::1 refused after 30 wrong passwords
 - **WHEN** a sign-in arrives from 2001:db8:1:2:ffff::9, and another one from 2001:db8:1:3::1
 - **THEN** the first is refused and the second is not
 
 #### Scenario: IPv4 written as IPv6
-- **GIVEN** the server told to trust 1 proxy and the address 203.0.113.9 refused after 30 wrong passwords
+- **GIVEN** the server told to trust 1 proxy at 127.0.0.1 and the address 203.0.113.9 refused after 30 wrong passwords
 - **WHEN** a sign-in arrives from ::ffff:203.0.113.9
 - **THEN** it is refused
+
+#### Scenario: Forwarded header from a connection that is not a trusted proxy
+- **GIVEN** the server told to trust 1 proxy at 192.0.2.1, and a connection from another address refused after 30 wrong passwords
+- **WHEN** a sign-in arrives from that connection with an `X-Forwarded-For` header of another address
+- **THEN** it is refused
+
+#### Scenario: Forwarded address cannot be chosen by a direct client
+- **GIVEN** the server told to trust 1 proxy at 192.0.2.1
+- **WHEN** a direct connection enters 30 wrong passwords, each with a different `X-Forwarded-For` address
+- **THEN** its next sign-in with the right password is refused with the status 429
 
 ### Requirement: Traces of failed attempts are deleted
 Solvent MUST delete the trace of a failed sign-in attempt from its database once the last limit that needs it has passed.
@@ -395,7 +426,7 @@ Solvent SHALL keep unsaved form input through a lock, MUST keep it unreadable wh
 - **THEN** its form is empty
 
 ### Requirement: Changing the password
-Solvent SHALL let a signed-in user change their password after entering the current one. The new password MUST meet the password strength rule. The vault's contents MUST stay readable with the new password and MUST NOT be readable with the old one. Every other sign-in of the account MUST end, and the current one goes on. Wrong current passwords count toward the same sign-in limits as wrong passwords at sign-in. Neither password MUST leave the browser.
+Solvent SHALL let a signed-in user change their password after entering the current one. The new password MUST meet the password strength rule. The vault MUST open with the new password and not with the old one. Every other sign-in MUST end, and the current one goes on with a new token while the old token is refused. Wrong current passwords count toward the sign-in limits. Neither password MUST leave the browser.
 
 #### Scenario: Password changed
 - **GIVEN** an open vault with the holding "Zurich savings"
@@ -416,6 +447,11 @@ Solvent SHALL let a signed-in user change their password after entering the curr
 - **GIVEN** a user signed in in two browsers
 - **WHEN** one of them changes the password
 - **THEN** the other browser's request for the vault's records is refused with the status 401, and the first browser's is answered
+
+#### Scenario: Current sign-in gets a new token
+- **GIVEN** a signed-in user who keeps the cookie
+- **WHEN** they change the password
+- **THEN** the answer sets a different cookie, a request with the old cookie is refused with the status 401 and a request with the new one is answered
 
 #### Scenario: Wrong current passwords are limited
 - **GIVEN** a signed-in user
@@ -508,3 +544,116 @@ Solvent MUST remember the rates found for a date for at least 10 minutes, so tha
 - **GIVEN** rate sources that answer only after 8 seconds and a signed-in user
 - **WHEN** the browser asks for the rates of 10 different dates at once and then for the user's records
 - **THEN** some of the rate requests are answered 503 at once and the records arrive within 500 milliseconds
+
+### Requirement: An untrusted forwarded header is logged
+Solvent SHALL write a warning to its log, at most once a minute, when an `X-Forwarded-For` header arrives from a connection that is not a trusted proxy. The warning contains no address.
+
+#### Scenario: Header without a trusted proxy
+- **GIVEN** the server told to trust no proxy
+- **WHEN** a request arrives with an `X-Forwarded-For` header
+- **THEN** the log holds a warning about a forwarded header from an untrusted connection, and it contains no address
+
+#### Scenario: Header from a trusted proxy
+- **GIVEN** the server told to trust 1 proxy at 127.0.0.1
+- **WHEN** a request arrives from that proxy with an `X-Forwarded-For` header
+- **THEN** the log holds no such warning
+
+#### Scenario: Header repeated within a minute
+- **GIVEN** the server told to trust no proxy
+- **WHEN** 5 requests with an `X-Forwarded-For` header arrive within a minute
+- **THEN** the log holds exactly one such warning
+
+### Requirement: A restore outdates earlier sign-ins
+Solvent MUST refuse every change to the records of an account, whether it saves, adds or deletes a record or replaces all of them, from a sign-in that loaded the records before the account's latest restore and has not loaded them since. The refusal MUST have the status 409 and leave the records unchanged. This MUST hold whatever versions the records have.
+
+#### Scenario: Outdated device saves a changed record
+- **GIVEN** two sign-ins of one account that both loaded a record in version 3, and a restore from the first that replaced the records with the same record in version 1
+- **WHEN** the second sends that record in version 4
+- **THEN** the server refuses it with the status 409 and the restored record is unchanged
+
+#### Scenario: Outdated device adds a record
+- **GIVEN** two sign-ins of one account that both loaded the records, and a restore from the first that removed a record
+- **WHEN** the second sends a new record
+- **THEN** the server refuses it with the status 409 and the account holds only the restored records
+
+#### Scenario: Outdated device deletes a record
+- **GIVEN** two sign-ins of one account that both loaded the records, and a restore from the first
+- **WHEN** the second deletes a record
+- **THEN** the server refuses it with the status 409 and the record is still there
+
+#### Scenario: Outdated device loads again
+- **GIVEN** two sign-ins of one account, and a restore from the first after both loaded the records
+- **WHEN** the second loads the records and then sends a newer version of a restored record
+- **THEN** the server sends the restored records and accepts the newer version
+
+#### Scenario: Sign-in after a restore
+- **GIVEN** a restore of an account's records
+- **WHEN** the person signs in again and sends a newer version of a restored record
+- **THEN** the server accepts it
+
+### Requirement: Recorded password protection
+Solvent SHALL record with each account the settings of the password protection its key was made with, and MUST refuse to sign in when the recorded settings are weaker than those of a new vault.
+
+#### Scenario: Settings recorded
+- **WHEN** a person creates a vault
+- **THEN** the account holds the settings of its password protection
+
+#### Scenario: Weaker settings
+- **GIVEN** an account whose answer to the sign-in lookup names weaker settings than a new vault uses
+- **WHEN** the user signs in with the right password
+- **THEN** Solvent refuses to sign in, says the account's protection is too weak and opens nothing
+
+#### Scenario: New password uses current settings
+- **GIVEN** an open vault
+- **WHEN** the user changes the password
+- **THEN** the account holds the settings of a new vault and the user signs in with the new password
+
+### Requirement: Ways to sign in
+Solvent SHALL let an account hold a list of ways to sign in, each with a key pair of its own and the key of the vault stored for it. The password SHALL be the only way for now, and the user MUST NOT notice the list.
+
+#### Scenario: One way for a new vault
+- **WHEN** a person creates a vault
+- **THEN** the account holds exactly one way to sign in, a password, with a public key and the vault key stored for it, and the vault opens with the password
+
+#### Scenario: Changed password keeps the vault
+- **GIVEN** an open vault with a holding
+- **WHEN** the user changes the password and signs in again with the new one
+- **THEN** the vault shows that holding and the account still holds one way to sign in with the same public key
+
+### Requirement: Existing vaults are converted
+Solvent SHALL convert a vault made by an earlier version once, when the user next opens it, without losing anything.
+
+#### Scenario: Earlier vault
+- **GIVEN** an account made by an earlier version, with a holding
+- **WHEN** the user signs in with the right password
+- **THEN** the vault shows that holding, the account now holds its protection settings and one way to sign in, and the next sign-in opens the vault as well
+
+#### Scenario: Earlier vault with a password written with separate marks
+- **GIVEN** an account made by an earlier version with a password whose "ü" is written as "u" and a separate mark
+- **WHEN** the user signs in with that password
+- **THEN** Solvent shows the same message as for a wrong password and opens nothing
+
+### Requirement: A new sign-in replaces the previous one
+Solvent SHALL end the sign-in a browser presents when it signs in again, and every sign-in MUST get a new token. The ended token MUST be refused.
+
+#### Scenario: Signing in again
+- **GIVEN** a user who signed in and keeps the first cookie
+- **WHEN** they sign in again in the same browser and request the vault's records with the first cookie
+- **THEN** the server refuses it with the status 401, and the cookie of the second sign-in is answered
+
+#### Scenario: Another browser stays signed in
+- **GIVEN** a user signed in in two browsers
+- **WHEN** one of them signs in again
+- **THEN** the other browser's request for the vault's records is still answered
+
+### Requirement: Session cookie
+Solvent SHALL name its session cookie `__Host-solvent_session` and set it with `Secure`, `HttpOnly`, `SameSite=Lax` and the path `/`. The answer that deletes the cookie MUST carry `Secure` too.
+
+#### Scenario: Cookie set
+- **WHEN** a user signs in
+- **THEN** the cookie is named `__Host-solvent_session`, carries `Secure`, `HttpOnly`, `SameSite=Lax` and `Path=/`, and has no `Domain`
+
+#### Scenario: Cookie deleted
+- **GIVEN** a signed-in user
+- **WHEN** they sign out
+- **THEN** the answer deletes the cookie `__Host-solvent_session` and carries `Secure`

@@ -95,6 +95,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           JOB: ${{ needs.assign.outputs.job }}
           ADVISORY_TOKEN: ${{ secrets.ADVISORY_TOKEN }}
+      # The agent changes branches, so its copy stays outside the checkout.
+      - run: cp .github/scripts/pushed.sh "$RUNNER_TEMP"
       # The app token lasts an hour, so a session ends before it expires.
       - id: claude
         if: steps.advisory.outputs.ended != 'true'
@@ -105,6 +107,7 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           allowed_bots: github-actions
+          settings: '{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "${{ runner.temp }}/pushed.sh"}]}]}}'
           claude_args: >-
             --permission-mode auto
             --add-dir ${{ runner.temp }}/state
