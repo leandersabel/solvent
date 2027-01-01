@@ -143,7 +143,7 @@ test.describe("vault-access", () => {
     await page.goto(invite());
     await fillCreateForm(page, {
       username: uniqueName(),
-      password: "versicherung2024",
+      password: "versicherung2024", // gitleaks:allow
       currency: "CHF",
     });
     await page.getByLabel(CONFIRM).check();
