@@ -723,6 +723,68 @@ def create_app() -> Flask:
         resp.delete_cookie(COOKIE, path="/", secure=True, httponly=True, samesite="Lax")
         return resp
 
+    def sign_in_id(token_hash: str) -> str:
+        """What the list shows of a sign-in: nothing that could be presented as a cookie."""
+        return hashlib.sha256(b"sign-in:" + token_hash.encode()).hexdigest()[:24]
+
+    def owner_name(account: str) -> str:
+        row = conn.execute("SELECT username FROM accounts WHERE id = ?", (account,)).fetchone()
+        return str(row["username"]) if row else account
+
+    @app.get("/api/sessions")
+    def list_sessions() -> tuple[Response, int] | Response:
+        account, refused = vault_owner()
+        if refused or account is None:
+            return refused or error("unauthorized", 401)
+        now = int(time.time())
+        current = _hash(request.cookies.get(COOKIE, ""))
+        rows = conn.execute(
+            "SELECT token_hash, expires_at FROM sessions WHERE account_id = ? AND expires_at > ?"
+            " AND COALESCE(last_seen_at, ?) > ? ORDER BY expires_at, token_hash",
+            (account, now, now, now - SESSION_IDLE),
+        ).fetchall()
+        return jsonify(
+            {
+                "sessions": [
+                    {
+                        "id": sign_in_id(r["token_hash"]),
+                        "began_at": int(r["expires_at"]) - SESSION_LIFETIME,
+                        "current": r["token_hash"] == current,
+                    }
+                    for r in rows
+                ]
+            }
+        )
+
+    @app.post("/api/sessions/end")
+    def end_sessions() -> tuple[Response, int] | Response:
+        account, refused = vault_owner()
+        if refused or account is None:
+            return refused or error("unauthorized", 401)
+        data = body() or {}
+        target = data.get("id")
+        if not (data.get("all") is True) == (target is None) or not (
+            target is None or isinstance(target, str)
+        ):
+            return error("invalid", 400)
+        refused = prove_password(account, data)
+        if refused:
+            return refused
+        current = _hash(request.cookies.get(COOKIE, ""))
+        ended = []
+        for row in conn.execute(
+            "SELECT token_hash FROM sessions WHERE account_id = ?", (account,)
+        ).fetchall():
+            if target is None or sign_in_id(row["token_hash"]) == target:
+                ended.append(row["token_hash"])
+        for token_hash in ended:
+            conn.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash,))
+        limits.event("sign-ins ended for username", owner_name(account))
+        resp = jsonify({})
+        if current in ended:
+            resp.delete_cookie(COOKIE, path="/", secure=True, httponly=True, samesite="Lax")
+        return resp
+
     def administrator() -> tuple[Response, int] | None:
         account = current_account()
         if account is None:
@@ -780,6 +842,18 @@ def create_app() -> Flask:
         conn.execute("DELETE FROM accounts WHERE id = ?", (account_id,))
         conn.execute("COMMIT")
         limits.event("account removed", account_id)
+        return jsonify({})
+
+    @app.delete("/api/accounts/<account_id>/sessions")
+    def end_account_sessions(account_id: str) -> tuple[Response, int] | Response:
+        refused = administrator()
+        if refused:
+            return refused
+        row = conn.execute("SELECT username FROM accounts WHERE id = ?", (account_id,)).fetchone()
+        if row is None:
+            return error("not_found", 404)
+        conn.execute("DELETE FROM sessions WHERE account_id = ?", (account_id,))
+        limits.event("sign-ins ended for username", row["username"])
         return jsonify({})
 
     @app.delete("/api/invites/<invite_id>")

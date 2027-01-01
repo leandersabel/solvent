@@ -446,7 +446,7 @@ test.describe("administration security log", () => {
       expect(res.status).toBe(200);
       await settle();
       const lines = since(s, mark).filter((l) =>
-        l.includes("sign-ins ended for username anna"),
+        l.includes("sign-ins ended for username 'anna'"),
       );
       expect(lines).toHaveLength(1);
       expect(lines[0]).not.toContain(anna.authKey);
@@ -476,7 +476,7 @@ test.describe("administration security log", () => {
       expect(res.status).toBe(200);
       await settle();
       const lines = since(s, mark).filter((l) =>
-        l.includes("sign-ins ended for username anna"),
+        l.includes("sign-ins ended for username 'anna'"),
       );
       expect(lines).toHaveLength(1);
       expect(lines[0]).not.toContain(boss.cookie.split("=")[1]);
