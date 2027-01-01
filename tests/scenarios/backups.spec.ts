@@ -1,7 +1,16 @@
 import { STRONG, expect, test } from "./fixtures";
 import {
+  type BackupDoc,
+  contentOf,
+  dataKeyOf,
+  holdingRecord,
+  seal,
+  valueRecords,
+} from "./backup-files";
+import {
   addHolding,
   closeAccount,
+  closeHistory,
   createVault,
   dimensionEl,
   downloadBackup,
@@ -11,6 +20,7 @@ import {
   makeBackup,
   openAccount,
   openDimensions,
+  openHistory,
   restoreBackup,
   signIn,
   defineDimensions,
@@ -45,6 +55,9 @@ test.describe("backups", () => {
     const text = file.toString("latin1");
     expect(text).not.toContain("Savings");
     expect(text).not.toContain("1250");
+    const doc = JSON.parse(text);
+    expect(typeof doc.manifest).toBe("string");
+    expect(doc.manifest.length).toBeGreaterThan(0);
   });
 
   test("backups / Download a backup / Locked with the current password", async ({
@@ -184,6 +197,160 @@ test.describe("backups", () => {
     await expectHoldings(page, ["Car"]);
   });
 
+  test("backups / Restore is all or nothing / Record removed from the file", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    const backup = await makeBackup(browser, baseURL, {
+      Savings: "1500",
+      Mortgage: "-500000",
+    });
+    const doc: BackupDoc = JSON.parse(backup.file.toString("utf8"));
+    const key = await dataKeyOf(doc, backup.password);
+    const [mortgageValue] = await valueRecords(doc, key, "Mortgage");
+    expect(mortgageValue).toBeDefined();
+    doc.records = doc.records.filter((r) => r.id !== mortgageValue!.id);
+
+    await createVault(page);
+    await addHolding(page, "Car", "9000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+
+    await restoreBackup(page, JSON.stringify(doc), backup.password);
+    await expect(page.getByRole("alert")).toContainText("cannot be restored");
+    await closeAccount(page);
+    await expectHoldings(page, ["Car"]);
+  });
+
+  test("backups / Restore is all or nothing / Record replaced by an older one", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    const other = await freshPage(browser, baseURL);
+    const { password } = await createVault(other);
+    await addHolding(other, "Savings", "1000");
+    await expect(other.getByTestId("holding")).toHaveCount(1);
+    const earlier: BackupDoc = JSON.parse(
+      (await downloadBackup(other)).toString("utf8"),
+    );
+    const history = await openHistory(other, "Savings");
+    await history
+      .getByTestId("value")
+      .getByRole("button", { name: "Correct" })
+      .click();
+    await history.getByLabel("Value", { exact: true }).fill("1100");
+    await history.getByRole("button", { name: "Save correction" }).click();
+    await expect(history.getByTestId("value")).toContainText(/1\D?100/);
+    await closeHistory(other);
+    const later: BackupDoc = JSON.parse(
+      (await downloadBackup(other)).toString("utf8"),
+    );
+    await other.context().close();
+
+    const key = await dataKeyOf(later, password);
+    const [now] = await valueRecords(later, key, "Savings");
+    const [old] = await valueRecords(earlier, key, "Savings");
+    expect(now!.id).toBe(old!.id);
+    expect(now!.version).toBeGreaterThan(old!.version);
+    later.records = later.records.map((r) => (r.id === old!.id ? old! : r));
+
+    await createVault(page);
+    await addHolding(page, "Car", "9000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+
+    await restoreBackup(page, JSON.stringify(later), password);
+    await expect(page.getByRole("alert")).toContainText("cannot be restored");
+    await closeAccount(page);
+    await expectHoldings(page, ["Car"]);
+  });
+
+  test("backups / Restore is all or nothing / Unusable contents", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    const backup = await makeBackup(browser, baseURL, { Savings: "1250" });
+    const doc: BackupDoc = JSON.parse(backup.file.toString("utf8"));
+    const key = await dataKeyOf(doc, backup.password);
+    const holding = await holdingRecord(doc, key, "Savings");
+    // The holding is sealed again with the same key and version, but empty.
+    // The list of records is left out, so only the contents can be refused.
+    delete doc.manifest;
+    doc.records = await Promise.all(
+      doc.records.map((r) =>
+        r.id === holding.id
+          ? seal(doc, key, { id: r.id, type: r.type, version: r.version }, {})
+          : r,
+      ),
+    );
+    expect(
+      await contentOf(
+        doc,
+        key,
+        doc.records.find((r) => r.id === holding.id)!,
+      ),
+    ).toEqual({});
+
+    await createVault(page);
+    await addHolding(page, "Car", "9000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+
+    await restoreBackup(page, JSON.stringify(doc), backup.password);
+    await expect(page.getByRole("alert")).toContainText("cannot be restored");
+    await closeAccount(page);
+    await expectHoldings(page, ["Car"]);
+  });
+
+  test("backups / Restore is all or nothing / Unclear answer after the vault was replaced", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    const backup = await makeBackup(browser, baseURL, { Savings: "1250" });
+    await createVault(page);
+    await addHolding(page, "Car", "9000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+
+    // The server replaces the records, and the answer never arrives.
+    await page.route(
+      (url) => url.pathname === "/api/records",
+      async (route) => {
+        if (route.request().method() !== "PUT") return route.continue();
+        await route.fetch();
+        await route.abort("connectionreset");
+      },
+    );
+    await restoreBackup(page, backup.file, backup.password);
+    await expect(page.getByRole("status")).toContainText("Backup restored");
+    await closeAccount(page);
+    await expectHoldings(page, ["Savings"]);
+  });
+
+  test("backups / Restore is all or nothing / Unclear answer before the vault was replaced", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    const backup = await makeBackup(browser, baseURL, { Savings: "1250" });
+    await createVault(page);
+    await addHolding(page, "Car", "9000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+
+    // The request never reaches the server.
+    await page.route(
+      (url) => url.pathname === "/api/records",
+      async (route) => {
+        if (route.request().method() !== "PUT") return route.continue();
+        await route.abort("connectionreset");
+      },
+    );
+    await restoreBackup(page, backup.file, backup.password);
+    await expect(page.getByRole("alert")).toContainText("not restored");
+    await closeAccount(page);
+    await expectHoldings(page, ["Car"]);
+  });
+
   test("backups / Restore is all or nothing / Not a backup", async ({
     page,
   }) => {
@@ -197,19 +364,22 @@ test.describe("backups", () => {
     await expectHoldings(page, ["Car"]);
   });
 
-  // The first version that offered backups is the version under test: no older
-  // file exists yet, so the file is one that this version downloads.
+  // A file made without the list of records is a file that this version
+  // downloads with its list taken out.
   test("backups / Backups from other versions / File of an earlier version", async ({
     page,
     browser,
     baseURL,
   }) => {
     const backup = await makeBackup(browser, baseURL, { Savings: "1250" });
+    const doc = JSON.parse(backup.file.toString("utf8"));
+    expect(typeof doc.manifest).toBe("string");
+    delete doc.manifest;
     await createVault(page);
     await addHolding(page, "Car", "9000");
     await expect(page.getByTestId("holding")).toHaveCount(1);
 
-    await restoreBackup(page, backup.file, backup.password);
+    await restoreBackup(page, JSON.stringify(doc), backup.password);
     await expect(page.getByRole("status")).toContainText("Backup restored");
     await closeAccount(page);
     await expectHoldings(page, ["Savings"]);
