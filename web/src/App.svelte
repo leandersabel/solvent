@@ -56,6 +56,7 @@
     type Holding,
     type Value,
     type Vault,
+    type Draft,
     saveFormats,
     type Formats,
   } from "./lib/vault";
@@ -122,6 +123,8 @@
     ["settings", "Settings"],
   ];
   let upDate = $state(today());
+  /** Recording input kept through a lock, put back when a recording is opened. */
+  let recDraft: Draft["recording"] | null = null;
   /** The date of the existing recording that is open, or null for a new recording. */
   let recOpen = $state<string | null>(null);
   /** The values as recorded when the open recording was opened, by holding id. */
@@ -271,6 +274,10 @@
   });
 
   function resetScreens() {
+    // Overwrite before dropping, so no reactive source keeps a typed value alive.
+    for (const k of Object.keys(upValues)) upValues[k] = "";
+    for (const k of Object.keys(upRates)) upRates[k] = "";
+    for (const k of Object.keys(recBase)) recBase[k] = "";
     upValues = {};
     upRates = {};
     upTouched = {};
@@ -664,12 +671,49 @@
     history.replaceState({ screen: "overview", id: null, depth: 0, from: null }, "", ADDRESS.overview);
     const draft = vault ? await takeDraft(vault) : null;
     if (draft) ({ name, value, date } = draft);
+    recDraft = draft?.recording ?? null;
     view = "vault";
+  }
+
+  /** What the user typed into the recording form and has not saved, if anything. */
+  function typedRecording(): Draft["recording"] {
+    const values: Record<string, string> = {};
+    let any = false;
+    for (const id of new Set([...Object.keys(upValues), ...Object.keys(recBase)])) {
+      const typed = upValues[id] ?? "";
+      values[id] = typed;
+      if (typed.trim() !== (recBase[id] ?? "")) any = true;
+    }
+    if (!any) return undefined;
+    const rates: Record<string, string> = {};
+    for (const u of Object.keys(upTouched)) if (upTouched[u] && upRates[u] !== undefined) rates[u] = upRates[u];
+    return { open: recOpen, date: upDate, values, rates };
+  }
+
+  /** Puts the recording input kept through a lock back into the form. */
+  function restoreRecording(d: NonNullable<Draft["recording"]>) {
+    if (!vault) return;
+    if (d.open !== null && recordings(vault).some((r) => r.date === d.open)) openRecording(d.open, true);
+    else {
+      recOpen = null;
+      recBase = {};
+      upDate = d.date;
+    }
+    upValues = { ...d.values };
+    for (const [u, r] of Object.entries(d.rates)) {
+      upRates[u] = r;
+      upTouched[u] = true;
+    }
+    upKey = rowsDate;
+    ratesEdited = Object.keys(d.rates).length > 0;
   }
 
   async function lockVault(announce = true) {
     const open = vault;
-    if (open) await stashDraft(open, { name, value, date }).catch(() => undefined);
+    // A draft restored but not yet opened is carried forward, so a second lock keeps it.
+    const recording = typedRecording() ?? recDraft ?? undefined;
+    recDraft = null;
+    if (open) await stashDraft(open, { name, value, date, recording }).catch(() => undefined);
     vault = null;
     forgetMarkets();
     password = "";
@@ -833,6 +877,9 @@
   function startRecording() {
     go("record");
     if (pending) return;
+    const kept = recDraft;
+    recDraft = null;
+    if (kept) return restoreRecording(kept);
     if (vault && recordings(vault).some((r) => r.date === today())) openRecording(today(), true);
   }
 

@@ -468,6 +468,16 @@ Solvent SHALL keep unsaved form input through a lock, MUST keep it unreadable wh
 - **WHEN** the vault locks
 - **THEN** the page, its form fields and the browser's storage do not contain "Car loan" or "-4200"
 
+#### Scenario: Recording input restored
+- **GIVEN** an open vault with the holding "Zurich savings", and the user has chosen "Record values" and typed 5000 in the value field of "Zurich savings" without saving
+- **WHEN** the vault locks, the user opens the same vault again and chooses "Record values"
+- **THEN** the value field of "Zurich savings" holds 5000
+
+#### Scenario: Recording input unreadable while locked
+- **GIVEN** an open vault with the holding "Zurich savings", and the user has chosen "Record values" and typed 7318 in the value field of "Zurich savings" without saving
+- **WHEN** the vault locks
+- **THEN** the page, its form fields and the browser's storage do not contain "7318"
+
 #### Scenario: Another vault
 - **GIVEN** two accounts and an unsaved form of the first, locked
 - **WHEN** the user opens the second vault
