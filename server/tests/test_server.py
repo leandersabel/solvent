@@ -72,10 +72,10 @@ def test_accounts_need_an_administrator_and_keep_the_last_one(tmp_path: Path, mo
             (__import__("hashlib").sha256(acc.encode()).hexdigest(), acc, int(time.time()) + 999),
         )
     hdr = {"X-Solvent-Request": "1"}
-    client.set_cookie("solvent_session", "u1")
+    client.set_cookie("__Host-solvent_session", "u1")
     assert client.get("/api/accounts").status_code == 403
     assert client.delete("/api/accounts/a1", headers=hdr).status_code == 403
-    client.set_cookie("solvent_session", "a1")
+    client.set_cookie("__Host-solvent_session", "a1")
     assert client.delete("/api/accounts/a1", headers=hdr).status_code == 409
     assert client.delete("/api/accounts/u1", headers=hdr).status_code == 200
     assert conn.execute("SELECT COUNT(*) FROM sessions WHERE account_id = 'u1'").fetchone()[0] == 0
@@ -111,7 +111,7 @@ def test_password_change_rewraps_and_ends_other_sessions_and_deletion_cascades(
             (hashlib.sha256(tok.encode()).hexdigest(), int(time.time()) + 999),
         )
     hdr = {"X-Solvent-Request": "1"}
-    client.set_cookie("solvent_session", "here")
+    client.set_cookie("__Host-solvent_session", "here")
     change = {"auth_key": old, "new_auth_key": new, "new_salt": salt, "wrapped_key": "w2"}
     wrong = client.post("/api/account/password", json={**change, "auth_key": new}, headers=hdr)
     assert wrong.status_code == 403
@@ -146,7 +146,7 @@ def test_replacing_records_is_all_or_nothing(
     )
     hdr = {"X-Solvent-Request": "1"}
     assert client.put("/api/records", json={"records": []}, headers=hdr).status_code == 401
-    client.set_cookie("solvent_session", "here")
+    client.set_cookie("__Host-solvent_session", "here")
 
     def rec(rid: str, kind: str = "settings") -> dict[str, object]:
         return {"id": rid, "type": kind, "version": 1, "schema_version": 1, "data": "d"}

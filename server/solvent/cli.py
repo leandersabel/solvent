@@ -3,11 +3,26 @@
 import argparse
 import os
 import sys
+from typing import Any
 
 from waitress import serve
+from waitress.channel import HTTPChannel
+from waitress.task import ErrorTask
 
 from . import db, invites
-from .app import BODY_ALL_RECORDS, create_app
+from .app import BODY_ALL_RECORDS, SAFE_HEADERS, create_app
+
+
+class SafeErrorTask(ErrorTask):
+    """An answer the server writes itself, such as 400 or 431, with the safety headers."""
+
+    def execute(self) -> None:
+        headers: Any = self.response_headers
+        headers.extend(SAFE_HEADERS.items())
+        super().execute()
+
+
+HTTPChannel.error_task_class = SafeErrorTask
 
 
 def base_url() -> str:
