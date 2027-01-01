@@ -192,14 +192,24 @@ async function startPebble(validationPort: number): Promise<Pebble> {
   const dir = tmp();
   const listen = port();
   const config = join(dir, "pebble.json");
+  // Own CA and server certificate, with the key identifiers strict X.509 checks ask for.
+  const sh = (args: string[]) => {
+    const r = spawnSync("openssl", args, { encoding: "utf8", cwd: dir });
+    expect(r.status, r.stderr).toBe(0);
+  };
+  writeFileSync(join(dir, "ca.ext"), "basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid:always\n");
+  writeFileSync(join(dir, "srv.ext"), "basicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:localhost,IP:127.0.0.1\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid:always\n");
+  sh(["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-keyout", "ca.key", "-out", "ca.pem", "-days", "2", "-subj", "/CN=test ca", "-addext", "subjectKeyIdentifier=hash", "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=critical,keyCertSign,cRLSign"]);
+  sh(["req", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-keyout", "srv.key", "-out", "srv.csr", "-subj", "/CN=localhost"]);
+  sh(["x509", "-req", "-in", "srv.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial", "-out", "srv.pem", "-days", "2", "-extfile", "srv.ext"]);
   writeFileSync(
     config,
     JSON.stringify({
       pebble: {
         listenAddress: `127.0.0.1:${listen}`,
         managementListenAddress: `127.0.0.1:${port()}`,
-        certificate: join(testDir, "certs/localhost/cert.pem"),
-        privateKey: join(testDir, "certs/localhost/key.pem"),
+        certificate: join(dir, "srv.pem"),
+        privateKey: join(dir, "srv.key"),
         httpPort: validationPort,
         tlsPort: port(),
         ocspResponderURL: "",
@@ -212,7 +222,7 @@ async function startPebble(validationPort: number): Promise<Pebble> {
     detached: true,
     stdio: "ignore",
   });
-  const ca = join(testDir, "certs/pebble.minica.pem");
+  const ca = join(dir, "ca.pem");
   const up = await waitFor(
     () =>
       new Promise<boolean>((resolve) => {
