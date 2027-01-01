@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { PORT } from "../../web/playwright.config";
 import { expect, invite, test } from "./fixtures";
+import { KDF, opaqueLogins } from "./registration";
 
 const BASE = `http://localhost:${PORT}`;
 const JSON_HEADERS = {
@@ -22,7 +23,8 @@ async function register(): Promise<Account> {
       account_id: `acc-${randomBytes(8).toString("hex")}`,
       salt: randomBytes(16).toString("base64"),
       auth_key: authKey,
-      wrapped_key: "wrapped",
+      kdf: KDF,
+      logins: opaqueLogins(),
       records: [],
     }),
   });
