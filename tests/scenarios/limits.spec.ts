@@ -1,6 +1,7 @@
 import { spawn, spawnSync, execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync } from "node:fs";
+import { connect } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { DB, PORT } from "../../web/playwright.config";
@@ -212,7 +213,9 @@ c.execute("update sessions set expires_at=? where account_id=?",(int(time.time()
     expect(csp).toContain("frame-ancestors 'none'");
     expect(csp).not.toContain("unsafe-inline");
     expect(csp.replace("wasm-unsafe-eval", "")).not.toContain("unsafe-eval");
-    expect(res.headers.get("strict-transport-security")).toBeTruthy();
+    expect(res.headers.get("strict-transport-security")).toContain(
+      "includeSubDomains",
+    );
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
     expect(res.headers.get("referrer-policy")).toBe("no-referrer");
     expect(res.headers.get("cache-control")).toMatch(/no-store/i);
@@ -237,12 +240,55 @@ c.execute("update sessions set expires_at=? where account_id=?",(int(time.time()
     for (const r of answers) {
       const apiCsp = r.headers.get("content-security-policy") ?? "";
       expect(apiCsp).toContain("frame-ancestors 'none'");
-      expect(r.headers.get("strict-transport-security")).toBeTruthy();
+      expect(r.headers.get("strict-transport-security")).toContain(
+        "includeSubDomains",
+      );
       expect(r.headers.get("x-content-type-options")).toBe("nosniff");
       expect(r.headers.get("referrer-policy")).toBe("no-referrer");
       expect(r.headers.get("cache-control")).toMatch(/no-store/i);
       expect(r.headers.get("access-control-allow-origin")).toBeNull();
     }
+  });
+
+  test("vault-access / Safe response headers / Answer written by the server itself", async () => {
+    // Headers far beyond what the built-in server reads: it answers 431 itself.
+    const raw = await new Promise<string>((resolve, reject) => {
+      const socket = connect(PORT, "localhost");
+      let received = "";
+      socket.on("connect", () =>
+        socket.write(
+          [
+            "GET / HTTP/1.1",
+            `Host: localhost:${PORT}`,
+            `X-Big: ${"a".repeat(300_000)}`,
+            "Connection: close",
+            "",
+            "",
+          ].join("\r\n"),
+        ),
+      );
+      socket.on("data", (c) => (received += c.toString("latin1")));
+      socket.on("end", () => resolve(received));
+      socket.on("close", () => resolve(received));
+      socket.on("error", (e) => (received ? resolve(received) : reject(e)));
+    });
+    const [head] = raw.split("\r\n\r\n");
+    const lines = head.split("\r\n");
+    expect(lines[0]).toContain("431");
+    const header = (name: string) =>
+      lines
+        .find((l) => l.toLowerCase().startsWith(`${name}:`))
+        ?.split(":")
+        .slice(1)
+        .join(":")
+        .trim();
+    expect(header("content-security-policy")).toContain(
+      "frame-ancestors 'none'",
+    );
+    expect(header("content-security-policy")).not.toContain("unsafe-inline");
+    expect(header("strict-transport-security")).toContain("includeSubDomains");
+    expect(header("x-content-type-options")).toBe("nosniff");
+    expect(header("referrer-policy")).toBe("no-referrer");
   });
 
   test("vault-access / Older record versions are refused / Same version sent again", async () => {
