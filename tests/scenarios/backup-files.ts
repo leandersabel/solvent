@@ -62,7 +62,7 @@ const EARLIER: Kdf = { v: 2, m: 65536, t: 3, p: 1 };
 
 /**
  * The master key of a backup file: Argon2id of the password, normalized as
- * NFKC unless asTyped is set, then HKDF.
+ * NFC unless asTyped is set, then HKDF.
  */
 async function masterKeyOf(
   doc: BackupDoc,
@@ -76,7 +76,7 @@ async function masterKeyOf(
     wasm("no-simd.wasm"),
   )) as unknown as (input: Record<string, unknown>) => Uint8Array;
   const raw = argon2id({
-    password: enc.encode(asTyped ? password : password.normalize("NFKC")),
+    password: enc.encode(asTyped ? password : password.normalize("NFC")),
     salt: unb64(doc.salt),
     memorySize: kdf.m,
     passes: kdf.t,

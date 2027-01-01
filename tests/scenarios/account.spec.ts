@@ -628,7 +628,7 @@ test.describe("vault-access account", () => {
       const page = await freshPage(browser, s.base);
       // "ü" as "u" and a separate combining diaeresis.
       const apart = "copper lantern drifts past seven quiet mu\u0308de harbors";
-      expect(apart.normalize("NFKC")).not.toBe(apart);
+      expect(apart.normalize("NFC")).not.toBe(apart);
       const { username } = await createVault(page, { link, password: apart });
       await addHolding(page, "Zurich savings", "1000");
       await expect(page.getByTestId("holding")).toHaveCount(1);

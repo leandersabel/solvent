@@ -86,7 +86,7 @@ export async function deriveKeys(
 ): Promise<Keys> {
   checkKdf(kdf);
   // A letter is written the same way however the device does.
-  const text = password.normalize("NFKC");
+  const text = password.normalize("NFC");
   const raw = argon2id({
     password: enc.encode(text),
     salt,
