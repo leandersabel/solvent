@@ -478,9 +478,10 @@ def create_app() -> Flask:
             "SELECT id, auth_hash, wrapped_key, role, logins FROM accounts WHERE username = ?",
             (name,),
         ).fetchone()
-        checked = False
+        checked: bool | None = False
         matched = 0
         for matched, key in enumerate(keys):
+            assert key is not None
             candidate = base64.b64encode(key).decode()
             checked = verify(row["auth_hash"] if row else decoy, candidate)
             if checked is None:
