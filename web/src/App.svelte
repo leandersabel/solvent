@@ -311,6 +311,7 @@
     deletingAccount = false;
     endingSignIn = null;
     endPw = "";
+    signIns = [];
     problems = [];
   }
 
@@ -353,6 +354,8 @@
     const from = screen;
     openId = id;
     screen = next;
+    if (next === "settings") void loadSignIns();
+    else signIns = [];
     if (replace) history.replaceState({ screen: next, id, depth, from: cameFrom }, "", ADDRESS[next]);
     else {
       depth += 1;
@@ -392,6 +395,8 @@
     }
     clearForms();
     screen = st.screen;
+    if (st.screen === "settings") void loadSignIns();
+    else signIns = [];
     openId = st.id ?? null;
     depth = st.depth ?? 0;
     cameFrom = st.from ?? null;
@@ -1234,11 +1239,6 @@
     }
   }
 
-  $effect(() => {
-    if (vault && screen === "settings") void loadSignIns();
-    else signIns = [];
-  });
-
   async function endOwnSignIns(event: SubmitEvent) {
     problemsIn = "signins";
     event.preventDefault();
@@ -1246,12 +1246,13 @@
     busy = true;
     problems = [];
     const all = endingSignIn === "all";
+    const target = endingSignIn;
     try {
-      await endSignIns(endPw, all ? { all: true } : { id: endingSignIn });
+      await endSignIns(endPw, all ? { all: true } : { id: target });
       endPw = "";
       endingSignIn = null;
       const current = signIns.find((x) => x.current);
-      if (all || current?.id === endingSignIn) {
+      if (all || current?.id === target) {
         forgetMarkets();
         vault = null;
         name = value = "";
