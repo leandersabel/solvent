@@ -39,6 +39,8 @@ const JSON_HEADERS = {
   "X-Solvent-Request": "1",
 };
 const SECRET = "administration-secret";
+const NEW = "violet anchor hums beyond eleven calm rivers";
+const WRONG = "this is definitely not the password 12345";
 const UV = ["run", "--project", "../server", "solvent"];
 
 type Server = { base: string; db: string; dir: string; output: () => string };
@@ -146,6 +148,14 @@ async function reopen(page: Page, username: string, password: string) {
   await lock(page);
   await signIn(page, username, password);
   await expect(page.getByTestId("admin-screen")).toBeVisible();
+}
+
+/** Fills the password change on the administration screen and submits it. */
+async function changeAdminPassword(page: Page, current: string, next: string) {
+  const screen = page.getByTestId("admin-screen");
+  await screen.getByLabel("Current password").fill(current);
+  await screen.getByLabel("New password").fill(next);
+  await screen.getByRole("button", { name: "Change password" }).click();
 }
 
 function accountRow(page: Page, username: string) {
@@ -774,6 +784,147 @@ c.commit()`,
       );
       const list = await page.request.get(`${s.base}/api/accounts`);
       expect(list.status()).toBe(401);
+    });
+  });
+
+  test("administration / Administrators change their password / Password changed", async ({
+    page,
+    browser,
+  }) => {
+    await withServer(async (s) => {
+      const { username, password } = await createAdmin(s, page);
+      await changeAdminPassword(page, password, NEW);
+      await expect(page.getByRole("status")).toContainText("Password changed");
+      await expect(page.getByTestId("admin-screen")).toBeVisible();
+      await lock(page);
+      expect(
+        await canSignIn(s, browser, username, password, "admin-screen"),
+      ).toBe(false);
+      expect(await canSignIn(s, browser, username, NEW, "admin-screen")).toBe(
+        true,
+      );
+    });
+  });
+
+  test("administration / Administrators change their password / Wrong current password", async ({
+    page,
+    browser,
+  }) => {
+    await withServer(async (s) => {
+      const { username, password } = await createAdmin(s, page);
+      await changeAdminPassword(page, WRONG, NEW);
+      await expect(page.getByRole("alert")).toContainText(
+        "current password is wrong",
+      );
+      await lock(page);
+      expect(
+        await canSignIn(s, browser, username, password, "admin-screen"),
+      ).toBe(true);
+    });
+  });
+
+  test("administration / Administrators change their password / Weak new password", async ({
+    page,
+    browser,
+  }) => {
+    await withServer(async (s) => {
+      const { username, password } = await createAdmin(s, page);
+      await changeAdminPassword(page, password, "passwordpassword");
+      await expect(page.getByRole("alert")).toContainText("too easy to guess");
+      await lock(page);
+      expect(
+        await canSignIn(
+          s,
+          browser,
+          username,
+          "passwordpassword",
+          "admin-screen",
+        ),
+      ).toBe(false);
+      expect(
+        await canSignIn(s, browser, username, password, "admin-screen"),
+      ).toBe(true);
+    });
+  });
+
+  test("administration / Administrators change their password / Other sign-ins end", async ({
+    page,
+    browser,
+  }) => {
+    await withServer(async (s) => {
+      const { username, password } = await createAdmin(s, page);
+      const other = await freshPage(browser, s.base);
+      await other.goto(s.base);
+      await signIn(other, username, password);
+      await expect(other.getByTestId("admin-screen")).toBeVisible();
+      expect((await other.request.get(`${s.base}/api/accounts`)).status()).toBe(
+        200,
+      );
+      await changeAdminPassword(page, password, NEW);
+      await expect(page.getByRole("status")).toContainText("Password changed");
+      expect((await other.request.get(`${s.base}/api/accounts`)).status()).toBe(
+        401,
+      );
+      expect((await page.request.get(`${s.base}/api/accounts`)).status()).toBe(
+        200,
+      );
+      await other.context().close();
+    });
+  });
+
+  test("administration / Administrators change their password / Wrong current passwords are limited", async ({
+    page,
+  }) => {
+    await withServer(async (s) => {
+      const { username, password } = await createAdmin(s, page);
+      // Learn the right key from the sign-in, then send changes by hand.
+      let authKey = "";
+      page.on("request", (r) => {
+        if (r.url().endsWith("/api/login"))
+          authKey = (r.postDataJSON() as { auth_key: string }).auth_key;
+      });
+      await lock(page);
+      await signIn(page, username, password);
+      await expect(page.getByTestId("admin-screen")).toBeVisible();
+      expect(authKey).not.toBe("");
+      const change = (key: string) =>
+        page.request.post(`${s.base}/api/account/password`, {
+          headers: JSON_HEADERS,
+          data: {
+            auth_key: key,
+            new_auth_key: randomBytes(32).toString("base64"),
+            new_salt: randomBytes(16).toString("base64"),
+            wrapped_key: "",
+          },
+        });
+      for (let i = 0; i < 10; i++)
+        expect(
+          (await change(randomBytes(32).toString("base64"))).status(),
+        ).toBe(403);
+      expect((await change(authKey)).status()).toBe(429);
+    });
+  });
+
+  test("administration / Administrators change their password / Passwords stay in the browser", async ({
+    page,
+  }) => {
+    await withServer(async (s) => {
+      const sent: string[] = [];
+      page.on("request", (r) => {
+        sent.push(
+          r.url(),
+          JSON.stringify(r.headers()),
+          r.postDataBuffer()?.toString("latin1") ?? "",
+        );
+      });
+      const { password } = await createAdmin(s, page);
+      await changeAdminPassword(page, password, NEW);
+      await expect(page.getByRole("status")).toContainText("Password changed");
+      const all = sent.join("\n");
+      for (const secret of [password, NEW]) {
+        expect(all).not.toContain(secret);
+        expect(all).not.toContain(encodeURIComponent(secret));
+      }
     });
   });
 });
