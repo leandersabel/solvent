@@ -398,19 +398,19 @@ test.describe("administration security log", () => {
       const lines = s
         .output()
         .split("\n")
-        .filter((l) => l.includes(text));
+        .filter((l) => l.toLowerCase().includes(text.toLowerCase()));
       expect(lines.length).toBeGreaterThan(0);
       for (const l of lines) {
         expect(l).toMatch(/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}/);
-        expect(l).toContain(
-          "x\\nWARNING solvent: sign-in locked for username anna",
+        expect(l.toLowerCase()).toContain(
+          "x\\nwarning solvent: sign-in locked for username anna",
         );
       }
       expect(
         s
           .output()
           .split("\n")
-          .filter((l) => l.startsWith("WARNING")),
+          .filter((l) => /^\s*WARNING/i.test(l)),
       ).toHaveLength(0);
     });
   });
