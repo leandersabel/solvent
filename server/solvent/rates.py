@@ -2,9 +2,12 @@
 
 import json
 import os
+import urllib.error
 import urllib.request
 from decimal import Decimal, InvalidOperation
 from typing import Any
+
+from .limits import event
 
 # The operator, and the tests, can point the lookups at other sources.
 CURRENCIES_URL = os.environ.get(
@@ -60,12 +63,18 @@ def parse_metals(data: Any) -> Rates:
     return out
 
 
+def _reason(exc: BaseException) -> str:
+    reason = getattr(exc, "reason", None)
+    return type(reason).__name__ + ": " + str(reason) if reason else str(exc)
+
+
 def lookup(date: str) -> Rates:
     """Every rate the sources know for a date. A source that fails leaves its rates out."""
     out: Rates = {}
     for url, parse in ((CURRENCIES_URL, parse_currencies), (METALS_URL, parse_metals)):
         try:
             out.update(parse(_get(url.format(date=date))))
-        except OSError, ValueError, AttributeError:
+        except (OSError, ValueError, AttributeError) as exc:
+            event("rate lookup failed", type(exc).__name__, _reason(exc))
             continue
     return out

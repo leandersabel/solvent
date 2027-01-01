@@ -14,7 +14,11 @@ import time
 log = logging.getLogger("solvent")
 if not log.handlers:
     _handler = logging.StreamHandler()
-    _handler.setFormatter(logging.Formatter("%(levelname)s solvent: %(message)s"))
+    _formatter = logging.Formatter(
+        "%(asctime)sZ %(levelname)s solvent: %(message)s", "%Y-%m-%dT%H:%M:%S"
+    )
+    _formatter.converter = time.gmtime
+    _handler.setFormatter(_formatter)
     log.addHandler(_handler)
     log.setLevel(logging.INFO)
     log.propagate = False
@@ -103,6 +107,11 @@ def client_address(
     return canonical_address(peer or "") or (peer or "")
 
 
+def event(message: str, *names: object) -> None:
+    """Writes one security entry. Every name is written escaped, so none can forge a line."""
+    log.info(message + " %r" * len(names), *names)
+
+
 class ForwardedWarning:
     """Warns at most once a minute that a forwarded header came from a connection nobody trusts."""
 
@@ -169,7 +178,7 @@ class Limiter:
                     (scope, key, now + self.s.lock_seconds),
                 )
                 if scope == USER:
-                    log.warning("sign-in locked for username %s", username)
+                    log.warning("sign-in locked for username %r", username)
                 else:
                     log.warning("sign-in locked for a connection")
         # The 10-in-15 limit has no lock row: it is a sliding count. Log when it is first reached.
@@ -177,7 +186,7 @@ class Limiter:
         count, _ = self._count(USER, ukey, self.s.user_window, now)
         long_count, _ = self._count(USER, ukey, self.s.user_long_window, now)
         if count == self.s.user_limit and long_count < self.s.user_long_limit:
-            log.warning("sign-in locked for username %s", username)
+            log.warning("sign-in locked for username %r", username)
 
     def sweep(self) -> None:
         """Deletes every trace that no limit needs any more."""

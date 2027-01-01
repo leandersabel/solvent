@@ -249,6 +249,9 @@ def create_app() -> Flask:
             return error("too_large", 413)
         changes = request.path.startswith("/api/") and request.method not in ("GET", "HEAD")
         if changes and request.headers.get("X-Solvent-Request") != "1":
+            limits.event(
+                "request refused for a missing request header", request.method, request.path
+            )
             return error("forbidden", 403)
         return None
 
@@ -291,6 +294,7 @@ def create_app() -> Flask:
         if current_role(account) == "admin":
             if allow_admin:
                 return account, None
+            limits.event("request refused for a missing right", request.method, request.path)
             return None, error("no_vault", 403)
         # A tab says which vault it has open. Another sign-in may have replaced this one.
         claimed = request.headers.get("X-Solvent-Account")
@@ -404,6 +408,8 @@ def create_app() -> Flask:
         kind = invites.kind_of(conn, token) if isinstance(token, str) else None
         if kind is None:
             return error("invalid_invite", 403)
+        if isinstance(username, str) and not username.isprintable():
+            return error("invalid", 400)
         if kind == "admin":
             # An administrator has no vault, so no ways to sign in with a key and no records.
             records = records if records is not None else []
@@ -465,6 +471,8 @@ def create_app() -> Flask:
                     (account_id, r["id"], r["type"], r["version"], r["schema_version"], r["data"]),
                 )
             conn.execute("COMMIT")
+            limits.event("invite used", kind)
+            limits.event("account created", name, role)
         except sqlite3.IntegrityError:
             conn.execute("ROLLBACK")
             return error("username_taken", 409)
@@ -505,7 +513,9 @@ def create_app() -> Flask:
             return too_many(wait)
         if not checked or row is None:
             limiter.fail(name, address)
+            limits.event("sign-in failed for username", name)
             return error("invalid_credentials", 401)
+        limits.event("sign-in succeeded for username", name)
         resp = jsonify(
             {
                 "account_id": row["id"],
@@ -556,6 +566,7 @@ def create_app() -> Flask:
             return too_many(wait)
         if not checked:
             limiter.fail(name, address)
+            limits.event("password check failed for username", name)
             return error("wrong_password", 403)
         return None
 
@@ -636,6 +647,11 @@ def create_app() -> Flask:
             "UPDATE sessions SET token_hash = ? WHERE token_hash = ?", (_hash(token), current)
         )
         conn.execute("COMMIT")
+        owner = conn.execute("SELECT username FROM accounts WHERE id = ?", (account,)).fetchone()
+        limits.event(
+            "password converted for username" if convert else "password changed for username",
+            owner["username"] if owner else account,
+        )
         resp = jsonify({})
         resp.set_cookie(
             COOKIE,
@@ -665,6 +681,7 @@ def create_app() -> Flask:
         if refused:
             return refused
         conn.execute("DELETE FROM accounts WHERE id = ?", (account,))
+        limits.event("account removed", account)
         resp = jsonify({})
         resp.delete_cookie(COOKIE, path="/", secure=True, httponly=True, samesite="Lax")
         return resp
@@ -674,6 +691,7 @@ def create_app() -> Flask:
         if account is None:
             return error("unauthorized", 401)
         if current_role(account) != "admin":
+            limits.event("request refused for a missing right", request.method, request.path)
             return error("forbidden", 403)
         return None
 
@@ -694,6 +712,7 @@ def create_app() -> Flask:
         if kind not in ("user", "admin"):
             return error("invalid", 400)
         token, invite_id = invites.create(conn, kind=kind)
+        limits.event("invite created", kind, invite_id)
         return jsonify({"id": invite_id, "token": token})
 
     @app.get("/api/accounts")
@@ -723,6 +742,7 @@ def create_app() -> Flask:
                 return error("last_administrator", 409)
         conn.execute("DELETE FROM accounts WHERE id = ?", (account_id,))
         conn.execute("COMMIT")
+        limits.event("account removed", account_id)
         return jsonify({})
 
     @app.delete("/api/invites/<invite_id>")
