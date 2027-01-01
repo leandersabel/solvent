@@ -581,7 +581,7 @@ def create_app() -> Flask:
             if stored["logins"] is not None:
                 return error("invalid", 400)
         # Ways to sign in made again never equal the stored ones, so these were not made for the new password.
-        elif stored["logins"] is None or json.loads(stored["logins"]) == logins:
+        elif stored["logins"] is not None and json.loads(stored["logins"]) == logins:
             return error("invalid", 400)
         auth_hash = hasher.hash(base64.b64encode(new_key).decode())
         current = _hash(request.cookies.get(COOKIE, ""))

@@ -4,10 +4,15 @@ import { beforeAll, describe, expect, test } from "vitest";
 import type { Argon2id } from "./argon";
 import {
   deriveKeys,
+  EARLIER_KDF,
+  WeakProtection,
+  loginsFromEarlier,
   newDataKey,
+  newVaultKey,
+  openLogin,
   openRecord,
   randomBytes,
-  rewrapDataKey,
+  rewrapLogins,
   sealRecord,
   toB64,
   unwrapDataKey,
@@ -112,19 +117,58 @@ describe("crypto", () => {
     await expect(openRecord(key, meta, btoa(bytes.join("")))).rejects.toThrow();
   });
 
-  test("rewrapping keeps the data key and ends the old password's access", async () => {
+  test("ways to sign in open the data key and survive a new password", async () => {
     const oldKeys = await deriveKeys(argon, "old", randomBytes(16));
+    const newKeys = await deriveKeys(argon, "new", randomBytes(16));
+    const { key, logins } = await newVaultKey(oldKeys.master, "acc");
+    const sealed = await sealRecord(key, meta, { a: 1 });
+    const again = await rewrapLogins(
+      oldKeys.master,
+      newKeys.master,
+      "acc",
+      logins,
+    );
+    expect(again[0]!.public_key).toBe(logins[0]!.public_key);
+    const reopened = await openLogin(newKeys.master, "acc", again);
+    expect(await openRecord(reopened, meta, sealed.data)).toEqual({ a: 1 });
+    await expect(openLogin(oldKeys.master, "acc", again)).rejects.toThrow();
+    await expect(openLogin(newKeys.master, "other", again)).rejects.toThrow();
+  });
+
+  test("an earlier account becomes a way to sign in", async () => {
+    const oldKeys = await deriveKeys(
+      argon,
+      "old",
+      randomBytes(16),
+      EARLIER_KDF,
+    );
     const newKeys = await deriveKeys(argon, "new", randomBytes(16));
     const { key, wrapped } = await newDataKey(oldKeys.master, "acc");
     const sealed = await sealRecord(key, meta, { a: 1 });
-    const again = await rewrapDataKey(
+    const logins = await loginsFromEarlier(
       oldKeys.master,
       newKeys.master,
       "acc",
       wrapped,
     );
-    const reopened = await unwrapDataKey(newKeys.master, "acc", again);
-    expect(await openRecord(reopened, meta, sealed.data)).toEqual({ a: 1 });
-    await expect(unwrapDataKey(oldKeys.master, "acc", again)).rejects.toThrow();
+    const opened = await openLogin(newKeys.master, "acc", logins);
+    expect(await openRecord(opened, meta, sealed.data)).toEqual({ a: 1 });
+  });
+
+  test("a password is the same however the device writes it", async () => {
+    const salt = randomBytes(16);
+    const composed = await deriveKeys(argon, "caf\u00e9 au lait", salt);
+    const separated = await deriveKeys(argon, "cafe\u0301 au lait", salt);
+    expect(composed.auth).toBe(separated.auth);
+  });
+
+  test("weaker or absurd settings are refused", async () => {
+    const salt = randomBytes(16);
+    await expect(
+      deriveKeys(argon, "x", salt, { v: 2, m: 8192, t: 3, p: 1 }),
+    ).rejects.toThrow(WeakProtection);
+    await expect(
+      deriveKeys(argon, "x", salt, { v: 2, m: 65536, t: 1000, p: 1 }),
+    ).rejects.toThrow(WeakProtection);
   });
 });
