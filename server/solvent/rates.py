@@ -23,9 +23,20 @@ TIMEOUT = 8
 Rates = dict[str, dict[str, str]]
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect could send the server to any address, so it counts as a failed source."""
+
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
+        return None
+
+
+_opener = urllib.request.build_opener(_NoRedirect)
+MAX_EXPONENT = 30
+
+
 def _get(url: str) -> Any:
     request = urllib.request.Request(url, headers={"User-Agent": "solvent"})
-    with urllib.request.urlopen(request, timeout=TIMEOUT) as resp:  # nosec B310
+    with _opener.open(request, timeout=TIMEOUT) as resp:  # nosec B310
         return json.loads(resp.read(1_000_000), parse_float=Decimal)
 
 
@@ -37,6 +48,8 @@ def _plain(value: object) -> str | None:
         return None
     if not number.is_finite() or number <= 0:
         return None
+    if abs(number.adjusted()) > MAX_EXPONENT:
+        raise ValueError("rate out of range")
     return format(number.normalize(), "f")
 
 
