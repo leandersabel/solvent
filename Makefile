@@ -1,5 +1,5 @@
 # Agents define every target on the first build. The workflows call them.
-.PHONY: check merge nightly package publish install
+.PHONY: check quick merge nightly package publish install
 
 SERVER = uv run --project server
 IMAGE = ghcr.io/leandersabel/solvent
@@ -8,7 +8,10 @@ install:
 	cd server && uv sync --frozen
 	cd web && npm ci && npx playwright install --with-deps chromium
 
-check: ## Formatter check, linter, tests and scanners. Green means done.
+check: quick ## Everything in quick and the scenario tests. Green means done.
+	cd web && npx playwright test
+
+quick: ## Formatter check, linter, unit tests, build and scanners, in about a minute.
 	cd web && npm ci && npx playwright install --with-deps chromium
 	ln -sfn ../web/node_modules tests/node_modules
 	$(SERVER) ruff format --check server
@@ -18,7 +21,6 @@ check: ## Formatter check, linter, tests and scanners. Green means done.
 	cd web && npm run lint
 	cd web && npm test
 	cd web && npm run build
-	cd web && npx playwright test
 	python3 scripts/compare-scenarios.py
 	gitleaks dir . --no-banner
 	osv-scanner scan source --lockfile server/uv.lock --lockfile web/package-lock.json
