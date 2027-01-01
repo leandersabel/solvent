@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
-  import { ApiError, api, onSignInEnded, onWrongAccount, type OpenInvite, type AccountRow } from "./lib/api";
+  import { ApiError, api, onSignInEnded, onWrongAccount, type OpenInvite, type AccountRow, type SignIn } from "./lib/api";
   import { groupAssets, sheet, worth } from "./lib/balance";
   import { integrityText } from "./lib/manifest";
   import { chartData, hasValues, overviewData } from "./lib/chart";
@@ -33,6 +33,7 @@
     changePassword,
     changeAdminPassword,
     deleteAccount,
+    endSignIns,
     archiveHolding,
     correctValue,
     createAdmin,
@@ -74,7 +75,7 @@
   let vault = $state<Vault | null>(null);
   let problems = $state<string[]>([]);
   /** Which part of Settings the problems belong to. */
-  let problemsIn = $state<"dimensions" | "other">("other");
+  let problemsIn = $state<"dimensions" | "signins" | "other">("other");
   let busy = $state(false);
 
   let username = $state("");
@@ -155,6 +156,11 @@
   let backupPw = $state("");
   let deletingAccount = $state(false);
   let deletePw = $state("");
+  let signIns = $state<SignIn[]>([]);
+  /** What is being ended: one sign-in, all of them, or nothing. */
+  let endingSignIn = $state<string | "all" | null>(null);
+  let endPw = $state("");
+  let endingAll = $state<string | null>(null);
 
   const active = $derived((vault?.holdings ?? []).filter((h) => !h.archived));
   const archived = $derived((vault?.holdings ?? []).filter((h) => h.archived));
@@ -303,6 +309,8 @@
     backupFile = null;
     backupPw = "";
     deletingAccount = false;
+    endingSignIn = null;
+    endPw = "";
     problems = [];
   }
 
@@ -329,6 +337,8 @@
     backupFile = null;
     backupPw = "";
     deletingAccount = false;
+    endingSignIn = null;
+    endPw = "";
     problems = [];
     problemsIn = "other";
   }
@@ -619,6 +629,7 @@
     openInvites = [];
     accounts = [];
     removing = null;
+    endingAll = null;
     newLink = "";
     currentPw = newPw = "";
     changed = false;
@@ -649,6 +660,20 @@
           ? "The last administrator cannot be removed."
           : "It was not removed. Check the connection and try again.",
       ];
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function endAll(id: string) {
+    busy = true;
+    problems = [];
+    try {
+      await api.endAccountSignIns(id);
+      endingAll = null;
+    } catch {
+      endingAll = null;
+      problems = ["The sign-ins were not ended. Check the connection and try again."];
     } finally {
       busy = false;
     }
@@ -1195,6 +1220,60 @@
     }
   }
 
+  function localDay(seconds: number): string {
+    const d = new Date(seconds * 1000);
+    const two = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+  }
+
+  async function loadSignIns() {
+    try {
+      signIns = await api.signIns();
+    } catch {
+      signIns = [];
+    }
+  }
+
+  $effect(() => {
+    if (vault && screen === "settings") void loadSignIns();
+    else signIns = [];
+  });
+
+  async function endOwnSignIns(event: SubmitEvent) {
+    problemsIn = "signins";
+    event.preventDefault();
+    if (endingSignIn === null) return;
+    busy = true;
+    problems = [];
+    const all = endingSignIn === "all";
+    try {
+      await endSignIns(endPw, all ? { all: true } : { id: endingSignIn });
+      endPw = "";
+      endingSignIn = null;
+      const current = signIns.find((x) => x.current);
+      if (all || current?.id === endingSignIn) {
+        forgetMarkets();
+        vault = null;
+        name = value = "";
+        password = username = "";
+        resetScreens();
+        view = "signin";
+      } else {
+        await loadSignIns();
+      }
+    } catch (e) {
+      problems = [
+        e instanceof ApiError && e.code === "wrong_password"
+          ? "The password is wrong."
+          : e instanceof ApiError && e.status === 429
+            ? "Too many attempts. Try again later."
+            : "The sign-in was not ended. Check the connection and try again.",
+      ];
+    } finally {
+      busy = false;
+    }
+  }
+
   async function removeOwnAccount(event: SubmitEvent) {
     problemsIn = "other";
     event.preventDefault();
@@ -1325,7 +1404,12 @@
               <span>Removing destroys this account's vault for good.</span>
               <button class="quiet dark" onclick={() => removeAccount(acc.id)} disabled={busy}>Confirm remove</button>
               <button class="quiet dark" onclick={() => (removing = null)}>Cancel</button>
+            {:else if endingAll === acc.id}
+              <span>This ends every sign-in of this account. Its vault stays as it is.</span>
+              <button class="quiet dark" onclick={() => endAll(acc.id)} disabled={busy}>Confirm end sign-ins</button>
+              <button class="quiet dark" onclick={() => (endingAll = null)}>Cancel</button>
             {:else}
+              <button class="quiet dark" onclick={() => (endingAll = acc.id)} disabled={busy}>End all sign-ins</button>
               <button class="quiet dark" data-testid="account-remove" onclick={() => (removing = acc.id)} disabled={busy}>Remove</button>
             {/if}
           </li>
@@ -1602,6 +1686,34 @@
         </form>
         {#if restored}
           <p role="status">Backup restored.</p>
+        {/if}
+      </section>
+      <section class="card" data-testid="sign-ins">
+        <h2>Sign-ins</h2>
+        <ul>
+          {#each signIns as si (si.id)}
+            <li data-testid="session-row">
+              Began {formatDate(localDay(si.began_at), vault.formats.dateOrder)}
+              {new Date(si.began_at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+              {#if si.current}<strong>This sign-in</strong>{/if}
+              <button class="quiet" onclick={() => { endingSignIn = si.id; endPw = ""; problems = []; }} disabled={busy}>End</button>
+            </li>
+          {/each}
+        </ul>
+        {#if endingSignIn === null}
+          <button class="quiet" onclick={() => { endingSignIn = "all"; endPw = ""; problems = []; }} disabled={busy}>End all sign-ins</button>
+        {:else}
+          <form onsubmit={endOwnSignIns} novalidate>
+            <p>{endingSignIn === "all" ? "This ends every sign-in of the account, this one too." : "This ends the chosen sign-in."}</p>
+            <label>Password <input type="password" autocomplete="current-password" bind:value={endPw} /></label>
+            <span class="acts">
+              <button class="quiet" disabled={busy}>Confirm end sign-in</button>
+              <button type="button" class="quiet" onclick={() => { endingSignIn = null; endPw = ""; problems = []; }}>Cancel</button>
+            </span>
+          </form>
+        {/if}
+        {#if problemsIn === "signins" && problems.length}
+          <p role="alert">{problems.join(" ")}</p>
         {/if}
       </section>
       <section class="card">

@@ -888,6 +888,21 @@ export async function saveFormats(
   vault.settingsVersion = version;
 }
 
+/** Ends one open sign-in of the account, or all of them, after proving the password. */
+export async function endSignIns(
+  password: string,
+  target: { id: string } | { all: true },
+): Promise<void> {
+  const own = await api.account();
+  const keys = await deriveKeys(
+    await loadArgon2id(),
+    password,
+    fromB64(own.salt),
+    own.kdf,
+  );
+  await api.endSignIns(keys.auth, target);
+}
+
 /** Deletes the account with everything in it. */
 export async function deleteAccount(password: string): Promise<void> {
   const own = await api.account();

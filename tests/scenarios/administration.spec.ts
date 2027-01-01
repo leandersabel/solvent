@@ -1023,12 +1023,9 @@ c.commit()`,
       const { first, second } = await userInTwoBrowsers(s, browser, "anna");
       await createAdmin(s, page);
       const row = await accountRow(page, "anna").innerText();
-      expect(row).not.toMatch(/\d+\s*(open\s*)?(sign-?ins?|sessions?)/i);
-      expect(row).not.toMatch(/(sign-?ins?|sessions?)\s*:?\s*\d/i);
+      expect(row.replace("anna", "")).not.toMatch(/\d/);
       const list = await page.request.get(`${s.base}/api/accounts`);
       const body = await list.json();
-      const text = JSON.stringify(body);
-      expect(text).not.toMatch(/session|sign-?in|count/i);
       for (const account of body.accounts ?? body)
         expect(Object.keys(account).sort()).toEqual(["id", "role", "username"]);
       await first.context().close();

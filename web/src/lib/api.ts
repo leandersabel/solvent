@@ -87,6 +87,12 @@ export interface AccountRow {
   role: "user" | "admin";
 }
 
+export interface SignIn {
+  id: string;
+  began_at: number;
+  current: boolean;
+}
+
 export const api = {
   salt: (username: string) =>
     call<{ salt: string; kdf: Kdf }>("POST", "/api/salt", { username }),
@@ -107,6 +113,8 @@ export const api = {
     call<{ accounts: AccountRow[] }>("GET", "/api/accounts").then(
       (r) => r.accounts,
     ),
+  endAccountSignIns: (id: string) =>
+    call<object>("DELETE", `/api/accounts/${id}/sessions`),
   removeAccount: (id: string) => call<object>("DELETE", `/api/accounts/${id}`),
   revokeInvite: (id: string) => call<object>("DELETE", `/api/invites/${id}`),
   register: (body: unknown) =>
@@ -135,6 +143,12 @@ export const api = {
     call<object>("POST", "/api/account/convert", body),
   deleteAccount: (auth_key: string) =>
     call<object>("DELETE", "/api/account", { auth_key }),
+  signIns: () =>
+    call<{ sessions: SignIn[] }>("GET", "/api/sessions").then(
+      (r) => r.sessions,
+    ),
+  endSignIns: (auth_key: string, target: { id: string } | { all: true }) =>
+    call<object>("POST", "/api/sessions/end", { auth_key, ...target }),
   /** Market rates of a date. The date is all the server is told. */
   rates: (date: string) =>
     call<{ rates: Market }>("GET", `/api/rates?date=${date}`).then(

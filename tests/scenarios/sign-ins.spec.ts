@@ -138,9 +138,8 @@ async function register(base: string, token: string): Promise<Account> {
     }),
   });
   expect(res.status).toBe(200);
-  const signedIn = await login(base, { username, authKey });
-  expect(signedIn.status).toBe(200);
-  return { username, authKey, cookie: cookieOf(signedIn) };
+  // Registering itself starts the first sign-in.
+  return { username, authKey, cookie: cookieOf(res) };
 }
 
 /** A further sign-in of the same account, as another browser would make. */

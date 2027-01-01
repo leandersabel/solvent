@@ -763,7 +763,7 @@ def create_app() -> Flask:
             return refused or error("unauthorized", 401)
         data = body() or {}
         target = data.get("id")
-        if not (data.get("all") is True) == (target is None) or not (
+        if (data.get("all") is True) != (target is None) or not (
             target is None or isinstance(target, str)
         ):
             return error("invalid", 400)

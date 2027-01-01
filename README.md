@@ -21,7 +21,7 @@ docker exec solvent solvent admin
 
 On TrueNAS: Apps, Discover Apps, Custom App, Install via YAML. Paste `truenas/app.yaml`, set `SOLVENT_SECRET`, and install. Then open the app's Shell screen and run `solvent admin`.
 
-`solvent admin` prints the invite link of the first administrator, and only while no administrator exists. Set `SOLVENT_BASE_URL` (for example `https://solvent.example.com`) to have the link start with the address people use. Open it to create the administrator account. An administrator holds no vault. They create invite links for users and for other administrators on the administration screen, see the open ones and call one back, and remove any account after confirming that this destroys its vault. The last administrator cannot be removed. `solvent invite` prints a user invite link on the machine. Serve Solvent over HTTPS, because the session cookie is `Secure`.
+`solvent admin` prints the invite link of the first administrator, and only while no administrator exists. Set `SOLVENT_BASE_URL` (for example `https://solvent.example.com`) to have the link start with the address people use. Open it to create the administrator account. An administrator holds no vault. They create invite links for users and for other administrators on the administration screen, see the open ones and call one back, end all sign-ins of an account after confirming, which leaves its vault as it is, and remove any account after confirming that this destroys its vault. The last administrator cannot be removed. `solvent invite` prints a user invite link on the machine. Serve Solvent over HTTPS, because the session cookie is `Secure`.
 
 The container runs as a numeric user that is not root, holds no setuid file, keeps everything but `/data` read-only to that user, and runs one server process with threads, with no container option needed.
 
@@ -60,7 +60,7 @@ The rate lookup contacts two hosts, only when someone records or changes somethi
 
 ## The log
 
-Solvent writes its log to standard output, without addresses, passwords, keys or tokens. It names events such as sign-ins, failed sign-ins, locks, password changes, invites, accounts created or removed, refused requests and failed rate lookups, with the username where one applies. Solvent keeps no log file and deletes nothing: how long the log lasts is up to Docker or TrueNAS, so set their log rotation to keep it for at least 30 days. The record of wrong passwords that the limits need is kept as keyed hashes and deleted after at most 60 minutes.
+Solvent writes its log to standard output, without addresses, passwords, keys or tokens. It names events such as sign-ins, failed sign-ins, locks, password changes, sign-ins ended, invites, accounts created or removed, refused requests and failed rate lookups, with the username where one applies. Solvent keeps no log file and deletes nothing: how long the log lasts is up to Docker or TrueNAS, so set their log rotation to keep it for at least 30 days. The record of wrong passwords that the limits need is kept as keyed hashes and deleted after at most 60 minutes.
 
 ## Updates
 
