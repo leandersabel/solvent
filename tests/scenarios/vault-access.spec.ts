@@ -139,6 +139,50 @@ test.describe("vault-access", () => {
     await expect(page.getByTestId("net-worth")).toHaveCount(0);
   });
 
+  test("vault-access / Password strength / German words", async ({ page }) => {
+    await page.goto(invite());
+    await fillCreateForm(page, {
+      username: uniqueName(),
+      password: "versicherung2024", // gitleaks:allow
+      currency: "CHF",
+    });
+    await page.getByLabel(CONFIRM).check();
+    await page.getByRole("button", { name: "Create vault" }).click();
+    await expect(page.getByRole("alert")).toContainText(/too easy to guess/i);
+    await expect(page.getByTestId("net-worth")).toHaveCount(0);
+  });
+
+  test("vault-access / Password strength / Username as password", async ({
+    page,
+  }) => {
+    const username = uniqueName("longusername");
+    await page.goto(invite());
+    await fillCreateForm(page, {
+      username,
+      password: username,
+      currency: "CHF",
+    });
+    await page.getByLabel(CONFIRM).check();
+    await page.getByRole("button", { name: "Create vault" }).click();
+    await expect(page.getByRole("alert")).toContainText(/too easy to guess/i);
+    await expect(page.getByTestId("net-worth")).toHaveCount(0);
+  });
+
+  test("vault-access / Password strength / Words of the product", async ({
+    page,
+  }) => {
+    await page.goto(invite());
+    await fillCreateForm(page, {
+      username: uniqueName(),
+      password: "solventvaulttruenas",
+      currency: "CHF",
+    });
+    await page.getByLabel(CONFIRM).check();
+    await page.getByRole("button", { name: "Create vault" }).click();
+    await expect(page.getByRole("alert")).toContainText(/too easy to guess/i);
+    await expect(page.getByTestId("net-worth")).toHaveCount(0);
+  });
+
   test("vault-access / Password strength / Long phrase in lower case", async ({
     page,
   }) => {

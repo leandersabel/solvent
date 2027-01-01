@@ -46,7 +46,7 @@ Solvent MUST NOT create a vault until the user confirms that nobody can recover 
 - **THEN** no vault is created and Solvent asks for the confirmation
 
 ### Requirement: Password strength
-Solvent MUST refuse a new password that is shorter than 12 characters or easy to guess, and SHALL NOT demand particular kinds of characters.
+Solvent MUST refuse a new password that is shorter than 12 characters or easy to guess, and SHALL NOT demand particular kinds of characters. A password is easy to guess when it is built from common English or German words, the username, or the words "solvent", "net worth", "vault" and "truenas".
 
 #### Scenario: Short password
 - **WHEN** a person tries to create a vault with an 11 character password
@@ -54,6 +54,18 @@ Solvent MUST refuse a new password that is shorter than 12 characters or easy to
 
 #### Scenario: Guessable password
 - **WHEN** a person tries to create a vault with the password "passwordpassword"
+- **THEN** no vault is created and Solvent says the password is too easy to guess
+
+#### Scenario: German words
+- **WHEN** a person tries to create a vault with the password "versicherung2024"
+- **THEN** no vault is created and Solvent says the password is too easy to guess
+
+#### Scenario: Username as password
+- **WHEN** a person tries to create a vault with a username of at least 12 characters and the same text as password
+- **THEN** no vault is created and Solvent says the password is too easy to guess
+
+#### Scenario: Words of the product
+- **WHEN** a person tries to create a vault with the password "solventvaulttruenas"
 - **THEN** no vault is created and Solvent says the password is too easy to guess
 
 #### Scenario: Long phrase in lower case

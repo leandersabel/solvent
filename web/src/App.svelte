@@ -517,7 +517,7 @@
     event.preventDefault();
     const found: string[] = [];
     if (!username.trim()) found.push("Enter a username.");
-    const weak = passwordProblem(password);
+    const weak = passwordProblem(password, username);
     if (weak) found.push(weak);
     if (!understood) found.push("Confirm that a lost password cannot be recovered.");
     problems = found;
@@ -532,7 +532,7 @@
     event.preventDefault();
     const found: string[] = [];
     if (!username.trim()) found.push("Enter a username.");
-    const weak = passwordProblem(password);
+    const weak = passwordProblem(password, username);
     if (weak) found.push(weak);
     problems = found;
     if (found.length) return;
@@ -1048,7 +1048,7 @@
     const current = vault;
     if (!current) return;
     changed = false;
-    const weak = passwordProblem(newPw);
+    const weak = passwordProblem(newPw, username);
     if (weak) {
       problems = [weak];
       return;
