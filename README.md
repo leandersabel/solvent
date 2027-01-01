@@ -52,11 +52,11 @@ Someone who knows a username can keep that user from signing in by entering wron
 
 ## Serving over HTTPS
 
-Put Solvent behind a reverse proxy that serves HTTPS with TLS 1.2 or newer and a certificate browsers trust, or let Solvent serve HTTPS itself. Give it a hostname of its own, such as `solvent.example.com`, and not a port on a name that other apps share: a browser sends the cookie of one port to every port of the same host, so another app on the same NAS name would receive the session cookie. Publish Solvent's port only to the proxy, for example `127.0.0.1:8000:8000`, so that nobody reaches it without the proxy.
+Put Solvent behind a reverse proxy that serves HTTPS with TLS 1.2 or newer and a certificate browsers trust. Give it a hostname of its own, such as `solvent.example.com`, and not a port on a name that other apps share: a browser sends the cookie of one port to every port of the same host, so another app on the same NAS name would receive the session cookie. Publish Solvent's port only to the proxy, for example `127.0.0.1:8000:8000`, so that nobody reaches it without the proxy.
 
 ## Outside contacts
 
-The rate lookup contacts two hosts, only when someone records or changes something: `api.frankfurter.dev` for currencies and `cdn.jsdelivr.net` for metals. It follows no redirect. Solvent contacts no other host, except Let's Encrypt when you choose its certificates.
+The rate lookup contacts two hosts, only when someone records or changes something: `api.frankfurter.dev` for currencies and `cdn.jsdelivr.net` for metals. It follows no redirect. Solvent contacts no other host.
 
 ## The log
 
