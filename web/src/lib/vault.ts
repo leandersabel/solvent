@@ -20,7 +20,6 @@ import {
   type Keys,
   type Login,
 } from "./crypto";
-import { ApiError } from "./api";
 
 export interface Value {
   id: string;
