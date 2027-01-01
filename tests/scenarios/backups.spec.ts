@@ -14,6 +14,7 @@ import {
   closeAccount,
   closeHistory,
   createVault,
+  damageRecords,
   dimensionEl,
   downloadBackup,
   figure,
@@ -554,5 +555,27 @@ test.describe("backups", () => {
       failOnStatusCode: false,
     });
     expect(response.status()).toBe(401);
+  });
+
+  test("backups / Restore repairs a damaged vault / Restore into a damaged vault", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    const backup = await makeBackup(browser, baseURL, { Savings: "1250" });
+    const { username, password } = await createVault(page);
+    await addHolding(page, "Car", "9000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await damageRecords(page, 1);
+    await lock(page);
+    await signIn(page, username, password);
+    await expect(page.getByTestId("net-worth")).toBeVisible();
+    await expect(page.getByText("1 record is damaged")).toBeVisible();
+
+    await restoreBackup(page, backup.file, backup.password);
+    await expect(page.getByRole("status")).toContainText("Backup restored");
+    await closeAccount(page);
+    await expectHoldings(page, ["Savings"]);
+    await expect(page.getByText(/damaged/i)).toHaveCount(0);
   });
 });

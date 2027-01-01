@@ -20,6 +20,7 @@ import {
   mockRates,
   addHoldingIn,
   isoDate,
+  damageRecords,
 } from "./helpers";
 
 /** The text of a snapshot of the page's memory, after a garbage collection. */
@@ -1012,5 +1013,59 @@ test.describe("vault-access", () => {
     const heap = await heapText(page);
     expect(heap.includes(old)).toBe(false);
     expect(heap.includes(next)).toBe(false);
+  });
+  async function vaultWith(page: Page, names: string[], damaged: number) {
+    const { username, password } = await createVault(page);
+    for (const name of names) {
+      const before = await page.getByTestId("holding").count();
+      await addHolding(page, name, "100");
+      await expect(page.getByTestId("holding")).toHaveCount(before + 1);
+    }
+    await damageRecords(page, damaged);
+    await lock(page);
+    await signIn(page, username, password);
+    await expect(page.getByTestId("net-worth")).toBeVisible();
+  }
+
+  test("vault-access / A damaged record does not block the vault / One damaged record", async ({
+    page,
+  }) => {
+    await vaultWith(page, ["Savings", "Car"], 1);
+    await goTo(page, "Holdings");
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    await expect(
+      page.getByTestId("holding").filter({ hasText: "Savings" }),
+    ).toHaveCount(1);
+    await expect(
+      page.getByTestId("holding").filter({ hasText: "Car" }),
+    ).toHaveCount(1);
+    await expect(page.getByText("1 record is damaged")).toBeVisible();
+    await goTo(page, "Overview");
+    await expect(page.getByText("1 record is damaged")).toBeVisible();
+  });
+
+  test("vault-access / A damaged record does not block the vault / Several damaged records", async ({
+    page,
+  }) => {
+    await vaultWith(page, ["Savings"], 2);
+    await goTo(page, "Holdings");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await expect(
+      page.getByTestId("holding").filter({ hasText: "Savings" }),
+    ).toHaveCount(1);
+    await expect(page.getByText("2 records are damaged")).toBeVisible();
+    await goTo(page, "Overview");
+    await expect(page.getByText("2 records are damaged")).toBeVisible();
+  });
+
+  test("vault-access / A damaged record does not block the vault / Nothing damaged", async ({
+    page,
+  }) => {
+    await vaultWith(page, ["Savings"], 0);
+    await goTo(page, "Holdings");
+    await expect(
+      page.getByTestId("holding").filter({ hasText: "Savings" }),
+    ).toHaveCount(1);
+    await expect(page.getByText(/damaged/i)).toHaveCount(0);
   });
 });
