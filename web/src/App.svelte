@@ -1381,7 +1381,6 @@
     {#snippet row(h: Holding)}
       {@const last = lastValue(h)}
       {@const w = worth(vault!, h)}
-      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
       <tr data-testid="holding" class="hrow" onclick={() => openHistory(h)}>
         <th scope="row" class="ind"><button class="plain name" onclick={(e) => { e.stopPropagation(); openHistory(h); }}>{h.name}</button></th>
         <td class="r muted">
