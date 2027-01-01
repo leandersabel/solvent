@@ -274,6 +274,10 @@
   });
 
   function resetScreens() {
+    // Overwrite before dropping, so no reactive source keeps a typed value alive.
+    for (const k of Object.keys(upValues)) upValues[k] = "";
+    for (const k of Object.keys(upRates)) upRates[k] = "";
+    for (const k of Object.keys(recBase)) recBase[k] = "";
     upValues = {};
     upRates = {};
     upTouched = {};
@@ -706,7 +710,10 @@
 
   async function lockVault(announce = true) {
     const open = vault;
-    if (open) await stashDraft(open, { name, value, date, recording: typedRecording() }).catch(() => undefined);
+    // A draft restored but not yet opened is carried forward, so a second lock keeps it.
+    const recording = typedRecording() ?? recDraft ?? undefined;
+    recDraft = null;
+    if (open) await stashDraft(open, { name, value, date, recording }).catch(() => undefined);
     vault = null;
     forgetMarkets();
     password = "";
