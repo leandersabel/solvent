@@ -355,7 +355,9 @@ def create_app() -> Flask:
         ).fetchone()
         if row is None:
             return jsonify({"salt": fake_salt(username), "kdf": CURRENT_KDF})
-        return jsonify({"salt": row["salt"], "kdf": _stored_kdf(row["kdf"])})
+        # An account of an earlier version looks like any other: the browser does not need its version to sign in.
+        kdf = {**_stored_kdf(row["kdf"]), "v": CURRENT_KDF["v"]}
+        return jsonify({"salt": row["salt"], "kdf": kdf})
 
     @app.post("/api/invite/check")
     def invite_check() -> Response:

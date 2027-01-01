@@ -17,7 +17,6 @@ import {
   toB64,
   unwrapDataKey,
   validKdf,
-  type Kdf,
   type Keys,
   type Login,
 } from "./crypto";
@@ -208,13 +207,15 @@ export async function createAdmin(
   });
 }
 
-/** The ways a password may be written: as typed, and in each normal form. */
-function spellings(password: string, kdf: Kdf): string[] {
-  if (kdf.v >= 2) return [password];
+/**
+ * The ways a password may be written, the normalized one first. Every account gets the same tries,
+ * so an earlier account cannot be told from an unknown username by the requests made.
+ */
+function spellings(password: string): string[] {
   return [
     ...new Set([
-      password,
       password.normalize("NFKC"),
+      password,
       password.normalize("NFC"),
       password.normalize("NFD"),
     ]),
@@ -233,9 +234,13 @@ export async function openVault(
   let keys: Keys | null = null;
   let answer: Awaited<ReturnType<typeof api.login>> | null = null;
   // An earlier account took the password as typed, so the form the device writes today may differ.
-  const tries = spellings(password, kdf);
+  const tries = spellings(password);
   for (const spelling of tries) {
-    const tried = await deriveKeys(argon, spelling, fromB64(salt), kdf);
+    // Version 1 takes the text as given. Version 2 equals it for the normalized text.
+    const tried = await deriveKeys(argon, spelling, fromB64(salt), {
+      ...kdf,
+      v: 1,
+    });
     try {
       answer = await api.login(username, tried.auth);
       keys = tried;
