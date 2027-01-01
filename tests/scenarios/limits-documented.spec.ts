@@ -102,7 +102,7 @@ function inviteToken(s: Server): string {
 }
 
 async function register(s: Server): Promise<Account> {
-  const account = {
+  const account: Account = {
     username: `lim${randomBytes(6).toString("hex")}`,
     authKey: randomBytes(32).toString("base64"),
   };
