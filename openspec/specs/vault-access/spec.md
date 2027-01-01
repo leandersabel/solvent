@@ -516,6 +516,11 @@ Solvent SHALL let a signed-in user change their password after entering the curr
 - **WHEN** the user changes the password
 - **THEN** no request the browser sends contains the old or the new password
 
+#### Scenario: Replaced sign-in
+- **GIVEN** a browser tab with the vault of one account open, in which another sign-in, of a second account, has replaced the browser's sign-in
+- **WHEN** the tab sends a password change with the right current password of the first account
+- **THEN** the server refuses it with the status 409, and neither account's password is changed
+
 ### Requirement: Deleting the account
 Solvent SHALL let a signed-in user delete their account after entering their password and confirming. Deleting MUST remove everything in the account at once, end all its sign-ins and keep nothing in reserve.
 
