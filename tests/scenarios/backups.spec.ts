@@ -15,6 +15,8 @@ import {
   closeHistory,
   createVault,
   damageRecords,
+  removeStoredRecord,
+  INTEGRITY_NOTICE,
   dimensionEl,
   downloadBackup,
   figure,
@@ -577,5 +579,27 @@ test.describe("backups", () => {
     await closeAccount(page);
     await expectHoldings(page, ["Savings"]);
     await expect(page.getByText(/damaged/i)).toHaveCount(0);
+  });
+
+  test("backups / A restore leaves the vault consistent / Restore into a vault with missing records", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    const backup = await makeBackup(browser, baseURL, { Savings: "1250" });
+    const { username, password } = await createVault(page);
+    await addHolding(page, "Car", "9000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await lock(page);
+    removeStoredRecord(username, "holding");
+    await signIn(page, username, password);
+    await expect(page.getByTestId("net-worth")).toBeVisible();
+    await expect(page.getByText("1 record is missing.")).toBeVisible();
+
+    await restoreBackup(page, backup.file, backup.password);
+    await expect(page.getByRole("status")).toContainText("Backup restored");
+    await closeAccount(page);
+    await expectHoldings(page, ["Savings"]);
+    await expect(page.getByText(INTEGRITY_NOTICE)).toHaveCount(0);
   });
 });

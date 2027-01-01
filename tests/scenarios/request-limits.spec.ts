@@ -318,6 +318,49 @@ test.describe("vault-access", () => {
     });
   });
 
+  test("vault-access / Request bodies are limited / Large list with one record", async () => {
+    await withServer({}, async (s) => {
+      const a = await register(s);
+      const body = JSON.stringify({
+        ...record("list-record-1", "holding", 1, "kept"),
+        manifest: {
+          data: randomBytes(900 * 1024).toString("base64"),
+          base: 0,
+        },
+      });
+      expect(body.length).toBeGreaterThan(MIB);
+      const res = await fetch(`${s.base}/api/records/list-record-1`, {
+        method: "PUT",
+        headers: { ...JSON_HEADERS, Cookie: a.cookie },
+        body,
+      });
+      expect(res.status).toBe(200);
+      expect(recordState(s, a)).toMatch(/^\(1, /);
+    });
+  });
+
+  test("vault-access / Request bodies are limited / Large body to save one record without a sign-in", async () => {
+    await withServer({}, async (s) => {
+      const a = await register(s);
+      const before = recordState(s, a);
+      const res = await fetch(`${s.base}/api/records/big-record-1`, {
+        method: "PUT",
+        headers: JSON_HEADERS,
+        body: JSON.stringify(
+          record("big-record-1", "holding", 1, "x".repeat(MIB)),
+        ),
+      });
+      expect([401, 413]).toContain(res.status);
+      expect(recordState(s, a)).toBe(before);
+      expect(
+        sql(
+          s,
+          `print(c.execute("select count(*) from records").fetchone()[0])`,
+        ),
+      ).toBe("0");
+    });
+  });
+
   test("vault-access / Request bodies are limited / Body beyond every limit", async () => {
     test.setTimeout(120_000);
     await withServer({}, async (s) => {

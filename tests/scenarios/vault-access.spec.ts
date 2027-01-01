@@ -21,6 +21,14 @@ import {
   addHoldingIn,
   isoDate,
   damageRecords,
+  copyStorage,
+  putBackStorage,
+  removeStoredRecord,
+  removeStoredList,
+  INTEGRITY_NOTICE,
+  holdingNames,
+  openHistory,
+  closeHistory,
 } from "./helpers";
 
 /** The text of a snapshot of the page's memory, after a garbage collection. */
@@ -1067,5 +1075,235 @@ test.describe("vault-access", () => {
       page.getByTestId("holding").filter({ hasText: "Savings" }),
     ).toHaveCount(1);
     await expect(page.getByText(/damaged/i)).toHaveCount(0);
+  });
+
+  async function reopen(page: Page, username: string, password: string) {
+    await lock(page);
+    await signIn(page, username, password);
+    await expect(page.getByTestId("net-worth")).toBeVisible();
+  }
+
+  async function correctValue(page: Page, name: string, value: string) {
+    const history = await openHistory(page, name);
+    await history
+      .getByTestId("value")
+      .getByRole("button", { name: "Correct" })
+      .click();
+    await history.getByLabel("Value", { exact: true }).fill(value);
+    await history.getByRole("button", { name: "Save correction" }).click();
+    await expect(history.getByTestId("value")).toContainText(value.slice(-2));
+    await closeHistory(page);
+  }
+
+  async function addTwo(page: Page) {
+    const vault = await createVault(page);
+    for (const name of ["Savings", "Car"]) {
+      const before = await page.getByTestId("holding").count();
+      await addHolding(page, name, "100");
+      await expect(page.getByTestId("holding")).toHaveCount(before + 1);
+    }
+    return vault;
+  }
+
+  test("vault-access / Missing, added and replaced records are noticed / Missing record", async ({
+    page,
+  }) => {
+    const { username, password } = await addTwo(page);
+    await lock(page);
+    removeStoredRecord(username, "holding");
+    await signIn(page, username, password);
+    await expect(page.getByTestId("net-worth")).toBeVisible();
+    await expect(page.getByText("1 record is missing.")).toBeVisible();
+    await goTo(page, "Holdings");
+    await expect(page.getByText("1 record is missing.")).toBeVisible();
+  });
+
+  test("vault-access / Missing, added and replaced records are noticed / Added record", async ({
+    page,
+  }) => {
+    const { username, password } = await createVault(page);
+    await addHolding(page, "Savings", "100");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await damageRecords(page, 2);
+    await reopen(page, username, password);
+    await expect(page.getByText("2 records were added.")).toBeVisible();
+    await goTo(page, "Holdings");
+    await expect(page.getByText("2 records were added.")).toBeVisible();
+  });
+
+  test("vault-access / Missing, added and replaced records are noticed / Record replaced by an earlier version", async ({
+    page,
+  }) => {
+    const { username, password } = await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await lock(page);
+    const before = copyStorage(username);
+    await signIn(page, username, password);
+    await expect(page.getByTestId("net-worth")).toBeVisible();
+    await correctValue(page, "Savings", "1100");
+    await lock(page);
+    const after = copyStorage(username);
+    const earlier = after.records
+      .map((r) => ({
+        now: r,
+        then: before.records.find((b) => b[0] === r[0]),
+      }))
+      .find((x) => x.then && x.then[4] !== x.now[4] && x.then[2] !== x.now[2]);
+    expect(earlier).toBeTruthy();
+    putBackStorage(username, {
+      ...after,
+      records: after.records.map((r) =>
+        r[0] === earlier!.now[0] ? earlier!.then! : r,
+      ),
+    });
+    await signIn(page, username, password);
+    await expect(page.getByTestId("net-worth")).toBeVisible();
+    await expect(
+      page.getByText("1 record was replaced by an earlier version."),
+    ).toBeVisible();
+  });
+
+  test("vault-access / Missing, added and replaced records are noticed / Nothing differs", async ({
+    page,
+  }) => {
+    const { username, password } = await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await correctValue(page, "Savings", "1100");
+    await addHolding(page, "Car", "500");
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    const history = await openHistory(page, "Car");
+    await history.getByRole("button", { name: "Delete" }).click();
+    await page.getByRole("button", { name: "Confirm delete" }).click();
+    await goTo(page, "Holdings");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await reopen(page, username, password);
+    await goTo(page, "Holdings");
+    expect(await holdingNames(page)).toHaveLength(1);
+    await expect(page.getByText(INTEGRITY_NOTICE)).toHaveCount(0);
+    await expect(page.getByTestId("integrity")).toHaveCount(0);
+  });
+
+  test("vault-access / Missing, added and replaced records are noticed / Whole earlier state", async ({
+    page,
+  }) => {
+    const { username, password } = await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await lock(page);
+    const copy = copyStorage(username);
+    await signIn(page, username, password);
+    await expect(page.getByTestId("net-worth")).toBeVisible();
+    await addHolding(page, "Car", "500");
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    await lock(page);
+    putBackStorage(username, copy);
+    await signIn(page, username, password);
+    await expect(page.getByTestId("net-worth")).toBeVisible();
+    await goTo(page, "Holdings");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await expect(page.getByText(INTEGRITY_NOTICE)).toHaveCount(0);
+    await expect(page.getByTestId("integrity")).toHaveCount(0);
+  });
+
+  test("vault-access / A change and the list are stored together / Two devices save at the same time", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    const { username, password } = await createVault(page);
+    const other = await freshPage(browser, baseURL);
+    await other.goto("/");
+    await signIn(other, username, password);
+    await expect(other.getByTestId("net-worth")).toBeVisible();
+    await Promise.all([
+      addHolding(page, "Savings", "100"),
+      addHolding(other, "Car", "200"),
+    ]);
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(other.getByRole("alert")).toHaveCount(0);
+    await reopen(page, username, password);
+    await goTo(page, "Holdings");
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    await expect(
+      page.getByTestId("holding").filter({ hasText: "Savings" }),
+    ).toHaveCount(1);
+    await expect(
+      page.getByTestId("holding").filter({ hasText: "Car" }),
+    ).toHaveCount(1);
+    await expect(page.getByText(INTEGRITY_NOTICE)).toHaveCount(0);
+    await other.context().close();
+  });
+
+  test("vault-access / A change and the list are stored together / Save refused", async ({
+    page,
+  }) => {
+    const { username } = await createVault(page);
+    await addHolding(page, "Savings", "100");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    const before = JSON.stringify(copyStorage(username));
+    await page.route(/\/api\/records\/[^/]+$/, (route) =>
+      route.request().method() === "PUT" ||
+      route.request().method() === "DELETE"
+        ? route.continue({ method: "PUT", postData: "{}" })
+        : route.continue(),
+    );
+    await openAdd(page);
+    await page.getByLabel("Name", { exact: true }).fill("Car");
+    await page.getByLabel("Value", { exact: true }).fill("200");
+    await page.getByRole("button", { name: "Add holding" }).click();
+    await expect(page.getByRole("alert").first()).toBeVisible();
+    expect(JSON.stringify(copyStorage(username))).toBe(before);
+  });
+
+  test("vault-access / A change and the list are stored together / Connection lost after saving", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    const { username, password } = await addTwo(page);
+    let deletes = 0;
+    await page.route(/\/api\/records\/[^/]+$/, (route) => {
+      if (route.request().method() !== "DELETE") return route.continue();
+      deletes++;
+      return deletes === 1 ? route.continue() : route.abort();
+    });
+    const history = await openHistory(page, "Savings");
+    await history.getByRole("button", { name: "Delete" }).click();
+    await page.getByRole("button", { name: "Confirm delete" }).click();
+    await expect.poll(() => deletes).toBeGreaterThanOrEqual(2);
+    await page.waitForTimeout(500);
+    await page.context().close();
+    const again = await freshPage(browser, baseURL);
+    await again.goto("/");
+    await signIn(again, username, password);
+    await expect(again.getByTestId("net-worth")).toBeVisible();
+    await expect(again.getByText(INTEGRITY_NOTICE)).toHaveCount(0);
+    await goTo(again, "Holdings");
+    await expect(again.getByText(INTEGRITY_NOTICE)).toHaveCount(0);
+    await again.context().close();
+  });
+
+  test("vault-access / Existing vaults get their list / Vault without a list", async ({
+    page,
+  }) => {
+    const { username, password } = await createVault(page);
+    await addHolding(page, "Savings", "100");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await lock(page);
+    removeStoredList(username);
+    await signIn(page, username, password);
+    await expect(page.getByTestId("net-worth")).toBeVisible();
+    await goTo(page, "Holdings");
+    await expect(
+      page.getByTestId("holding").filter({ hasText: "Savings" }),
+    ).toHaveCount(1);
+    await expect(page.getByText(INTEGRITY_NOTICE)).toHaveCount(0);
+    await lock(page);
+    removeStoredRecord(username, "holding");
+    await signIn(page, username, password);
+    await expect(page.getByTestId("net-worth")).toBeVisible();
+    await expect(page.getByText("1 record is missing.")).toBeVisible();
   });
 });
