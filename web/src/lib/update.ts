@@ -61,3 +61,26 @@ export function resultingNetWorth(
       prev === undefined ? null : shownChange(net, netWorthOn(vault, prev)),
   };
 }
+
+/**
+ * The change in the main currency that the typed entry of one holding causes, or null while the
+ * entry does not count yet (empty, not a number, or without the rate it needs).
+ */
+export function entryChange(
+  vault: Vault,
+  holding: Holding,
+  values: Record<string, string | undefined>,
+  rates: Record<string, string | undefined>,
+  date: string,
+): bigint | null {
+  const typed = (values[holding.id] ?? "").trim();
+  if (!typed || parseValue(typed) === null) return null;
+  if (holding.archived && !holding.values.some((v) => v.date === date))
+    return null;
+  const unit = unitOf(vault, holding);
+  if (unit !== vault.currency && parseRate(rates[unit] ?? "") === null)
+    return null;
+  const alone = { ...vault, holdings: [holding] };
+  const before = netWorthOn(alone, date);
+  return shownChange(resultingNetWorth(alone, values, rates, date).net, before);
+}

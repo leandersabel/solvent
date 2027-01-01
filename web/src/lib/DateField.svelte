@@ -146,7 +146,9 @@
 <style>
   .datefield { position: relative; display: flex; flex-direction: column; gap: 0.25rem; }
   .datefield-row { display: flex; gap: 0.5rem; align-items: center; }
-  .datefield-row input { flex: 1; min-width: 0; }
+  .datefield-row input { flex: 1; min-width: 0; font: inherit; font-size: 14px; min-height: 32px; padding: 0 8px; border: 1px solid var(--border, #9fbfc7); border-radius: 6px; color: var(--ink, #0b3b47); background: #fff; }
+  .datefield > label { font-size: 14px; color: var(--muted, #456c77); }
+  .datefield-row > button { font: inherit; font-size: 14px; min-height: 32px; padding: 0 12px; border: 1px solid var(--border, #9fbfc7); border-radius: 6px; background: transparent; color: var(--ink, #0b3b47); cursor: pointer; }
   .calendar { position: absolute; top: 100%; left: 0; z-index: 10; width: min(19rem, calc(100vw - 2rem)); padding: 0.75rem; background: var(--surface, #fff); border: 1px solid var(--line, #ccc); border-radius: 0.5rem; box-shadow: 0 4px 16px rgb(0 0 0 / 0.15); }
   .cal-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem; }
   table { width: 100%; border-collapse: collapse; text-align: center; }

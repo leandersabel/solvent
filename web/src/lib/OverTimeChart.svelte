@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import type { ChartData } from "./chart";
   import { DEBT_FILL } from "./chart";
   import { formatDate } from "./display";
@@ -13,10 +14,13 @@
     currency: string;
     mark: string;
     order: DateOrder;
+    /** Shown first in the row of choices. */
+    lead?: Snippet;
   }
-  let { data, dimensions, splitId, onsplit, currency, mark, order }: Props = $props();
+  let { data, dimensions, splitId, onsplit, currency, mark, order, lead }: Props = $props();
 
-  const H = 340;
+  let boxHeight = $state(340);
+  const H = $derived(Math.max(260, boxHeight));
   const TOP = 16;
   const BOTTOM = 56;
   const LEFT = 64;
@@ -169,6 +173,8 @@
 
 <section class="chart" aria-label="Chart of net worth">
   <div class="controls">
+    {#if lead}<div class="lead">{@render lead()}</div>{/if}
+    <div class="right">
     <div role="group" aria-label="Chart" class="choice">
       <button type="button" aria-pressed={!net} onclick={() => (net = false)}>Assets and debts</button>
       <button type="button" aria-pressed={net} onclick={() => (net = true)}>Net worth only</button>
@@ -181,8 +187,9 @@
         </select>
       </label>
     {/if}
+    </div>
   </div>
-  <div class="box" bind:clientWidth={width}>
+  <div class="box" bind:clientWidth={width} bind:clientHeight={boxHeight}>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
     <svg
       data-testid="chart"
@@ -267,12 +274,42 @@
 </section>
 
 <style>
+  .chart {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+  }
   .controls {
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
-    gap: 12px;
+    align-items: center;
+    gap: 10px 16px;
     margin-bottom: 12px;
+  }
+  .right {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 16px;
+  }
+  .lead {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 16px;
+  }
+  .lead :global(.period),
+  .lead :global(.range) {
+    margin: 0;
+  }
+  label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: #456c77;
+    font-size: 14px;
   }
   .choice {
     display: flex;
@@ -284,8 +321,8 @@
     border: 0;
     background: transparent;
     color: #0b3b47;
-    min-height: 44px;
-    padding: 0 16px;
+    min-height: 32px;
+    padding: 0 12px;
     font-size: 14px;
     cursor: pointer;
   }
@@ -297,7 +334,13 @@
   .box {
     position: relative;
     width: 100%;
-    height: 340px;
+    flex: 1 1 0;
+    min-height: 260px;
+  }
+  @media (pointer: coarse) {
+    .choice button {
+      min-height: 44px;
+    }
   }
   svg {
     display: block;
@@ -324,7 +367,7 @@
   }
   summary {
     cursor: pointer;
-    min-height: 44px;
+    min-height: 32px;
     display: flex;
     align-items: center;
     text-decoration: underline;
