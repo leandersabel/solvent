@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { STRONG, databaseText, expect, invite, test } from "./fixtures";
 import {
   addHolding,
@@ -14,6 +15,22 @@ import {
   openAccount,
   closeAccount,
 } from "./helpers";
+
+/** The text of a snapshot of the page's memory, after a garbage collection. */
+async function heapText(page: Page): Promise<string> {
+  const cdp = await page.context().newCDPSession(page);
+  const chunks: string[] = [];
+  cdp.on("HeapProfiler.addHeapSnapshotChunk", (e) => chunks.push(e.chunk));
+  try {
+    await cdp.send("HeapProfiler.collectGarbage");
+    await cdp.send("HeapProfiler.takeHeapSnapshot", {
+      reportProgress: false,
+    });
+  } finally {
+    await cdp.detach();
+  }
+  return chunks.join("");
+}
 
 const CONFIRM = "I understand that a lost password cannot be recovered";
 
@@ -869,5 +886,59 @@ test.describe("vault-access", () => {
     await page.goto("about:blank");
     await page.goBack();
     expect(page.url()).not.toContain(token);
+  });
+
+  test("vault-access / A locked vault leaves nothing readable in memory / Memory after a lock", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Memory holding", "6419");
+    // The snapshot can see such text while the vault is open.
+    expect((await heapText(page)).includes("Memory holding")).toBe(true);
+    await lock(page);
+    const heap = await heapText(page);
+    expect(heap.includes("Memory holding")).toBe(false);
+    expect(heap.includes("6419")).toBe(false);
+  });
+
+  test("vault-access / A locked vault leaves nothing readable in memory / Memory after creating a vault", async ({
+    page,
+  }) => {
+    const password = `amber kettle ${uniqueName("")} drifts over nine hills`;
+    await page.goto(invite());
+    await fillCreateForm(page, {
+      username: uniqueName(),
+      password,
+      currency: "CHF",
+    });
+    // The snapshot can see such text while it is typed.
+    expect((await heapText(page)).includes(password)).toBe(true);
+    await page.getByLabel(CONFIRM).check();
+    await page.getByRole("button", { name: "Create vault" }).click();
+    await expect(page.getByTestId("net-worth")).toBeVisible();
+    await lock(page);
+    expect((await heapText(page)).includes(password)).toBe(false);
+  });
+
+  test("vault-access / A locked vault leaves nothing readable in memory / Memory after changing the password", async ({
+    page,
+  }) => {
+    const old = `slate orchard ${uniqueName("")} hums beyond six rivers`;
+    const next = `velvet anchor ${uniqueName("")} rests under four moons`;
+    await createVault(page, { password: old });
+    const account = await openAccount(page);
+    await account.getByLabel("Current password").fill(old);
+    await account.getByLabel("New password").fill(next);
+    // The snapshot can see such text while it is typed.
+    const typed = await heapText(page);
+    expect(typed.includes(old)).toBe(true);
+    expect(typed.includes(next)).toBe(true);
+    await account.getByRole("button", { name: "Change password" }).click();
+    await expect(page.getByRole("status")).toContainText("Password changed");
+    await closeAccount(page);
+    await lock(page);
+    const heap = await heapText(page);
+    expect(heap.includes(old)).toBe(false);
+    expect(heap.includes(next)).toBe(false);
   });
 });
