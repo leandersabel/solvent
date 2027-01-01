@@ -91,7 +91,7 @@ Holdings SHALL hold the list of holdings as a balance sheet, the choice of the d
 - **THEN** the title, the choice of grouping, "Add holding" and "Record values" stand on one line
 
 ### Requirement: Over time
-Over time SHALL be arranged like Overview. One line SHALL hold the net worth at the start and at the end, each with its date, and the change. The next line SHALL hold the choice of period, the choice between the chart of assets and debts and the chart of the net worth alone, and the choice of a split by a dimension. The chart SHALL take the height that is left. The numbers of the chart SHALL follow below as a table that is folded away until the user opens it. Over time SHALL fit a screen of 1280 by 900 pixels without scrolling while the table is folded.
+Over time SHALL be arranged like Overview. One line SHALL hold the net worth at the start and at the end, each with its date, and the change. The next line SHALL hold the choices of period, of chart and of a split by a dimension. The chart SHALL take the height that is left. Its numbers SHALL follow as a table that is folded away until the user opens it. Over time SHALL fit a screen of 1280 by 900 pixels without scrolling while the table is folded.
 
 #### Scenario: Content of Over time
 - **GIVEN** a vault in CHF with a holding "Savings" worth 1000 since 13 months ago and 1800 today
@@ -109,7 +109,7 @@ Over time SHALL be arranged like Overview. One line SHALL hold the net worth at 
 - **THEN** the chart is taller on the second screen than on the first, and neither scrolls
 
 ### Requirement: Settings
-Settings SHALL hold dimensions, the way dates and numbers are written, the password, sign-ins, backups and deleting the account, all in one panel, one section below the other. Each section SHALL show its name on the left and its fields on the right. Dimensions and their categories SHALL form one table with "Rename" and "Delete" in each row, and "Add category" in the row of a dimension. The field for a new name SHALL appear only when the user asks for it with "Add dimension", "Add category" or "Rename".
+Settings SHALL hold dimensions, the way dates and numbers are written, the password, sign-ins, backups and deleting the account in one panel, one section below the other, each with its name on the left and its fields on the right. Dimensions and their categories SHALL form one table with "Rename" and "Delete" in each row and "Add category" in the row of a dimension. A field for a new name SHALL appear only on "Add dimension", "Add category" or "Rename".
 
 #### Scenario: Content of Settings
 - **GIVEN** an open vault
@@ -251,7 +251,7 @@ Content SHALL fill the space beside the menu and SHALL stop growing at 1600 pixe
 - **THEN** the content is at most 1600 pixels wide
 
 ### Requirement: Recording on a computer
-On a computer, the recording screen SHALL show the list of recordings on the left and, right of it, the title, the date and the rates on one line above the form, with the form below. Rates that do not fit on the line SHALL wrap below it and stay above the form. The form SHALL give each holding one line with its name, the date and age of its last value, the field with its unit, "Unchanged" where it applies, and the change in the main currency that the entry causes. The result bar SHALL stand at the bottom. The screen SHALL fit the width of a screen of 1280 pixels without scrolling sideways. On a phone the parts SHALL stack. "Change date" and "Delete recording" of an existing recording SHALL stand on the line with the title.
+On a computer, the recording screen SHALL show the list of recordings left of the title, date and rates on one line above the form. The form SHALL give each holding one line with its name, the date and age of its last value, its field with unit, "Unchanged" if it applies and the change in the main currency. "Change date" and "Delete recording" SHALL stand on the title line. The page SHALL fit 1280 pixels and stack on a phone, and rates that do not fit SHALL wrap.
 
 #### Scenario: Side by side
 - **GIVEN** a screen of 1280 by 900 pixels and a vault with two recordings
