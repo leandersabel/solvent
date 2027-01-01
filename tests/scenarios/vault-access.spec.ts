@@ -14,6 +14,8 @@ import {
   menu,
   openAccount,
   closeAccount,
+  pressRecordValues,
+  valueField,
 } from "./helpers";
 
 /** The text of a snapshot of the page's memory, after a garbage collection. */
@@ -691,6 +693,39 @@ test.describe("vault-access", () => {
       expect(dom).not.toContain(secret);
       expect(stored).not.toContain(secret);
     }
+  });
+
+  test("vault-access / Unsaved input survives a lock / Recording input restored", async ({
+    page,
+  }) => {
+    const { username, password } = await createVault(page);
+    await addHolding(page, "Zurich savings", "1000");
+    await pressRecordValues(page);
+    await valueField(page, "Zurich savings").fill("5000");
+    await lock(page);
+    await signIn(page, username, password);
+    await expect(page.getByTestId("net-worth")).toBeVisible();
+    await pressRecordValues(page);
+    await expect(valueField(page, "Zurich savings")).toHaveValue("5000");
+  });
+
+  test("vault-access / Unsaved input survives a lock / Recording input unreadable while locked", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Zurich savings", "1000");
+    await pressRecordValues(page);
+    await valueField(page, "Zurich savings").fill("7318");
+    await lock(page);
+    const dom = await page.evaluate(() => {
+      const values = Array.from(document.querySelectorAll("input,textarea"))
+        .map((e) => (e as HTMLInputElement).value)
+        .join("\n");
+      return `${document.documentElement.outerHTML}\n${values}`;
+    });
+    const stored = await browserStorageDump(page);
+    expect(dom).not.toContain("7318");
+    expect(stored).not.toContain("7318");
   });
 
   test("vault-access / Unsaved input survives a lock / Another vault", async ({
