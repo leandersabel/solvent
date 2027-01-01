@@ -16,6 +16,10 @@ import {
   closeAccount,
   pressRecordValues,
   valueField,
+  rateField,
+  mockRates,
+  addHoldingIn,
+  isoDate,
 } from "./helpers";
 
 /** The text of a snapshot of the page's memory, after a garbage collection. */
@@ -698,34 +702,67 @@ test.describe("vault-access", () => {
   test("vault-access / Unsaved input survives a lock / Recording input restored", async ({
     page,
   }) => {
-    const { username, password } = await createVault(page);
+    const mock = await mockRates(page);
+    const { username, password } = await createVault(page, {
+      currency: "CHF",
+    });
+    mock.table = { CHF: "0.9", USD: "1" };
+    await addHoldingIn(page, "Brokerage", "1", "USD", "0.9", isoDate(-10));
     await addHolding(page, "Zurich savings", "1000");
     await pressRecordValues(page);
     await valueField(page, "Zurich savings").fill("5000");
+    await valueField(page, "Brokerage").fill("5678");
+    await rateField(page, "USD").fill("0.8731");
+    await lock(page);
+    await signIn(page, username, password);
+    await expect(page.getByTestId("net-worth")).toBeVisible();
+    // A second lock before the recording is opened keeps the input too.
     await lock(page);
     await signIn(page, username, password);
     await expect(page.getByTestId("net-worth")).toBeVisible();
     await pressRecordValues(page);
     await expect(valueField(page, "Zurich savings")).toHaveValue("5000");
+    await expect(valueField(page, "Brokerage")).toHaveValue("5678");
+    await expect(rateField(page, "USD")).toHaveValue("0.8731");
   });
 
   test("vault-access / Unsaved input survives a lock / Recording input unreadable while locked", async ({
     page,
   }) => {
-    await createVault(page);
+    const mock = await mockRates(page);
+    const { username, password } = await createVault(page, {
+      currency: "CHF",
+    });
+    mock.table = { CHF: "0.9", USD: "1" };
+    await addHoldingIn(page, "Brokerage", "1", "USD", "0.9", isoDate(-10));
     await addHolding(page, "Zurich savings", "1000");
     await pressRecordValues(page);
-    await valueField(page, "Zurich savings").fill("7318");
+    await valueField(page, "Zurich savings").fill("7318264");
+    await valueField(page, "Brokerage").fill("6249817");
+    await rateField(page, "USD").fill("0.86451937");
+    const secrets = ["7318264", "6249817", "0.86451937"];
+    const unreadable = async () => {
+      const dom = await page.evaluate(() => {
+        const values = Array.from(document.querySelectorAll("input,textarea"))
+          .map((e) => (e as HTMLInputElement).value)
+          .join("\n");
+        return `${document.documentElement.outerHTML}\n${values}`;
+      });
+      const stored = await browserStorageDump(page);
+      const heap = await heapText(page);
+      for (const secret of secrets) {
+        expect(dom).not.toContain(secret);
+        expect(stored).not.toContain(secret);
+        expect(heap.includes(secret), `heap has ${secret}`).toBe(false);
+      }
+    };
     await lock(page);
-    const dom = await page.evaluate(() => {
-      const values = Array.from(document.querySelectorAll("input,textarea"))
-        .map((e) => (e as HTMLInputElement).value)
-        .join("\n");
-      return `${document.documentElement.outerHTML}\n${values}`;
-    });
-    const stored = await browserStorageDump(page);
-    expect(dom).not.toContain("7318");
-    expect(stored).not.toContain("7318");
+    await unreadable();
+    // Unlocked and locked again without opening the recording.
+    await signIn(page, username, password);
+    await expect(page.getByTestId("net-worth")).toBeVisible();
+    await lock(page);
+    await unreadable();
   });
 
   test("vault-access / Unsaved input survives a lock / Another vault", async ({
