@@ -672,6 +672,8 @@
     password = "";
     name = value = "";
     date = today();
+    // The engine keeps the text of the last regular expression match, such as a typed value.
+    /^/.test("");
     resetScreens();
     view = "signin";
     history.replaceState(null, "", location.pathname);
@@ -1182,6 +1184,13 @@
       else debts -= u;
     }
     return { assets, debts, net: assets - debts };
+  });
+
+  // Derived values keep their last result while nothing reads them, so a lock
+  // reads them once to let them recompute to empty and drop the vault's data.
+  $effect(() => {
+    if (vault) return;
+    void [active, archived, selected, recList, recDates, recRows, upUnits, upSheet, upResult, upSince, correctingValue, period, startNet, endNet, change, split, chart, balance, groups, totals];
   });
 </script>
 
