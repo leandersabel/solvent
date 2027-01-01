@@ -6,7 +6,7 @@ A self-hosted net worth tracker. Each person keeps their own vault, encrypted so
 
 - Whoever runs the server can change the code it serves, and that code could capture a password.
 - Someone with a copy of the database or a backup can guess passwords for as long as they like. Only the strength of the password protects against that.
-- The server sees when someone signs in, how many records a vault holds, what type each one is (holding, value, rate, dimension or settings) and roughly how large it is, in steps of 256 bytes. Someone who controls the server can also delete records, add records or put back earlier versions of them. Each vault keeps an encrypted list of its records with their versions, and the browser compares it with what the server sends. Solvent then says how many records are missing, were added or were replaced by earlier versions. Bringing back a complete earlier state of the whole vault, records and list together, stays unnoticed.
+- The server sees when someone signs in, how many records a vault holds, what type each one is (holding, value, rate, dimension or settings) and roughly how large it is, in steps of 256 bytes. Someone who controls the server can also delete records, add records or put back earlier versions of them. Each vault keeps an encrypted list of its records with their versions, and the browser compares it with what the server sends. Solvent then says how many records are missing, were added or were replaced by earlier versions. Bringing back a complete earlier state of the whole vault, records and list together, stays unnoticed. So does removing the list: a vault without a readable list gets a new one from its records the next time it is opened.
 
 ## Running it
 

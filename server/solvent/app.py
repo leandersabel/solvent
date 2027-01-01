@@ -31,7 +31,6 @@ MAX_VERSION = 2**53 - 1
 MAX_ACCOUNT_BYTES = 32 * 1024 * 1024
 # Request bodies: most routes need a few fields, saving records needs more.
 BODY_DEFAULT = 16 * 1024
-BODY_RECORD = 128 * 1024
 # Saving or deleting a record carries the whole list of records of the vault.
 MAX_MANIFEST = 6 * 1024 * 1024
 BODY_MANIFEST = 8 * 1024 * 1024
