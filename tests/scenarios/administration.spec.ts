@@ -1068,12 +1068,13 @@ c.commit()`,
     browser,
   }) => {
     await withServer(async (s) => {
-      await createAdmin(s, page);
+      const admin = await createAdmin(s, page);
       await createInvite(page);
       const other = await freshPage(browser, s.base);
       await createVault(other, { username: "anna", link: userLink(s) });
       await other.context().close();
-      await page.reload();
+      await lock(page);
+      await signIn(page, admin.username, admin.password);
       const screen = page.getByTestId("admin-screen");
       await expect(screen).toBeVisible();
       await expect(page.getByRole("navigation")).toHaveCount(0);

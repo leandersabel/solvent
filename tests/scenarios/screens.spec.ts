@@ -1105,6 +1105,7 @@ test.describe("screens", () => {
   test("screens / Over time / Figures on one line", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await savingsVault(page);
+    await defineDimensions(page, { Liquidity: ["Cash"] });
     await openOverTime(page);
     const start = await box(page.getByTestId("start-net-worth"));
     const end = await box(page.getByTestId("end-net-worth"));
@@ -1292,9 +1293,9 @@ test.describe("screens", () => {
     const date = await box(recordingDate(page));
     const rate = await box(rateField(page, "USD"));
     onOneLine(title, date, rate);
-    const formBox = await box(form);
+    const firstRow = await box(form.getByTestId("update-row").first());
     for (const b of [title, date, rate])
-      expect(b.y + b.height).toBeLessThanOrEqual(formBox.y + 1);
+      expect(b.y + b.height).toBeLessThanOrEqual(firstRow.y + 1);
   });
 
   test("screens / Recording on a computer / Many rates wrap", async ({
@@ -1321,14 +1322,14 @@ test.describe("screens", () => {
     await expect(page.getByTestId("holding")).toHaveCount(units.length + 1);
     const form = await openUpdate(page);
     const title = await box(page.getByTestId("recording-title"));
-    const formBox = await box(form);
+    const firstRow = await box(form.getByTestId("update-row").first());
     const rates = page.getByTestId("rates");
     const fields = rates.locator("input");
     expect(await fields.count()).toBeGreaterThanOrEqual(7);
     let wrapped = 0;
     for (let i = 0; i < (await fields.count()); i++) {
       const b = (await fields.nth(i).boundingBox())!;
-      expect(b.y + b.height).toBeLessThanOrEqual(formBox.y + 1);
+      expect(b.y + b.height).toBeLessThanOrEqual(firstRow.y + 1);
       if (b.y >= title.y + title.height - 1) wrapped++;
     }
     expect(wrapped).toBeGreaterThan(0);
