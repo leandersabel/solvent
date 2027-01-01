@@ -1,6 +1,7 @@
 """Command line: `solvent serve` and `solvent invite`."""
 
 import argparse
+import logging
 import os
 import sys
 from typing import Any
@@ -58,6 +59,8 @@ def main() -> None:
     if not os.environ.get("SOLVENT_SECRET"):
         sys.exit("SOLVENT_SECRET must be set: choose a long random string.")
     app = create_app()
+    # Under a flood waitress warns on almost every request, which fills the log and slows the server.
+    logging.getLogger("waitress.queue").setLevel(logging.ERROR)
     # One process with threads. The server writes no access log, so no client address is kept.
     serve(
         app,
