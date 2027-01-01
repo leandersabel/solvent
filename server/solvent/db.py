@@ -74,6 +74,8 @@ def upgrade(conn: sqlite3.Connection) -> None:
         ("sessions", "seen_restores", "seen_restores INTEGER NOT NULL DEFAULT 0"),
         ("accounts", "kdf", "kdf TEXT"),
         ("accounts", "logins", "logins TEXT"),
+        ("accounts", "manifest", "manifest TEXT"),
+        ("accounts", "manifest_seq", "manifest_seq INTEGER NOT NULL DEFAULT 0"),
     ):
         have = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
         if column not in have:

@@ -32,6 +32,9 @@ MAX_ACCOUNT_BYTES = 32 * 1024 * 1024
 # Request bodies: most routes need a few fields, saving records needs more.
 BODY_DEFAULT = 16 * 1024
 BODY_RECORD = 128 * 1024
+# Saving or deleting a record carries the whole list of records of the vault.
+MAX_MANIFEST = 6 * 1024 * 1024
+BODY_MANIFEST = 8 * 1024 * 1024
 BODY_REGISTER = 1024 * 1024
 BODY_ALL_RECORDS = 48 * 1024 * 1024
 RATE_LOOKUPS = 2
@@ -237,8 +240,9 @@ def create_app() -> Flask:
     def body_limit() -> int:
         if request.method == "PUT" and request.path == "/api/records":
             return BODY_ALL_RECORDS if current_account() else BODY_DEFAULT
-        if request.method == "PUT" and request.path.startswith("/api/records/"):
-            return BODY_RECORD
+        saves = request.path.startswith("/api/records/") or request.path == "/api/manifest"
+        if saves and request.method in ("PUT", "DELETE"):
+            return BODY_MANIFEST if current_account() else BODY_DEFAULT
         if request.method == "POST" and request.path == "/api/register":
             return BODY_REGISTER
         return BODY_DEFAULT
@@ -378,6 +382,26 @@ def create_app() -> Flask:
         )
         return rec if ok else None
 
+    def valid_manifest(raw: object, *, base: bool = True) -> Json | None:
+        """The encrypted list of records, with the counter it was made from."""
+        if not isinstance(raw, dict):
+            return None
+        data = raw.get("data")
+        seq = raw.get("base")
+        ok = isinstance(data, str) and 0 < len(data) <= MAX_MANIFEST
+        if base:
+            ok = ok and isinstance(seq, int) and not isinstance(seq, bool) and seq >= 0
+        return raw if ok else None
+
+    def store_manifest(account: str, manifest: Json) -> bool:
+        """Stores the list inside the open transaction. False when it was made from an older one."""
+        cur = conn.execute(
+            "UPDATE accounts SET manifest = ?, manifest_seq = manifest_seq + 1"
+            " WHERE id = ? AND manifest_seq = ?",
+            (manifest["data"], account, manifest["base"]),
+        )
+        return cur.rowcount == 1
+
     @app.post("/api/salt")
     def salt() -> tuple[Response, int] | Response:
         data = body() or {}
@@ -412,6 +436,7 @@ def create_app() -> Flask:
         kdf = _valid_kdf(data.get("kdf"))
         logins = data.get("logins")
         records = data.get("records")
+        manifest = data.get("manifest")
         kind = invites.kind_of(conn, token) if isinstance(token, str) else None
         if kind is None:
             return error("invalid_invite", 403)
@@ -433,6 +458,7 @@ def create_app() -> Flask:
             and kdf is not None
             and isinstance(records, list)
             and len(records) <= 10
+            and (manifest is None or valid_manifest(manifest, base=False) is not None)
         ):
             return error("invalid", 400)
         checked = [valid_record(r) for r in records]
@@ -476,6 +502,11 @@ def create_app() -> Flask:
                     "INSERT INTO records (account_id, id, type, version, schema_version, data) "
                     "VALUES (?, ?, ?, ?, ?, ?)",
                     (account_id, r["id"], r["type"], r["version"], r["schema_version"], r["data"]),
+                )
+            if manifest is not None:
+                conn.execute(
+                    "UPDATE accounts SET manifest = ?, manifest_seq = 1 WHERE id = ?",
+                    (manifest["data"], account_id),
                 )
             conn.execute("COMMIT")
             limits.event("invite used", kind)
@@ -805,7 +836,42 @@ def create_app() -> Flask:
             "SELECT id, type, version, schema_version, data FROM records WHERE account_id = ?",
             (account,),
         ).fetchall()
-        return jsonify({"records": [dict(r) for r in rows]})
+        return jsonify({"records": [dict(r) for r in rows], "manifest": read_manifest(account)})
+
+    def read_manifest(account: str) -> Json | None:
+        row = conn.execute(
+            "SELECT manifest, manifest_seq FROM accounts WHERE id = ?", (account,)
+        ).fetchone()
+        if row is None or row["manifest"] is None:
+            return None
+        return {"data": row["manifest"], "seq": row["manifest_seq"]}
+
+    @app.get("/api/manifest")
+    def get_manifest() -> tuple[Response, int] | Response:
+        account, refused = vault_owner()
+        if refused or account is None:
+            return refused or error("unauthorized", 401)
+        return jsonify({"manifest": read_manifest(account)})
+
+    @app.put("/api/manifest")
+    def seed_manifest() -> tuple[Response, int] | Response:
+        """Gives a vault that has no list its first one."""
+        account, refused = vault_owner()
+        if refused or account is None:
+            return refused or error("unauthorized", 401)
+        manifest = valid_manifest((body() or {}).get("manifest"))
+        if manifest is None:
+            return error("invalid", 400)
+        conn.execute("BEGIN IMMEDIATE")
+        if outdated(account):
+            conn.execute("ROLLBACK")
+            return error("stale", 409)
+        held = conn.execute("SELECT manifest FROM accounts WHERE id = ?", (account,)).fetchone()
+        if held is None or held["manifest"] is not None or not store_manifest(account, manifest):
+            conn.execute("ROLLBACK")
+            return error("manifest_conflict", 409)
+        conn.execute("COMMIT")
+        return jsonify({})
 
     @app.put("/api/records")
     def replace_records() -> tuple[Response, int] | Response:
@@ -821,6 +887,11 @@ def create_app() -> Flask:
         if any(r is None for r in checked):
             return error("invalid", 400)
         good: list[Json] = [r for r in checked if r is not None]
+        manifest = data.get("manifest") if data else None
+        if manifest is not None:
+            manifest = valid_manifest(manifest, base=False)
+            if manifest is None:
+                return error("invalid", 400)
         ids = {r["id"] for r in good}
         if len(ids) != len(good) or not any(r["type"] == "settings" for r in good):
             return error("invalid", 400)
@@ -832,6 +903,10 @@ def create_app() -> Flask:
             return error("stale", 409)
         try:
             conn.execute("UPDATE accounts SET restores = restores + 1 WHERE id = ?", (account,))
+            conn.execute(
+                "UPDATE accounts SET manifest = ?, manifest_seq = manifest_seq + 1 WHERE id = ?",
+                (manifest["data"] if manifest else None, account),
+            )
             see_restores(account)
             conn.execute("DELETE FROM records WHERE account_id = ?", (account,))
             conn.executemany(
@@ -857,6 +932,11 @@ def create_app() -> Flask:
         rec = valid_record(data)
         if rec is None or rec["id"] != record_id:
             return error("invalid", 400)
+        manifest = None
+        if data and data.get("manifest") is not None:
+            manifest = valid_manifest(data["manifest"])
+            if manifest is None:
+                return error("invalid", 400)
         conn.execute("BEGIN IMMEDIATE")
         if outdated(account):
             conn.execute("ROLLBACK")
@@ -885,6 +965,9 @@ def create_app() -> Flask:
             "(account_id, id, type, version, schema_version, data) VALUES (?, ?, ?, ?, ?, ?)",
             (account, record_id, rec["type"], rec["version"], rec["schema_version"], rec["data"]),
         )
+        if manifest is not None and not store_manifest(account, manifest):
+            conn.execute("ROLLBACK")
+            return error("manifest_conflict", 409)
         conn.execute("COMMIT")
         return jsonify({})
 
@@ -895,9 +978,21 @@ def create_app() -> Flask:
             return refused or error("unauthorized", 401)
         if not ID_PATTERN.match(record_id):
             return error("invalid", 400)
+        data = body()
+        manifest = None
+        if data and data.get("manifest") is not None:
+            manifest = valid_manifest(data["manifest"])
+            if manifest is None:
+                return error("invalid", 400)
+        conn.execute("BEGIN IMMEDIATE")
         if outdated(account):
+            conn.execute("ROLLBACK")
             return error("stale", 409)
         conn.execute("DELETE FROM records WHERE account_id = ? AND id = ?", (account, record_id))
+        if manifest is not None and not store_manifest(account, manifest):
+            conn.execute("ROLLBACK")
+            return error("manifest_conflict", 409)
+        conn.execute("COMMIT")
         return jsonify({})
 
     @app.get("/", defaults={"path": "index.html"})
