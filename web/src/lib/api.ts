@@ -23,6 +23,13 @@ export function onWrongAccount(handler: () => void): void {
   onForeignAccount = handler;
 }
 
+let onEnded: (() => void) | null = null;
+
+/** Runs when the server says the sign-in of this tab has ended. */
+export function onSignInEnded(handler: () => void): void {
+  onEnded = handler;
+}
+
 async function call<T>(
   method: string,
   path: string,
@@ -42,6 +49,7 @@ async function call<T>(
   if (!res.ok) {
     const code = json.error ?? "error";
     if (code === "wrong_account") onForeignAccount?.();
+    if (res.status === 401 && code === "unauthorized") onEnded?.();
     throw new ApiError(res.status, code);
   }
   return json;

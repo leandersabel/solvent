@@ -32,6 +32,14 @@ Solvent SHALL let the signed-in user restore a backup file into their vault by e
 - **WHEN** ben restores the file and enters the password of the file
 - **THEN** ben's vault shows what anna's vault held, and ben signs in afterwards with ben's own password
 
+### Requirement: A restore does not outlive its vault
+Solvent MUST NOT bring a vault back after it was locked during a restore.
+
+#### Scenario: Locked during a restore
+- **GIVEN** a backup file, an open vault and a restore that has not finished yet
+- **WHEN** the vault locks and the restore then finishes
+- **THEN** the sign-in screen stays and the page contains no holding name or value
+
 ### Requirement: Restore is all or nothing
 Solvent MUST complete a restore entirely or leave the vault exactly as it was. It MUST check the complete contents of the file before it sends anything, and refuse a file with a missing, added, exchanged or unusable record. After an unclear answer from the server it MUST read the vault again before it says whether the vault was restored. A file made without the list of records MUST still restore.
 

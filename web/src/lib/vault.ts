@@ -1,4 +1,4 @@
-import { api, setOpenAccount } from "./api";
+import { ApiError, api, setOpenAccount } from "./api";
 import { convert, toUnits } from "./money";
 import { loadArgon2id } from "./argon";
 import {
@@ -219,15 +219,21 @@ export async function openVault(
   const answer = await api.login(username, keys.auth);
   const { account_id: accountId, wrapped_key, logins, role } = answer;
   if (role === "admin") return "admin";
-  let key: CryptoKey;
-  if (logins) {
-    key = await openLogin(keys.master, accountId, logins);
-  } else {
-    key = await unwrapDataKey(keys.master, accountId, wrapped_key);
-    // Converted once. If it fails, the next sign-in tries again.
-    void convertEarlier(argon, accountId, password, keys, wrapped_key);
+  try {
+    let key: CryptoKey;
+    if (logins) {
+      key = await openLogin(keys.master, accountId, logins);
+    } else {
+      key = await unwrapDataKey(keys.master, accountId, wrapped_key);
+      // Converted once. If it fails, the next sign-in tries again.
+      void convertEarlier(argon, accountId, password, keys, wrapped_key);
+    }
+    return await loadVault(accountId, key);
+  } catch (e) {
+    // The server took the password, but the vault did not open: end the sign-in.
+    await lock(false);
+    throw e;
   }
-  return loadVault(accountId, key);
 }
 
 /** Gives an account of an earlier version its recorded protection and its way to sign in. */
@@ -728,9 +734,43 @@ export async function deleteAccount(password: string): Promise<void> {
   await api.deleteAccount(keys.auth);
 }
 
-export async function lock(): Promise<void> {
+let signOutPending = false;
+let retryTimer: ReturnType<typeof setInterval> | undefined;
+const tabs =
+  typeof BroadcastChannel === "undefined"
+    ? null
+    : new BroadcastChannel("solvent-lock");
+
+/** Ends the sign-in on the server. A failed attempt is repeated until the connection is back. */
+async function signOut(): Promise<void> {
+  try {
+    await api.logout();
+    signOutPending = false;
+  } catch (e) {
+    // The server answered, so the sign-in is gone already.
+    signOutPending = !(e instanceof ApiError);
+  }
+  if (signOutPending && retryTimer === undefined)
+    retryTimer = setInterval(() => void signOut(), 3000);
+  if (!signOutPending && retryTimer !== undefined) {
+    clearInterval(retryTimer);
+    retryTimer = undefined;
+  }
+}
+if (typeof addEventListener === "function")
+  addEventListener("online", () => {
+    if (signOutPending) void signOut();
+  });
+
+/** Runs when another tab of this browser locked or was closed. */
+export function onOtherTabLocked(handler: () => void): void {
+  if (tabs) tabs.onmessage = () => handler();
+}
+
+export async function lock(announce = true): Promise<void> {
   setOpenAccount(null);
-  await api.logout().catch(() => undefined);
+  if (announce) tabs?.postMessage("lock");
+  await signOut();
 }
 
 export interface Draft {
@@ -768,6 +808,7 @@ export async function takeDraft(vault: Vault): Promise<Draft | null> {
 
 /** Signs out when the page is being left, so it can finish after the page is gone. */
 export function lockOnLeave(): void {
+  tabs?.postMessage("lock");
   void fetch("/api/logout", {
     method: "POST",
     headers: { "X-Solvent-Request": "1", "Content-Type": "application/json" },

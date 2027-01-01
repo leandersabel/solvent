@@ -126,6 +126,31 @@ Solvent SHALL let the user lock an open vault at any moment.
 - **WHEN** the user reloads the page
 - **THEN** Solvent asks for the password again
 
+#### Scenario: Locking without a connection
+- **GIVEN** an open vault and a browser without a connection
+- **WHEN** the user locks the vault and the connection comes back
+- **THEN** the sign-in on the server has ended and the server refuses a request for the vault's records with the status 401
+
+#### Scenario: Opening fails after the password was accepted
+- **GIVEN** a locked vault and a connection over which the vault's records cannot be fetched
+- **WHEN** the user signs in with the right password
+- **THEN** the vault does not open, and the sign-in on the server has ended
+
+#### Scenario: The sign-in ended on the server
+- **GIVEN** an open vault with a holding whose sign-in the server has ended
+- **WHEN** the user records a value and the server answers with the status 401
+- **THEN** the sign-in screen appears and the page contains no holding name or value
+
+#### Scenario: Locking one tab locks the others
+- **GIVEN** the same vault open in two tabs of one browser
+- **WHEN** the user locks it in the first tab
+- **THEN** the second tab shows the sign-in screen without further use, and its page contains no holding name or value
+
+#### Scenario: Closing one tab locks the others
+- **GIVEN** the same vault open in two tabs of one browser
+- **WHEN** the user closes the first tab
+- **THEN** the second tab shows the sign-in screen without further use, and its page contains no holding name or value
+
 ### Requirement: Nothing on the device opens a vault
 Solvent MUST NOT store a password, a key or readable vault contents on the device.
 
@@ -382,11 +407,21 @@ Solvent SHALL read every number of these limits from the operator's settings, wi
 - **THEN** the server refuses the last attempt with the status 429
 
 ### Requirement: An idle vault locks
-Solvent SHALL lock an open vault after 5 minutes without use, and MUST NOT offer a way to switch this off. Typing, clicking, touching and scrolling count as use.
+Solvent SHALL lock an open vault after 5 minutes without use, measured by the clock of the computer so that time the computer spends asleep counts, and MUST NOT offer a way to switch this off. Typing, clicking, touching and scrolling count as use.
 
 #### Scenario: Left idle
 - **GIVEN** an open vault with a holding
 - **WHEN** 5 minutes pass without any use
+- **THEN** the sign-in screen appears and the page contains no holding name or value
+
+#### Scenario: Computer asleep
+- **GIVEN** an open vault with a holding
+- **WHEN** the clock of the computer jumps ahead by 8 hours and a minute passes
+- **THEN** the sign-in screen appears and the page contains no holding name or value
+
+#### Scenario: First use after sleep
+- **GIVEN** an open vault with a holding
+- **WHEN** the clock of the computer jumps ahead by 8 hours and the user clicks in the page
 - **THEN** the sign-in screen appears and the page contains no holding name or value
 
 #### Scenario: Use keeps it open
@@ -406,6 +441,19 @@ Solvent SHALL lock an open vault when the page is closed or left.
 - **GIVEN** an open vault with a holding
 - **WHEN** the user opens another address in the same tab and then returns with the back button
 - **THEN** Solvent asks for the password and the page contains no holding name or value
+
+### Requirement: Nothing of a visit is left behind
+Solvent MUST NOT leave a password typed for a backup in its field after the user leaves Settings, and MUST NOT leave an invite link in the browser's history once the page has opened it.
+
+#### Scenario: Backup password cleared
+- **GIVEN** an open vault and a password typed into "Backup password" in Settings
+- **WHEN** the user leaves Settings and returns
+- **THEN** "Backup password" is empty
+
+#### Scenario: Invite link not kept
+- **GIVEN** an unused invite link
+- **WHEN** a person opens it, the offer to create a vault appears, and the person goes to another address and back
+- **THEN** no address in the tab's history holds the invite link's token
 
 ### Requirement: Unsaved input survives a lock
 Solvent SHALL keep unsaved form input through a lock, MUST keep it unreadable while the vault is locked, and SHALL restore it when the same vault is opened again in the same page.

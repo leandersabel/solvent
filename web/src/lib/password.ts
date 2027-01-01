@@ -5,17 +5,20 @@ import * as en from "@zxcvbn-ts/language-en";
 
 const PRODUCT_WORDS = ["solvent", "net worth", "networth", "vault", "truenas"];
 
-const zxcvbn = new ZxcvbnFactory({
-  translations: en.translations,
-  graphs: common.adjacencyGraphs,
-  dictionary: {
-    ...common.dictionary,
-    ...en.dictionary,
-    ...de.dictionary,
-    // Words from the context of the product (OWASP ASVS 6.1.2).
-    product: PRODUCT_WORDS,
-  },
-});
+/** A new checker for each check, so none keeps a password in memory afterwards. */
+function checker(): ZxcvbnFactory {
+  return new ZxcvbnFactory({
+    translations: en.translations,
+    graphs: common.adjacencyGraphs,
+    dictionary: {
+      ...common.dictionary,
+      ...en.dictionary,
+      ...de.dictionary,
+      // Words from the context of the product (OWASP ASVS 6.1.2).
+      product: PRODUCT_WORDS,
+    },
+  });
+}
 
 export const MIN_LENGTH = 12;
 
@@ -32,6 +35,7 @@ export function passwordProblem(
     (text, word) => text.split(word).join(" "),
     lower,
   ).trim();
+  const zxcvbn = checker();
   if (rest !== lower && zxcvbn.check(rest).score < 3)
     return "The password is too easy to guess.";
   if (
