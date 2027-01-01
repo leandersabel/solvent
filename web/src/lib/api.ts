@@ -94,16 +94,15 @@ export const api = {
   revokeInvite: (id: string) => call<object>("DELETE", `/api/invites/${id}`),
   register: (body: unknown) =>
     call<{ account_id: string }>("POST", "/api/register", body),
-  login: (username: string, auth_keys: string[]) =>
+  login: (username: string, auth_key: string) =>
     call<{
-      matched: number;
       account_id: string;
       wrapped_key: string;
       logins: Login[] | null;
       role: "user" | "admin";
     }>("POST", "/api/login", {
       username,
-      auth_keys,
+      auth_key,
     }),
   account: () =>
     call<{

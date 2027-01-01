@@ -206,21 +206,6 @@ export async function createAdmin(
   });
 }
 
-/**
- * The ways a password may be written, the normalized one first. Every account gets the same tries,
- * so an earlier account cannot be told from an unknown username by the requests made.
- */
-function spellings(password: string): string[] {
-  return [
-    ...new Set([
-      password.normalize("NFKC"),
-      password,
-      password.normalize("NFC"),
-      password.normalize("NFD"),
-    ]),
-  ];
-}
-
 /** Opens a user's vault. For an administrator it returns "admin" and keeps no key. */
 export async function openVault(
   username: string,
@@ -230,21 +215,8 @@ export async function openVault(
   if (!validKdf(kdf)) throw new Error("unusable protection settings");
   checkKdf(kdf);
   const argon = await loadArgon2id();
-  // An earlier account took the password as typed, so the form the device writes today may differ.
-  // One request offers every spelling, so a wrong password counts as one attempt.
-  // Version 1 takes the text as given. Version 2 equals it for the normalized text.
-  const tried: Keys[] = [];
-  for (const spelling of spellings(password)) {
-    tried.push(
-      await deriveKeys(argon, spelling, fromB64(salt), { ...kdf, v: 1 }),
-    );
-  }
-  const answer = await api.login(
-    username,
-    tried.map((t) => t.auth),
-  );
-  const keys: Keys | undefined = tried[answer.matched];
-  if (!keys) throw new Error("not signed in");
+  const keys = await deriveKeys(argon, password, fromB64(salt), kdf);
+  const answer = await api.login(username, keys.auth);
   const { account_id: accountId, wrapped_key, logins, role } = answer;
   if (role === "admin") return "admin";
   let key: CryptoKey;

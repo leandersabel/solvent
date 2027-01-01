@@ -1,9 +1,9 @@
 import type { Argon2id } from "./argon";
 
-/** What a new vault uses. `v` 2 means the password is normalized before use. */
+/** What a new vault uses. The password is normalized before use. */
 export const KDF = { v: 2, m: 65536, t: 3, p: 1 } as const;
 /** What accounts and backups made before the settings were recorded used. */
-export const EARLIER_KDF: Kdf = { v: 1, m: 65536, t: 3, p: 1 };
+export const EARLIER_KDF: Kdf = { v: 2, m: 65536, t: 3, p: 1 };
 const KDF_MAX = { m: 1048576, t: 16, p: 4 } as const;
 
 export interface Kdf {
@@ -24,7 +24,7 @@ export function validKdf(k: unknown): k is Kdf {
   if (!k || typeof k !== "object") return false;
   const x = k as Record<string, unknown>;
   return (
-    (x.v === 1 || x.v === 2) &&
+    x.v === 2 &&
     ["m", "t", "p"].every((n) => Number.isInteger(x[n]) && (x[n] as number) > 0)
   );
 }
@@ -85,8 +85,8 @@ export async function deriveKeys(
   kdf: Kdf = KDF,
 ): Promise<Keys> {
   checkKdf(kdf);
-  // Version 2 writes a letter the same way however the device does.
-  const text = kdf.v >= 2 ? password.normalize("NFKC") : password;
+  // A letter is written the same way however the device does.
+  const text = password.normalize("NFKC");
   const raw = argon2id({
     password: enc.encode(text),
     salt,

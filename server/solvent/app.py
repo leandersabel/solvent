@@ -39,7 +39,6 @@ RATE_FAILED_TTL = 60
 RATE_CACHE_SIZE = 256
 ATTEMPT_WINDOW = 15 * 60
 VERIFY_SLOTS = 4
-MAX_SPELLINGS = 4
 VERIFY_WAIT = 10
 SWEEP_EVERY = 10
 RECORD_TYPES = {"settings", "holding", "value", "rate", "dimension"}
@@ -62,7 +61,7 @@ SAFE_HEADERS = {
 Json = dict[str, Any]
 
 # The protection of accounts made before it was recorded: the password is used as typed.
-EARLIER_KDF = {"v": 1, "m": 65536, "t": 3, "p": 1}
+EARLIER_KDF = {"v": 2, "m": 65536, "t": 3, "p": 1}
 CURRENT_KDF = {"v": 2, "m": 65536, "t": 3, "p": 1}
 KDF_BOUNDS = {"m": (65536, 1048576), "t": (3, 16), "p": (1, 4)}
 MAX_LOGINS = 8
@@ -465,14 +464,8 @@ def create_app() -> Flask:
     def login() -> tuple[Response, int] | Response:
         data = body() or {}
         username = data.get("username")
-        # One sign-in may offer the keys of several spellings of the password. It counts as one attempt.
-        offered = data.get("auth_keys", [data.get("auth_key")])
-        keys = (
-            [_b64_exact(k, 32) for k in offered]
-            if isinstance(offered, list) and 1 <= len(offered) <= MAX_SPELLINGS
-            else [None]
-        )
-        if not isinstance(username, str) or any(k is None for k in keys):
+        key = _b64_exact(data.get("auth_key"), 32)
+        if not isinstance(username, str) or key is None:
             return error("invalid_credentials", 401)
         name = username.strip().lower()[:64]
         address = limits.client_address(
@@ -488,18 +481,11 @@ def create_app() -> Flask:
             "SELECT id, auth_hash, wrapped_key, role, logins FROM accounts WHERE username = ?",
             (name,),
         ).fetchone()
-        checked: bool | None = False
-        matched = 0
-        for matched, key in enumerate(keys):
-            assert key is not None
-            candidate = base64.b64encode(key).decode()
-            checked = verify(row["auth_hash"] if row else decoy, candidate)
-            if checked is None:
-                resp, status = error("busy", 503)
-                resp.headers["Retry-After"] = "10"
-                return resp, status
-            if checked:
-                break
+        checked = verify(row["auth_hash"] if row else decoy, base64.b64encode(key).decode())
+        if checked is None:
+            resp, status = error("busy", 503)
+            resp.headers["Retry-After"] = "10"
+            return resp, status
         # Parallel guesses passed the first check while others were hashing.
         # Look again now that this request holds the turn, so none gets an answer past the limit.
         wait = limiter.retry_after(name, address)
@@ -514,7 +500,6 @@ def create_app() -> Flask:
                 "wrapped_key": row["wrapped_key"],
                 "logins": _stored_logins(row["logins"]),
                 "role": row["role"],
-                "matched": matched,
             }
         )
         start_session(resp, row["id"])

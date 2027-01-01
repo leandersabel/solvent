@@ -113,11 +113,6 @@ Solvent SHALL refuse sign-in for a username after 10 wrong passwords within 15 m
 - **WHEN** someone keeps signing in as "anna" during the refusal
 - **THEN** the refusal ends at the same moment as it would have without those attempts
 
-#### Scenario: Wrong password with an umlaut
-- **GIVEN** an account with the username "anna"
-- **WHEN** the user enters a wrong password that holds the letter "ü" 9 times in the sign-in screen and then the right password
-- **THEN** the vault opens
-
 ### Requirement: Locking a vault
 Solvent SHALL let the user lock an open vault at any moment.
 
@@ -616,6 +611,11 @@ Solvent SHALL convert a vault made by an earlier version once, when the user nex
 - **GIVEN** an account made by an earlier version, with a holding
 - **WHEN** the user signs in with the right password
 - **THEN** the vault shows that holding, the account now holds its protection settings and one way to sign in, and the next sign-in opens the vault as well
+
+#### Scenario: Earlier vault with a password written with separate marks
+- **GIVEN** an account made by an earlier version with a password whose "ü" is written as "u" and a separate mark
+- **WHEN** the user signs in with that password
+- **THEN** Solvent shows the same message as for a wrong password and opens nothing
 
 ### Requirement: A new sign-in replaces the previous one
 Solvent SHALL end the sign-in a browser presents when it signs in again, and every sign-in MUST get a new token. The ended token MUST be refused.

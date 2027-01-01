@@ -56,3 +56,8 @@ Solvent SHALL convert a vault made by an earlier version once, when the user nex
 - **GIVEN** an account made by an earlier version, with a holding
 - **WHEN** the user signs in with the right password
 - **THEN** the vault shows that holding, the account now holds its protection settings and one way to sign in, and the next sign-in opens the vault as well
+
+#### Scenario: Earlier vault with a password written with separate marks
+- **GIVEN** an account made by an earlier version with a password whose "ü" is written as "u" and a separate mark
+- **WHEN** the user signs in with that password
+- **THEN** Solvent shows the same message as for a wrong password and opens nothing
