@@ -113,6 +113,11 @@ Solvent SHALL refuse sign-in for a username after 10 wrong passwords within 15 m
 - **WHEN** someone keeps signing in as "anna" during the refusal
 - **THEN** the refusal ends at the same moment as it would have without those attempts
 
+#### Scenario: Wrong password with an umlaut
+- **GIVEN** an account with the username "anna"
+- **WHEN** the user enters a wrong password that holds the letter "ü" 9 times in the sign-in screen and then the right password
+- **THEN** the vault opens
+
 ### Requirement: Locking a vault
 Solvent SHALL let the user lock an open vault at any moment.
 

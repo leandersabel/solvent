@@ -231,26 +231,21 @@ export async function openVault(
   if (!validKdf(kdf)) throw new Error("unusable protection settings");
   checkKdf(kdf);
   const argon = await loadArgon2id();
-  let keys: Keys | null = null;
-  let answer: Awaited<ReturnType<typeof api.login>> | null = null;
   // An earlier account took the password as typed, so the form the device writes today may differ.
-  const tries = spellings(password);
-  for (const spelling of tries) {
-    // Version 1 takes the text as given. Version 2 equals it for the normalized text.
-    const tried = await deriveKeys(argon, spelling, fromB64(salt), {
-      ...kdf,
-      v: 1,
-    });
-    try {
-      answer = await api.login(username, tried.auth);
-      keys = tried;
-      break;
-    } catch (e) {
-      if (!(e instanceof ApiError && e.code === "invalid_credentials")) throw e;
-      if (spelling === tries.at(-1)) throw e;
-    }
+  // One request offers every spelling, so a wrong password counts as one attempt.
+  // Version 1 takes the text as given. Version 2 equals it for the normalized text.
+  const tried: Keys[] = [];
+  for (const spelling of spellings(password)) {
+    tried.push(
+      await deriveKeys(argon, spelling, fromB64(salt), { ...kdf, v: 1 }),
+    );
   }
-  if (!keys || !answer) throw new Error("not signed in");
+  const answer = await api.login(
+    username,
+    tried.map((t) => t.auth),
+  );
+  const keys: Keys | undefined = tried[answer.matched];
+  if (!keys) throw new Error("not signed in");
   const { account_id: accountId, wrapped_key, logins, role } = answer;
   if (role === "admin") return "admin";
   let key: CryptoKey;
