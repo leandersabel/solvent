@@ -892,13 +892,13 @@ test.describe("vault-access", () => {
     page,
   }) => {
     await createVault(page);
-    await addHolding(page, "Memory holding", "6419");
+    await addHolding(page, "Memory holding", "6419731");
     // The snapshot can see such text while the vault is open.
     expect((await heapText(page)).includes("Memory holding")).toBe(true);
     await lock(page);
     const heap = await heapText(page);
     expect(heap.includes("Memory holding")).toBe(false);
-    expect(heap.includes("6419")).toBe(false);
+    expect(heap.includes("6419731")).toBe(false);
   });
 
   test("vault-access / A locked vault leaves nothing readable in memory / Memory after creating a vault", async ({
