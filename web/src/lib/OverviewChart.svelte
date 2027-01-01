@@ -13,13 +13,14 @@
   }
   let { points, currency, mark, order, open }: Props = $props();
 
-  const H = 300;
   const TOP = 14;
   const BOTTOM = 52;
   const LABELS = 200;
   const GAP = 24;
   const SIDE = 8;
   let width = $state(800);
+  let boxH = $state(300);
+  const H = $derived(Math.max(240, boxH));
 
   const plotRight = $derived(Math.max(120, width - LABELS));
   const lo = $derived(Math.min(0, ...points.map((p) => Number(p.debts))));
@@ -129,7 +130,7 @@
     open();
   }}
 >
-  <div class="box" bind:clientWidth={width}>
+  <div class="box" bind:clientWidth={width} bind:clientHeight={boxH}>
     <svg
       data-testid="chart"
       role="img"
@@ -178,16 +179,20 @@
   .chart-link {
     display: block;
     color: inherit;
+    height: 100%;
+    min-height: 240px;
   }
   .box {
     position: relative;
     width: 100%;
-    height: 300px;
+    height: 100%;
+    min-height: 240px;
+    overflow: hidden;
   }
   .label {
     position: absolute;
     transform: translateY(-50%);
-    font-size: 16px;
+    font-size: 14px;
     line-height: 20px;
     white-space: nowrap;
     color: #0b3b47;
