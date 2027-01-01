@@ -73,6 +73,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The run's own commit can be older than the merge that freed this job.
+          ref: main
           fetch-depth: 0
           # Checkout's own login would win over the app's and cannot push.
           persist-credentials: false
