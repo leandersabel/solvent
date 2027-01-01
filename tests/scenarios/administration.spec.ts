@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { STRONG, expect, test } from "./fixtures";
+import { KDF } from "./registration";
 import {
   addHolding,
   createVault,
@@ -901,7 +902,7 @@ c.commit()`,
             auth_key: key,
             new_auth_key: randomBytes(32).toString("base64"),
             new_salt: randomBytes(16).toString("base64"),
-            wrapped_key: "",
+            new_kdf: KDF,
           },
         });
       for (let i = 0; i < 10; i++)
