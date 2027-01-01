@@ -392,10 +392,40 @@ test.describe("holdings", () => {
     await expect(page.getByTestId("holding")).toHaveCount(1);
     const form = await openUpdate(page);
     await valueField(page, "Savings").fill("1200");
-    await page.getByRole("button", { name: "Save values" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(form).toHaveCount(0);
     await expect(page).toHaveURL(/#\/overview$/);
     await expect.poll(() => figure(page.getByTestId("net-worth"))).toBe("1200");
+  });
+
+  test("holdings / Resulting net worth / Net worth on one line", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await createVault(page);
+    await addHolding(page, "Savings", "1234567");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await openUpdate(page);
+    const bar = page.getByTestId("result-bar");
+    await expect(bar).toBeVisible();
+    const text = bar.getByText("Net worth with these values");
+    const net = page.getByTestId("result-net-worth");
+    const change = page.getByTestId("result-change");
+    const cancel = page.getByRole("button", { name: "Cancel", exact: true });
+    const save = page.getByRole("button", { name: "Save", exact: true });
+    const boxes = [];
+    for (const l of [text, net, change, cancel, save]) {
+      await expect(l).toBeVisible();
+      boxes.push((await l.boundingBox())!);
+    }
+    const mid = (b: { y: number; height: number }) => b.y + b.height / 2;
+    for (const b of boxes)
+      expect(Math.abs(mid(b) - mid(boxes[0]))).toBeLessThanOrEqual(12);
+    const [t, n, c, ca, sa] = boxes;
+    expect(t.x + t.width).toBeLessThanOrEqual(n.x + 1);
+    expect(n.x + n.width).toBeLessThanOrEqual(c.x + 1);
+    expect(c.x + c.width).toBeLessThanOrEqual(ca.x + 1);
+    expect(ca.x + ca.width).toBeLessThanOrEqual(sa.x + 1);
   });
 
   test("holdings / Always in reach / Scrolling a long list", async ({
@@ -419,7 +449,7 @@ test.describe("holdings", () => {
       await expect(locator).toBeInViewport({ ratio: 1 });
     };
     await inView(page.getByTestId("result-net-worth"));
-    await inView(page.getByRole("button", { name: "Save values" }));
+    await inView(page.getByRole("button", { name: "Save", exact: true }));
     await inView(page.getByRole("button", { name: "Cancel", exact: true }));
   });
 
@@ -460,7 +490,7 @@ test.describe("holdings", () => {
     await page.unroute(/\/api\/records/);
     await valueField(page, "Savings").fill("1400");
     await valueField(page, "Mortgage").fill("-470000");
-    await page.getByRole("button", { name: "Save values" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await goTo(page, "Holdings");
     await expect(holdingRow(page, "Savings")).toContainText(/1\D?400/);
     await expect(holdingRow(page, "Mortgage")).toContainText(/470\D?000/);
@@ -1425,7 +1455,7 @@ test.describe("holdings", () => {
     await row.getByRole("button", { name: "Unchanged" }).click();
     await expect(valueField(page, "Savings")).toHaveValue("1000");
     await expect(row.getByRole("button", { name: "Unchanged" })).toHaveCount(0);
-    await page.getByRole("button", { name: "Save values" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page).toHaveURL(/#\/overview$/);
     const rows = await historyTexts(page, "Savings");
     expect(rows).toHaveLength(2);
@@ -1461,7 +1491,7 @@ test.describe("holdings", () => {
     await recordValues(page, { Savings: "1000" });
     await openRecording(page, isoDate());
     await valueField(page, "Savings").fill("");
-    await page.getByRole("button", { name: "Save values" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await goTo(page, "Holdings");
     const text = await holdingRow(page, "Savings").innerText();
     expect(norm(text)).toContain("800");
@@ -1559,7 +1589,7 @@ test.describe("holdings", () => {
     await openUpdate(page);
     await valueField(page, "Savings").fill("1500");
     await fillDate(recordingDate(page), past);
-    await page.getByRole("button", { name: "Save values" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page).toHaveURL(/#\/overview$/);
     const savings = await historyTexts(page, "Savings");
     expect(savings).toHaveLength(1);
@@ -1696,7 +1726,7 @@ test.describe("holdings", () => {
     await expect(page.getByTestId("holding")).toHaveCount(1);
     await openUpdate(page);
     await valueField(page, "Savings").fill("1200");
-    await page.getByRole("button", { name: "Save values" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page).toHaveURL(/#\/overview$/);
     await expect.poll(() => figure(page.getByTestId("net-worth"))).toBe("1200");
   });
@@ -1709,7 +1739,7 @@ test.describe("holdings", () => {
     await expect(page.getByTestId("holding")).toHaveCount(1);
     const form = await openRecording(page, isoDate());
     await valueField(page, "Savings").fill("1100");
-    await page.getByRole("button", { name: "Save values" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(form).toHaveAccessibleName(
       new RegExp(`existing recording.*${isoDate()}`, "i"),
     );

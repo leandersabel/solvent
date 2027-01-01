@@ -164,7 +164,7 @@ export async function openCalendar(field: Locator): Promise<Locator> {
  *   until the user opens it.
  * - The form has a field labelled "Date" (a date field, see below). In an
  *   existing recording a button "Change date" moves the whole recording at
- *   once to the date in the field (no "Save values" needed); a date that has a
+ *   once to the date in the field (no "Save" needed); a date that has a
  *   recording, or one in the future, is refused with an element of role alert.
  * - One row per active holding, plus the archived holdings that have a value in
  *   the recording (testid "update-row", assets before debts), showing the name,
@@ -184,7 +184,7 @@ export async function openCalendar(field: Locator): Promise<Locator> {
  *   beside the table (not necessarily inside the form).
  * - Beside the form: the resulting net worth (testid "result-net-worth") and
  *   its change (testid "result-change", written like "+200", "+0" or "-50", or
- *   without a digit for no change), and the buttons "Save values", "Cancel"
+ *   without a digit for no change), and the buttons "Save", "Cancel"
  *   and, in an existing recording, "Delete recording" (asks for confirmation
  *   with a button "Confirm delete"; Escape cancels).
  * - Saving a new recording leads to Overview, an existing one stays open.
@@ -369,7 +369,7 @@ export async function updateAll(
   for (const [name, value] of Object.entries(values)) {
     await valueField(page, name).fill(value);
   }
-  await page.getByRole("button", { name: "Save values" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   // Saving a new recording leads to Overview; a failure keeps the form with an alert.
   await page.waitForFunction(
     () =>
@@ -828,17 +828,17 @@ export function pastSaturday(): { saturday: string; friday: string } {
 /*
  * UI conventions the scenario tests rely on for dimensions.
  *
- * - Settings holds a section (testid
- *   "dimensions"). In it a form with the accessible name
- *   "Add dimension" has a field labelled "Name" and a button "Add dimension".
- *   Errors and failures appear in an element with role alert.
- * - Each dimension is an element with testid "dimension" showing its name. In
- *   it: buttons "Rename dimension" (shows a field labelled "Name" and a button
- *   "Save name") and "Delete dimension" (shows the buttons "Confirm delete" and
- *   "Cancel"); a field labelled "Category name" and a button "Add category";
- *   each category is an element with testid "category" showing its name, with
- *   the buttons "Rename category" (field "Name" and button "Save name" inside
- *   that category) and "Delete category" (immediate, no confirmation).
+ * - Settings holds a section (testid "dimensions") with one table. Errors and
+ *   failures appear in an element with role alert. A field for a name is shown
+ *   only after asking for it: the button "Add dimension" shows a field labelled
+ *   "Name"; "Add category" (in the row of a dimension) shows a field labelled
+ *   "Category name"; "Rename" shows a field labelled "Name". Enter in such a
+ *   field submits it.
+ * - Each dimension is a group of rows with testid "dimension", its first row
+ *   showing its name and holding the buttons "Rename", "Delete" (asks with
+ *   "Confirm delete" and "Cancel") and "Add category". Each category is a row
+ *   with testid "category" showing its name, with the buttons "Rename" and
+ *   "Delete" (immediate, no confirmation).
  * - The history of a holding (testid "history") holds an element with testid
  *   "filing" with one select per dimension, labelled with the dimension's name,
  *   with the option "Not filed" and one option per category. Choosing an option
@@ -872,15 +872,49 @@ export function dimensionEl(page: Page, name: string): Locator {
     .filter({ hasText: name });
 }
 
+/** The row of a dimension itself (not of its categories) in the dimensions table. */
+export function dimensionRow(page: Page, name: string): Locator {
+  return dimensionEl(page, name).getByRole("row").first();
+}
+
+/** Asks for the field for a new dimension name, types `name` and submits with Enter. */
+export async function typeNewDimension(
+  page: Page,
+  name: string,
+): Promise<Locator> {
+  const section = page.getByTestId("dimensions");
+  await section
+    .getByRole("button", { name: "Add dimension", exact: true })
+    .click();
+  const field = section.getByLabel("Name", { exact: true });
+  await field.fill(name);
+  await field.press("Enter");
+  return section;
+}
+
+/** Asks for the field for a new category of a dimension, types `category` and submits with Enter. */
+export async function typeNewCategory(
+  page: Page,
+  dimension: string,
+  category: string,
+): Promise<void> {
+  await dimensionRow(page, dimension)
+    .getByRole("button", { name: "Add category", exact: true })
+    .click();
+  const field = dimensionEl(page, dimension).getByLabel("Category name", {
+    exact: true,
+  });
+  await field.fill(category);
+  await field.press("Enter");
+}
+
 /** Adds a category to a dimension in the open dimensions section. */
 export async function addCategory(
   page: Page,
   dimension: string,
   category: string,
 ): Promise<void> {
-  const dim = dimensionEl(page, dimension);
-  await dim.getByLabel("Category name", { exact: true }).fill(category);
-  await dim.getByRole("button", { name: "Add category" }).click();
+  await typeNewCategory(page, dimension, category);
 }
 
 /** Adds a dimension with categories in the open dimensions section. */
@@ -889,10 +923,7 @@ export async function addDimension(
   name: string,
   categories: string[] = [],
 ): Promise<void> {
-  const section = page.getByTestId("dimensions");
-  const form = section.getByRole("form", { name: "Add dimension" });
-  await form.getByLabel("Name", { exact: true }).fill(name);
-  await form.getByRole("button", { name: "Add dimension" }).click();
+  await typeNewDimension(page, name);
   await expect(dimensionEl(page, name)).toHaveCount(1);
   for (const category of categories) {
     await addCategory(page, name, category);
@@ -1045,7 +1076,7 @@ export async function recordValues(
   for (const [name, value] of Object.entries(values)) {
     await valueField(page, name).fill(value);
   }
-  await page.getByRole("button", { name: "Save values" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(form).toHaveCount(0);
   await expect(page).toHaveURL(/#\/overview$/);
 }
