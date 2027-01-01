@@ -35,7 +35,7 @@ Every screen of an open vault SHALL show the name Solvent, a menu with Overview,
 - **THEN** the menu stands above the content and not beside it
 
 ### Requirement: Overview
-Overview SHALL be the main screen and open first. It SHALL show the net worth as the largest element, with "Record values" at the top right across from it, one line above the chart with the change and the date it counts from on the left and the choice of period on the right, and the chart without a split. Assets and debts SHALL appear only in the chart. A vault without holdings SHALL show "Add holding" there instead of "Record values". The chart SHALL take the height that is left, and Overview SHALL fit a screen of 1280 by 900 pixels without scrolling.
+Overview SHALL be the main screen and open first, showing the net worth as the largest element, "Record values" at the top right across from it,, and above the chart one line with the change and its start date and the choice of period. Assets and debts SHALL appear only in the chart. A vault without holdings SHALL show "Add holding" instead of "Record values". The chart SHALL take the height that is left, and Overview SHALL fit a screen of 1280 by 900 pixels without scrolling.
 
 #### Scenario: Opens first
 - **GIVEN** a vault with a holding
