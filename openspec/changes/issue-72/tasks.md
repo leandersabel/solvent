@@ -1,6 +1,6 @@
 ## 1. Tests
 
-- [ ] 1.1 Add the scenario tests for the new requirements
+- [x] 1.1 Add the scenario tests for the new requirements
 
 ## 2. Code
 
