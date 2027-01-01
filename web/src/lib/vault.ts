@@ -1,4 +1,12 @@
-import { ApiError, api, setOpenAccount } from "./api";
+import { ApiError, api, setOpenAccount, type StoredRecord } from "./api";
+import {
+  compare,
+  entriesOf,
+  openManifest,
+  sealManifest,
+  type Entry,
+  type Integrity,
+} from "./manifest";
 import { convert, toUnits } from "./money";
 import { loadArgon2id } from "./argon";
 import {
@@ -99,7 +107,66 @@ export interface Vault {
   settingsVersion: number;
   /** How many records could not be read. */
   damaged: number;
+  /** How the records differ from the list the vault keeps. */
+  integrity: Integrity;
+  /** The list of records as the vault keeps it, by record id. */
+  entries: Map<string, Entry>;
+  /** The counter of the list on the server. */
+  manifestSeq: number;
 }
+
+const NOTHING_DIFFERS: Integrity = { missing: 0, added: 0, replaced: 0 };
+
+const indexed = (list: Entry[]) => new Map(list.map((e) => [e.id, e]));
+
+let queue: Promise<unknown> = Promise.resolve();
+
+/** Saves or removes one record together with the new list, one change at a time. */
+function commit(
+  vault: Vault,
+  change: { put: StoredRecord } | { remove: string },
+): Promise<void> {
+  const run = async () => {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const next = new Map(vault.entries);
+      if ("put" in change) {
+        const r = change.put;
+        next.set(r.id, { id: r.id, type: r.type, version: r.version });
+      } else next.delete(change.remove);
+      const manifest = {
+        data: await sealManifest(vault.key, vault.accountId, [
+          ...next.values(),
+        ]),
+        base: vault.manifestSeq,
+      };
+      try {
+        if ("put" in change) await api.put(change.put, manifest);
+        else await api.remove(change.remove, manifest);
+        vault.entries = next;
+        vault.manifestSeq = manifest.base + 1;
+        return;
+      } catch (e) {
+        if (!(e instanceof ApiError) || e.code !== "manifest_conflict") throw e;
+        // Another device saved first. Its list is the base now; only this change is applied to it.
+        const stored = await api.manifest();
+        const list = stored
+          ? await openManifest(vault.key, vault.accountId, stored.data)
+          : null;
+        if (stored && list) {
+          vault.entries = indexed(list);
+          vault.manifestSeq = stored.seq;
+        } else vault.manifestSeq = stored?.seq ?? 0;
+      }
+    }
+    throw new ApiError(409, "manifest_conflict");
+  };
+  const result = queue.then(run, run);
+  queue = result.catch(() => undefined);
+  return result;
+}
+
+const save = (vault: Vault, rec: StoredRecord) => commit(vault, { put: rec });
+const drop = (vault: Vault, id: string) => commit(vault, { remove: id });
 
 /** The unit of a holding. */
 export function unitOf(vault: Vault, h: Holding): string {
@@ -175,6 +242,9 @@ export async function createVault(
     auth_key: keys.auth,
     logins,
     records: [settings],
+    manifest: {
+      data: await sealManifest(key, accountId, entriesOf([settings])),
+    },
   });
   setOpenAccount(accountId);
   return {
@@ -187,6 +257,9 @@ export async function createVault(
     formats: DEFAULT_FORMATS,
     settingsVersion: 1,
     damaged: 0,
+    integrity: NOTHING_DIFFERS,
+    entries: indexed(entriesOf([settings])),
+    manifestSeq: 1,
   };
 }
 
@@ -274,7 +347,14 @@ export async function loadVault(
   key: CryptoKey,
 ): Promise<Vault> {
   setOpenAccount(accountId);
-  const stored = await api.records();
+  const snapshot = await api.snapshot();
+  const stored = snapshot.records;
+  const { list, seq, integrity } = await checkList(
+    accountId,
+    key,
+    stored,
+    snapshot.manifest,
+  );
   let currency = "";
   let formats = DEFAULT_FORMATS;
   let settingsVersion = 1;
@@ -355,6 +435,53 @@ export async function loadVault(
     formats,
     settingsVersion,
     damaged,
+    integrity,
+    entries: indexed(list),
+    manifestSeq: seq,
+  };
+}
+
+/**
+ * Compares the records with the list the vault keeps. A vault without a readable list gets one
+ * from the records it finds, and nothing is said about it.
+ */
+async function checkList(
+  accountId: string,
+  key: CryptoKey,
+  held: StoredRecord[],
+  stored: { data: string; seq: number } | null,
+): Promise<{ list: Entry[]; seq: number; integrity: Integrity }> {
+  let current = stored;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const list = current
+      ? await openManifest(key, accountId, current.data)
+      : null;
+    if (current && list)
+      return {
+        list,
+        seq: current.seq,
+        integrity: compare(list, held),
+      };
+    const found = entriesOf(held);
+    const base = current?.seq ?? 0;
+    try {
+      // Only a vault without a list takes this one. A conflict means another device was first.
+      if (current) break;
+      await api.seedManifest({
+        data: await sealManifest(key, accountId, found),
+        base,
+      });
+      return { list: found, seq: base + 1, integrity: NOTHING_DIFFERS };
+    } catch (e) {
+      if (!(e instanceof ApiError) || e.code !== "manifest_conflict") break;
+      current = await api.manifest().catch(() => null);
+      if (!current) break;
+    }
+  }
+  return {
+    list: entriesOf(held),
+    seq: current?.seq ?? 0,
+    integrity: NOTHING_DIFFERS,
   };
 }
 
@@ -380,7 +507,7 @@ async function putValue(
       value: v.value,
     } satisfies ValueData,
   );
-  await api.put(rec);
+  await save(vault, rec);
 }
 
 async function putHolding(vault: Vault, h: Holding): Promise<void> {
@@ -388,7 +515,8 @@ async function putHolding(vault: Vault, h: Holding): Promise<void> {
   if (h.unit) data.unit = h.unit;
   if (h.archived) data.archived = h.archived;
   if (h.filed && Object.keys(h.filed).length) data.filed = h.filed;
-  await api.put(
+  await save(
+    vault,
     await sealRecord(vault.key, meta(vault, "holding", h.id, h.version), data),
   );
 }
@@ -404,7 +532,8 @@ export async function saveRates(
     const next: Rate = old
       ? { ...old, rate: e.rate, version: old.version + 1 }
       : { id: newId(), ...e, version: 1 };
-    await api.put(
+    await save(
+      vault,
       await sealRecord(vault.key, meta(vault, "rate", next.id, next.version), {
         unit: next.unit,
         date: next.date,
@@ -483,7 +612,7 @@ export async function saveRecording(
   );
   for (const holding of cleared) {
     const old = holding.values.find((v) => v.date === date);
-    if (old) await removeValue(holding, old);
+    if (old) await removeValue(vault, holding, old);
   }
 }
 
@@ -510,7 +639,7 @@ export async function moveRecording(
     setValue(holding, next);
   }
   for (const rate of vault.rates.filter((r) => r.date === from)) {
-    await api.remove(rate.id);
+    await drop(vault, rate.id);
     vault.rates = vault.rates.filter((r) => r.id !== rate.id);
   }
 }
@@ -522,10 +651,10 @@ export async function deleteRecording(
 ): Promise<void> {
   for (const holding of vault.holdings) {
     const old = holding.values.find((v) => v.date === date);
-    if (old) await removeValue(holding, old);
+    if (old) await removeValue(vault, holding, old);
   }
   for (const rate of vault.rates.filter((r) => r.date === date)) {
-    await api.remove(rate.id);
+    await drop(vault, rate.id);
     vault.rates = vault.rates.filter((r) => r.id !== rate.id);
   }
 }
@@ -541,8 +670,12 @@ export async function correctValue(
   setValue(holding, next);
 }
 
-export async function removeValue(holding: Holding, old: Value): Promise<void> {
-  await api.remove(old.id);
+export async function removeValue(
+  vault: Vault,
+  holding: Holding,
+  old: Value,
+): Promise<void> {
+  await drop(vault, old.id);
   holding.values = holding.values.filter((v) => v.id !== old.id);
 }
 
@@ -571,13 +704,17 @@ export async function archiveHolding(
 }
 
 /** Deletes the values first and the holding last, so a failure leaves a holding that can be deleted again. */
-export async function deleteHolding(holding: Holding): Promise<void> {
-  for (const v of holding.values) await api.remove(v.id);
-  await api.remove(holding.id);
+export async function deleteHolding(
+  vault: Vault,
+  holding: Holding,
+): Promise<void> {
+  for (const v of holding.values) await drop(vault, v.id);
+  await drop(vault, holding.id);
 }
 
 async function putDimension(vault: Vault, d: Dimension): Promise<void> {
-  await api.put(
+  await save(
+    vault,
     await sealRecord(vault.key, meta(vault, "dimension", d.id, d.version), {
       name: d.name,
       categories: d.categories,
@@ -623,7 +760,7 @@ export async function deleteDimension(
   vault: Vault,
   d: Dimension,
 ): Promise<void> {
-  await api.remove(d.id);
+  await drop(vault, d.id);
   vault.dimensions = vault.dimensions.filter((x) => x.id !== d.id);
 }
 
@@ -740,7 +877,8 @@ export async function saveFormats(
   formats: Formats,
 ): Promise<void> {
   const version = vault.settingsVersion + 1;
-  await api.put(
+  await save(
+    vault,
     await sealRecord(vault.key, meta(vault, "settings", SETTINGS_ID, version), {
       currency: vault.currency,
       ...formats,

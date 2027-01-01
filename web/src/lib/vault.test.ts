@@ -40,6 +40,8 @@ function make(): { vault: Vault; s: Holding; c: Holding } {
   };
   const vault = {
     accountId: "a",
+    entries: new Map(),
+    manifestSeq: 0,
     currency: "CHF",
     holdings: [s, c],
     rates: [

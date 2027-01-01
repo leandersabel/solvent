@@ -63,6 +63,18 @@ export interface StoredRecord {
   data: string;
 }
 
+/** The encrypted list of records, with the counter the server keeps for it. */
+export interface StoredManifest {
+  data: string;
+  seq: number;
+}
+
+/** The list a change is made from: what was read, and the new list. */
+export interface ManifestChange {
+  data: string;
+  base: number;
+}
+
 export interface OpenInvite {
   id: string;
   expires_at: number;
@@ -133,9 +145,26 @@ export const api = {
     call<{ records: StoredRecord[] }>("GET", "/api/records").then(
       (r) => r.records,
     ),
-  replaceRecords: (records: StoredRecord[]) =>
-    call<object>("PUT", "/api/records", { records }),
-  put: (rec: StoredRecord) =>
-    call<object>("PUT", `/api/records/${rec.id}`, rec),
-  remove: (id: string) => call<object>("DELETE", `/api/records/${id}`),
+  /** The records with the list the server keeps, which is null for a vault without one. */
+  snapshot: () =>
+    call<{ records: StoredRecord[]; manifest: StoredManifest | null }>(
+      "GET",
+      "/api/records",
+    ),
+  manifest: () =>
+    call<{ manifest: StoredManifest | null }>("GET", "/api/manifest").then(
+      (r) => r.manifest,
+    ),
+  /** Gives a vault that has no list its first one. */
+  seedManifest: (manifest: ManifestChange) =>
+    call<object>("PUT", "/api/manifest", { manifest }),
+  replaceRecords: (records: StoredRecord[], manifest: string) =>
+    call<object>("PUT", "/api/records", {
+      records,
+      manifest: { data: manifest },
+    }),
+  put: (rec: StoredRecord, manifest?: ManifestChange) =>
+    call<object>("PUT", `/api/records/${rec.id}`, { ...rec, manifest }),
+  remove: (id: string, manifest?: ManifestChange) =>
+    call<object>("DELETE", `/api/records/${id}`, manifest && { manifest }),
 };
