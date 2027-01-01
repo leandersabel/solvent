@@ -250,6 +250,20 @@ test.describe("vault-access account", () => {
     await other.context().close();
   });
 
+  test("vault-access / Changing the password / Current sign-in gets a new token", async () => {
+    await withServer(async (s) => {
+      const a = await newAccount(s);
+      const res = await changePassword(s, a, a.authKey);
+      expect(res.status).toBe(200);
+      const fresh = res.headers.getSetCookie()[0].split(";")[0];
+      expect(fresh).not.toBe(a.cookie);
+      const records = (cookie: string) =>
+        fetch(`${s.base}/api/records`, { headers: { Cookie: cookie } });
+      expect((await records(a.cookie)).status).toBe(401);
+      expect((await records(fresh)).status).toBe(200);
+    });
+  });
+
   test("vault-access / Changing the password / Wrong current passwords are limited", async () => {
     await withServer(async (s) => {
       const a = await newAccount(s);

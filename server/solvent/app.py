@@ -23,7 +23,7 @@ from . import db, invites, limits, rates
 SESSION_LIFETIME = 12 * 3600
 # A sign-in that makes no request for this long ends. A missing time counts as just used.
 SESSION_IDLE = 30 * 60
-COOKIE = "solvent_session"
+COOKIE = "__Host-solvent_session"
 MAX_RECORD = 64 * 1024
 MAX_RECORDS = 50_000
 MAX_VERSION = 2**53 - 1
@@ -50,6 +50,14 @@ CSP = (
     "img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'self'; "
     "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 )
+
+# Sent with every answer, also those the built-in server writes itself.
+SAFE_HEADERS = {
+    "Content-Security-Policy": CSP,
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+}
 
 Json = dict[str, Any]
 
@@ -241,10 +249,8 @@ def create_app() -> Flask:
 
     @app.after_request
     def headers(resp: Response) -> Response:
-        resp.headers["Content-Security-Policy"] = CSP
-        resp.headers["Strict-Transport-Security"] = "max-age=31536000"
-        resp.headers["X-Content-Type-Options"] = "nosniff"
-        resp.headers["Referrer-Policy"] = "no-referrer"
+        for name, value in SAFE_HEADERS.items():
+            resp.headers[name] = value
         if request.path == "/" or request.path.startswith("/api/"):
             resp.headers["Cache-Control"] = "no-store"
         return resp
@@ -284,6 +290,10 @@ def create_app() -> Flask:
         return account, None
 
     def start_session(resp: Response, account_id: str) -> None:
+        """Ends the sign-in this browser presents and starts one with a new token."""
+        old = request.cookies.get(COOKIE)
+        if old:
+            conn.execute("DELETE FROM sessions WHERE token_hash = ?", (_hash(old),))
         token = secrets.token_urlsafe(32)
         conn.execute(
             "INSERT INTO sessions (token_hash, account_id, expires_at, last_seen_at, seen_restores)"
@@ -516,7 +526,7 @@ def create_app() -> Flask:
         if token:
             conn.execute("DELETE FROM sessions WHERE token_hash = ?", (_hash(token),))
         resp = jsonify({})
-        resp.delete_cookie(COOKIE, path="/")
+        resp.delete_cookie(COOKIE, path="/", secure=True, httponly=True, samesite="Lax")
         return resp
 
     def prove_password(account: str, data: Json) -> tuple[Response, int] | None:
@@ -611,8 +621,23 @@ def create_app() -> Flask:
             conn.execute(
                 "DELETE FROM sessions WHERE account_id = ? AND token_hash != ?", (account, current)
             )
+        # The current sign-in goes on with a new token, keeping its expiry and what it has seen.
+        token = secrets.token_urlsafe(32)
+        conn.execute(
+            "UPDATE sessions SET token_hash = ? WHERE token_hash = ?", (_hash(token), current)
+        )
         conn.execute("COMMIT")
-        return jsonify({})
+        resp = jsonify({})
+        resp.set_cookie(
+            COOKIE,
+            token,
+            max_age=SESSION_LIFETIME,
+            httponly=True,
+            secure=True,
+            samesite="Lax",
+            path="/",
+        )
+        return resp
 
     @app.post("/api/account/password")
     def change_password() -> tuple[Response, int] | Response:
@@ -632,7 +657,7 @@ def create_app() -> Flask:
             return refused
         conn.execute("DELETE FROM accounts WHERE id = ?", (account,))
         resp = jsonify({})
-        resp.delete_cookie(COOKIE, path="/")
+        resp.delete_cookie(COOKIE, path="/", secure=True, httponly=True, samesite="Lax")
         return resp
 
     def administrator() -> tuple[Response, int] | None:
