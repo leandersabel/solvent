@@ -760,7 +760,7 @@ def create_app() -> Flask:
         if refused or account is None:
             return refused or error("unauthorized", 401)
         date = request.args.get("date", "")
-        if set(request.args) != {"date"} or not DATE_PATTERN.match(date):
+        if set(request.args) != {"date"} or not DATE_PATTERN.fullmatch(date):
             return error("invalid", 400)
         now = time.monotonic()
         cached = rate_cache.get(date)

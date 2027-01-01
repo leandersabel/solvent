@@ -457,4 +457,95 @@ test.describe("vault-access rates", () => {
       });
     });
   });
+  test("vault-access / Rate lookups contact only the rate sources / Redirect", async () => {
+    const hits: string[] = [];
+    const target: HttpServer = createServer((req, res) => {
+      hits.push(req.url ?? "");
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ date: "2026-03-06", rates: { USD: 9.9 } }));
+    });
+    await new Promise<void>((r) => target.listen(0, "127.0.0.1", r));
+    const targetPort = (target.address() as { port: number }).port;
+    try {
+      await withSource(0, async (url) => {
+        const redirecting: HttpServer = createServer((_req, res) => {
+          res.statusCode = 302;
+          res.setHeader("Location", `http://127.0.0.1:${targetPort}/elsewhere`);
+          res.end();
+        });
+        await new Promise<void>((r) => redirecting.listen(0, "127.0.0.1", r));
+        const port = (redirecting.address() as { port: number }).port;
+        try {
+          await withServer(
+            {
+              SOLVENT_CURRENCIES_URL: `http://127.0.0.1:${port}/cur/{date}`,
+              SOLVENT_METALS_URL: `${url}/met/{date}`,
+            },
+            async (s) => {
+              const a = await register(s);
+              const res = await fetch(`${s.base}/api/rates?date=2026-03-06`, {
+                headers: { Cookie: a.cookie },
+              });
+              expect(res.status).toBe(200);
+              const text = (await res.text()).toLowerCase();
+              expect(text).toContain("xau");
+              expect(text).not.toContain("usd");
+              expect(hits).toEqual([]);
+            },
+          );
+        } finally {
+          redirecting.closeAllConnections();
+          redirecting.close();
+        }
+      });
+    } finally {
+      target.closeAllConnections();
+      target.close();
+    }
+  });
+
+  test("vault-access / Rate lookups contact only the rate sources / Unusable number", async () => {
+    const bad: HttpServer = createServer((req, res) => {
+      const date = (req.url ?? "").split("/").pop() ?? "";
+      res.setHeader("Content-Type", "application/json");
+      res.end(`{"date": "${date}", "rates": {"USD": 1e80000000, "CHF": 0.95}}`);
+    });
+    await new Promise<void>((r) => bad.listen(0, "127.0.0.1", r));
+    const port = (bad.address() as { port: number }).port;
+    try {
+      await withSource(0, async (url) => {
+        await withServer(
+          {
+            SOLVENT_CURRENCIES_URL: `http://127.0.0.1:${port}/cur/{date}`,
+            SOLVENT_METALS_URL: `${url}/met/{date}`,
+          },
+          async (s) => {
+            const a = await register(s);
+            const res = await fetch(`${s.base}/api/rates?date=2026-03-06`, {
+              headers: { Cookie: a.cookie },
+            });
+            expect(res.status).toBe(200);
+            const text = (await res.text()).toLowerCase();
+            expect(text).toContain("xau");
+            expect(text).not.toContain("usd");
+          },
+        );
+      });
+    } finally {
+      bad.closeAllConnections();
+      bad.close();
+    }
+  });
+
+  test("vault-access / A date is checked whole / Date with a line break", async () => {
+    await withSource(0, async (url) => {
+      await withServer(sources(url), async (s) => {
+        const a = await register(s);
+        const res = await fetch(`${s.base}/api/rates?date=2024-01-02%0A`, {
+          headers: { Cookie: a.cookie },
+        });
+        expect(res.status).toBe(400);
+      });
+    });
+  });
 });
