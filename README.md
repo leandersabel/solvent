@@ -47,3 +47,44 @@ Settings, all optional: `SOLVENT_USER_LIMIT` (10), `SOLVENT_USER_WINDOW` (900 s)
 Behind a reverse proxy, set `TRUSTED_PROXY_ADDRESSES` to the address or network of the proxy (a comma list) and `TRUSTED_PROXY_HOPS` to the number of proxies in front of Solvent (1 when addresses are set). Solvent then reads the client from `X-Forwarded-For`, and only for connections that come from those addresses. Without them every client has the address of the proxy and counts as one connection, and Solvent logs a warning when a forwarded header arrives. Let only the proxy reach port 8000, for example by not publishing it on other interfaces.
 
 The limits apply to anyone who enters wrong passwords: 10 wrong passwords in 15 minutes for one username keep that user from signing in, and from changing their password, for as long as someone goes on, and 30 from one connection refuse that connection. The log names the username or connection that is refused.
+
+Someone who knows a username can keep that user from signing in by entering wrong passwords on purpose, until they stop. To limit this, let only people you trust reach Solvent (a VPN, or a proxy with its own sign-in) and watch the log for locked usernames. Raising `SOLVENT_USER_LIMIT` makes it harder and guessing easier, so change it only knowingly. An account holds at most 10 sign-ins at once, and a new one ends the one unused longest. For the whole server Solvent runs at most 4 password checks at once and answers 503 to one that waits more than 10 seconds.
+
+## Serving over HTTPS
+
+Put Solvent behind a reverse proxy that serves HTTPS with TLS 1.2 or newer and a certificate browsers trust. Give it a hostname of its own, such as `solvent.example.com`, and not a port on a name that other apps share: a browser sends the cookie of one port to every port of the same host, so another app on the same NAS name would receive the session cookie. Publish Solvent's port only to the proxy, for example `127.0.0.1:8000:8000`, so that nobody reaches it without the proxy.
+
+## Outside contacts
+
+The rate lookup contacts two hosts, only when someone records or changes something: `api.frankfurter.dev` for currencies and `cdn.jsdelivr.net` for metals. It follows no redirect. Solvent contacts no other host.
+
+## The log
+
+Solvent writes its log to standard output, without addresses, passwords, keys or tokens. It names events such as sign-ins, failed sign-ins, locks, password changes, invites, accounts created or removed, refused requests and failed rate lookups, with the username where one applies. Solvent keeps no log file and deletes nothing: how long the log lasts is up to Docker or TrueNAS, so set their log rotation to keep it for at least 30 days. The record of wrong passwords that the limits need is kept as keyed hashes and deleted after at most 60 minutes.
+
+## Updates
+
+Dependabot proposes updates of the server and web packages weekly, of the base image daily, and a fix for a known security hole as soon as an advisory exists. Each is tested and merged without delay, and the next nightly build carries it. Pull the new image of your channel within a week of a release that names a security fix, and at least once a month otherwise.
+
+## The data Solvent holds
+
+| Data | How it is protected | What someone with the database sees |
+|---|---|---|
+| Holdings, values, rates, dimensions, settings | AES-256-GCM in the browser with the vault key | The number of records, the type of each (holding, value, rate, dimension or settings), its version and roughly how large it is |
+| Vault key | Wrapped with AES-256-GCM by a key that comes from the password | Only the wrapped key |
+| Password | Argon2id in the browser, then HKDF-SHA-256; the server stores an Argon2id hash of the proof it receives | A hash that cannot be turned back into the password |
+| Username, account id, role, time made | Not encrypted | All four |
+| Sign-ins | Only a SHA-256 hash of the token | When each began and was last used, and the account it belongs to |
+| Wrong passwords and locks | Keyed hashes of the username and of the connection | A hash and a time, never a readable name or address |
+| Invites | Only a SHA-256 hash of the token | The hash, its kind, its expiry and when it was used |
+
+A username has 1 to 64 printable characters, and capital letters do not count. Solvent asks for no email address or phone number and stores no readable IP address.
+
+## Keys and algorithms
+
+- The password goes through Argon2id (64 MiB, 3 passes, 1 lane) in the browser with a random 16-byte salt made when the vault is created. HKDF-SHA-256 splits the result into a master key that stays in the browser and a proof key for the server. The server hashes the proof again with Argon2id.
+- A random 256-bit vault key is made in the browser when the vault is created. The master key wraps it, and the wrapped form is stored on the server. Each record is encrypted with AES-256-GCM and a fresh random nonce.
+- The browser holds keys in memory only. Locking, leaving the page and closing it delete them. Nothing that opens a vault is stored on the device.
+- A password change derives new keys from a new salt and wraps the same vault key anew. Deleting an account deletes its wrapped key and records.
+- A backup file is locked with a key from the password by Argon2id and AES-256-GCM.
+- `SOLVENT_SECRET` keys the hashes of usernames and connections and the decoy salts for usernames that do not exist. It is never stored in the database. Changing it resets those traces and nothing else.

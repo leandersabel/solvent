@@ -66,6 +66,7 @@ EARLIER_KDF = {"v": 2, "m": 65536, "t": 3, "p": 1}
 CURRENT_KDF = {"v": 2, "m": 65536, "t": 3, "p": 1}
 KDF_BOUNDS = {"m": (65536, 1048576), "t": (3, 16), "p": (1, 4)}
 MAX_LOGINS = 8
+MAX_SESSIONS = 10
 MAX_LOGINS_BYTES = 8192
 
 
@@ -307,6 +308,12 @@ def create_app() -> Flask:
         old = request.cookies.get(COOKIE)
         if old:
             conn.execute("DELETE FROM sessions WHERE token_hash = ?", (_hash(old),))
+        # An account holds a limited number of sign-ins: the one unused longest makes room.
+        conn.execute(
+            "DELETE FROM sessions WHERE token_hash IN (SELECT token_hash FROM sessions"
+            " WHERE account_id = ? ORDER BY COALESCE(last_seen_at, 0) DESC LIMIT -1 OFFSET ?)",
+            (account_id, MAX_SESSIONS - 1),
+        )
         token = secrets.token_urlsafe(32)
         conn.execute(
             "INSERT INTO sessions (token_hash, account_id, expires_at, last_seen_at, seen_restores)"
