@@ -405,7 +405,7 @@ Solvent SHALL keep unsaved form input through a lock, MUST keep it unreadable wh
 - **THEN** its form is empty
 
 ### Requirement: Changing the password
-Solvent SHALL let a signed-in user change their password after entering the current one. The new password MUST meet the password strength rule. The vault's contents MUST stay readable with the new password and MUST NOT be readable with the old one. Every other sign-in of the account MUST end, and the current one goes on with a new token while the old token is refused. Wrong current passwords count toward the same sign-in limits as wrong passwords at sign-in. Neither password MUST leave the browser.
+Solvent SHALL let a signed-in user change their password after entering the current one. The new password MUST meet the password strength rule. The vault MUST open with the new password and not with the old one. Every other sign-in MUST end, and the current one goes on with a new token while the old token is refused. Wrong current passwords count toward the sign-in limits. Neither password MUST leave the browser.
 
 #### Scenario: Password changed
 - **GIVEN** an open vault with the holding "Zurich savings"
