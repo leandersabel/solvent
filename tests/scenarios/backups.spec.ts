@@ -573,7 +573,8 @@ test.describe("backups", () => {
     await expect(page.getByText("1 record is damaged")).toBeVisible();
 
     await restoreBackup(page, backup.file, backup.password);
-    await expect(page.getByTestId("settings")).toBeHidden();
+    await expect(page.getByRole("status")).toContainText("Backup restored");
+    await closeAccount(page);
     await expectHoldings(page, ["Savings"]);
     await expect(page.getByText(/damaged/i)).toHaveCount(0);
   });
