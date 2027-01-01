@@ -4,7 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { STRONG, expect, test } from "./fixtures";
-import { asEarlierFile, type BackupDoc } from "./backup-files";
+import { asEarlierFile, asTypedAuthKey, type BackupDoc } from "./backup-files";
 import {
   addHolding,
   downloadBackup,
@@ -147,8 +147,12 @@ function deleteAccount(s: Server, a: Account, authKey: string) {
 /** Runs Python against the server's database and prints what it returns. */
 function sql(s: Server, code: string, ...argv: unknown[]): string {
   return execFileSync(
-    "python3",
+    "uv",
     [
+      "run",
+      "--project",
+      "../server",
+      "python",
       "-c",
       `import sqlite3,sys,json\nargs=json.loads(sys.argv[1])\nc=sqlite3.connect(${JSON.stringify(s.db)},timeout=30)\n${code}\nc.commit()`,
       JSON.stringify(argv),
@@ -636,8 +640,9 @@ test.describe("vault-access account", () => {
       const earlier = await asEarlierFile(doc, apart, true);
       sql(
         s,
-        `c.execute("update accounts set wrapped_key=?, kdf=NULL, logins=NULL where username=?", (args[0], args[1]))`,
+        `from argon2 import PasswordHasher\nc.execute("update accounts set wrapped_key=?, auth_hash=?, kdf=NULL, logins=NULL where username=?", (args[0], PasswordHasher().hash(args[1]), args[2]))`,
         earlier.wrapped_key,
+        await asTypedAuthKey(doc, apart),
         username,
       );
 

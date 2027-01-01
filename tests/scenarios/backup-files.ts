@@ -67,10 +67,10 @@ const EARLIER: Kdf = { v: 2, m: 65536, t: 3, p: 1 };
 async function masterKeyOf(
   doc: BackupDoc,
   password: string,
-  usage: "unwrapKey" | "wrapKey",
+  usage: "unwrapKey" | "wrapKey" | "auth",
   kdf: Kdf = doc.kdf ?? EARLIER,
   asTyped = false,
-): Promise<CryptoKey> {
+): Promise<any> {
   const argon2id = (await setupWasm(
     wasm("simd.wasm"),
     wasm("no-simd.wasm"),
@@ -88,8 +88,24 @@ async function masterKeyOf(
     raw as Uint8Array<ArrayBuffer>,
     "HKDF",
     false,
-    ["deriveKey"],
+    ["deriveKey", "deriveBits"],
   );
+  if (usage === "auth") {
+    return b64(
+      new Uint8Array(
+        await subtle.deriveBits(
+          {
+            name: "HKDF",
+            hash: "SHA-256",
+            salt: new Uint8Array(0),
+            info: enc.encode("solvent auth"),
+          },
+          base,
+          256,
+        ),
+      ),
+    );
+  }
   return subtle.deriveKey(
     {
       name: "HKDF",
@@ -102,6 +118,14 @@ async function masterKeyOf(
     false,
     [usage],
   );
+}
+
+/** The auth key (base64) of the password as typed, as an earlier version derived it. */
+export async function asTypedAuthKey(
+  doc: BackupDoc,
+  password: string,
+): Promise<string> {
+  return masterKeyOf(doc, password, "auth", EARLIER, true);
 }
 
 /** The data key of a backup file of either format, opened with its password. */
