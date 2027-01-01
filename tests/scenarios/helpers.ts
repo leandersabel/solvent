@@ -1447,3 +1447,24 @@ export function calendarDay(calendar: Locator, iso: string): Locator {
     name: new RegExp(`^${Number(iso.slice(8))}\\b`),
   });
 }
+
+/** Stores records that cannot be read in the open vault, as a broken disk would leave them. */
+export async function damageRecords(page: Page, count: number): Promise<void> {
+  for (let i = 0; i < count; i++) {
+    const id = `damaged-${uniqueName("r")}`.slice(0, 40);
+    const response = await page.request.put(`/api/records/${id}`, {
+      headers: {
+        "Content-Type": "application/json",
+        "X-Solvent-Request": "1",
+      },
+      data: {
+        id,
+        type: "value",
+        version: 1,
+        schema_version: 1,
+        data: "bm90IGEgcmVhZGFibGUgcmVjb3Jk",
+      },
+    });
+    expect(response.ok()).toBe(true);
+  }
+}
