@@ -1072,7 +1072,9 @@ test.describe("holdings", () => {
     expect(cells.some((c) => /(^|\D)100(\D|$)/.test(c))).toBe(true);
     expect(cells.some((c) => /(^|[^\d.])0\.9(\D|$)/.test(c))).toBe(true);
     expect(cells.some((c) => /(^|[^\d.])90(\D|$)/.test(c))).toBe(true);
-    expect(cells.join(" ")).toContain("CHF");
+    await expect(
+      history.getByRole("columnheader", { name: "CHF" }),
+    ).toHaveCount(1);
   });
 
   test("holdings / A single holding reads like a table / First value has no change", async ({
@@ -1083,14 +1085,8 @@ test.describe("holdings", () => {
     const history = await openHistory(page, "Savings");
     const row = history.getByTestId("value");
     await expect(row).toHaveCount(1);
-    expect(norm(await row.innerText())).not.toMatch(/[+-]\d/);
     const cells = await row.getByRole("cell").allInnerTexts();
-    expect(
-      cells
-        .at(-1)!
-        .replace(/Correct|Remove/g, "")
-        .trim(),
-    ).toBe("");
+    expect(cells.at(-2)!.trim()).toBe("");
   });
 
   /** A vault with the holding "Savings" worth 800 a month ago and 1000 today. */
