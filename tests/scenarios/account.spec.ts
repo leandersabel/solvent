@@ -469,7 +469,10 @@ test.describe("vault-access account", () => {
     const { username } = await createVault(page);
     const account = await (await page.request.get("/api/account")).json();
     expect(account.kdf).toEqual(CURRENT_KDF);
-    const lookup = await page.request.get(`/api/salt?username=${username}`);
+    const lookup = await page.request.post("/api/salt", {
+      headers: { "X-Solvent-Request": "1" },
+      data: { username },
+    });
     expect((await lookup.json()).kdf).toEqual(CURRENT_KDF);
   });
 
