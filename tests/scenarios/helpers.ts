@@ -1,4 +1,6 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { DB } from "../../web/playwright.config";
 import type { Browser, Locator, Page } from "@playwright/test";
 import { STRONG, expect, invite } from "./fixtures";
 
@@ -1468,3 +1470,70 @@ export async function damageRecords(page: Page, count: number): Promise<void> {
     expect(response.ok()).toBe(true);
   }
 }
+
+/** Runs a Python snippet against the scenario server's database. `argv` is passed as JSON. */
+export function vaultSql(code: string, ...argv: unknown[]): string {
+  return execFileSync(
+    "python3",
+    [
+      "-c",
+      `import sqlite3,sys,json\nargs=json.loads(sys.argv[1])\nc=sqlite3.connect(${JSON.stringify(DB)},timeout=30)\n${code}\nc.commit()`,
+      JSON.stringify(argv),
+    ],
+    { encoding: "utf8" },
+  ).trim();
+}
+
+/** What the server's storage holds for a vault: its records and its list of records. */
+export interface StoredVault {
+  records: unknown[][];
+  manifest: string | null;
+  seq: number;
+}
+
+/** A copy of the server's storage for the vault. */
+export function copyStorage(username: string): StoredVault {
+  return JSON.parse(
+    vaultSql(
+      `a=c.execute("select id,manifest,manifest_seq from accounts where username=?",(args[0],)).fetchone()
+r=[list(x) for x in c.execute("select id,type,version,schema_version,data from records where account_id=?",(a[0],))]
+print(json.dumps({"records":r,"manifest":a[1],"seq":a[2]}))`,
+      username,
+    ),
+  ) as StoredVault;
+}
+
+/** Puts the whole storage of the vault back to a copy, records and list together. */
+export function putBackStorage(username: string, copy: StoredVault): void {
+  vaultSql(
+    `a=c.execute("select id from accounts where username=?",(args[0],)).fetchone()[0]
+c.execute("delete from records where account_id=?",(a,))
+c.executemany("insert into records (account_id,id,type,version,schema_version,data) values (?,?,?,?,?,?)",[[a]+r for r in args[1]["records"]])
+c.execute("update accounts set manifest=?, manifest_seq=? where id=?",(args[1]["manifest"],args[1]["seq"],a))`,
+    username,
+    copy,
+  );
+}
+
+/** Removes a record of the given type from the server's storage, without a new list. */
+export function removeStoredRecord(username: string, type: string): void {
+  vaultSql(
+    `a=c.execute("select id from accounts where username=?",(args[0],)).fetchone()[0]
+i=c.execute("select id from records where account_id=? and type=? limit 1",(a,args[1])).fetchone()[0]
+c.execute("delete from records where account_id=? and id=?",(a,i))`,
+    username,
+    type,
+  );
+}
+
+/** Makes the vault one from before the list existed. */
+export function removeStoredList(username: string): void {
+  vaultSql(
+    `c.execute("update accounts set manifest=NULL, manifest_seq=0 where username=?",(args[0],))`,
+    username,
+  );
+}
+
+/** The text that says records are missing, added or replaced. */
+export const INTEGRITY_NOTICE =
+  /records? (is|are) missing|records? (was|were) added|replaced by an earlier/i;

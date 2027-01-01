@@ -3,6 +3,7 @@
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
   import { ApiError, api, onSignInEnded, onWrongAccount, type OpenInvite, type AccountRow } from "./lib/api";
   import { groupAssets, sheet, worth } from "./lib/balance";
+  import { integrityText } from "./lib/manifest";
   import { chartData, hasValues, overviewData } from "./lib/chart";
   import OverviewChart from "./lib/OverviewChart.svelte";
   import OverTimeChart from "./lib/OverTimeChart.svelte";
@@ -1005,7 +1006,7 @@
   }
 
   async function removeOne(h: Holding, v: Value) {
-    await mutate(() => removeValue(h, v));
+    await mutate(() => removeValue(vault!, h, v));
   }
 
   async function saveName(h: Holding) {
@@ -1033,7 +1034,7 @@
     const current = vault;
     if (!current) return;
     await mutate(async () => {
-      await deleteHolding(h);
+      await deleteHolding(current, h);
       current.holdings = current.holdings.filter((x) => x.id !== h.id);
       confirmDelete = false;
       back("holdings");
@@ -1460,6 +1461,9 @@
     <main class="page" class:fill={screen === "overview"}>
     {#if vault.damaged > 0}
       <p role="alert" data-testid="damaged">{vault.damaged === 1 ? "1 record is damaged." : `${vault.damaged} records are damaged.`} Restore a backup under Settings to repair the vault.</p>
+    {/if}
+    {#if vault.integrity.missing + vault.integrity.added + vault.integrity.replaced > 0}
+      <p role="alert" data-testid="integrity">{integrityText(vault.integrity)} Restore a backup under Settings to repair the vault.</p>
     {/if}
     {#if screen === "overview"}
       <section class="overview">

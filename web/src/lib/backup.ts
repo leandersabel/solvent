@@ -15,6 +15,13 @@ import {
   type Kdf,
   type Login,
 } from "./crypto";
+import {
+  MANIFEST_ID,
+  entriesOf,
+  sameList,
+  sealManifest,
+  type Entry,
+} from "./manifest";
 import { loadVault, type Vault } from "./vault";
 
 /** The version of the file layout. Files of format 1 hold a wrapped data key instead of ways to sign in. */
@@ -34,22 +41,6 @@ export interface BackupFile {
   records: StoredRecord[];
   /** The list of records with their versions, sealed with the data key. Missing in older files. */
   manifest?: string;
-}
-
-const MANIFEST_ID = "manifest0000";
-
-interface Entry {
-  id: string;
-  type: string;
-  version: number;
-}
-
-const entryKey = (e: Entry) => `${e.type}\x1f${e.id}\x1f${e.version}`;
-
-function sameList(a: Entry[], b: Entry[]): boolean {
-  const x = a.map(entryKey).sort();
-  const y = b.map(entryKey).sort();
-  return x.length === y.length && x.every((k, i) => k === y[i]);
 }
 
 const isObj = (x: unknown): x is Record<string, unknown> =>
@@ -97,20 +88,10 @@ export class RestoreError extends Error {
 export async function makeBackup(vault: Vault): Promise<BackupFile> {
   const own = await api.account();
   const records = await api.records();
-  const list: Entry[] = records.map((r) => ({
-    id: r.id,
-    type: r.type,
-    version: r.version,
-  }));
-  const manifest = await sealRecord(
+  const manifest = await sealManifest(
     vault.key,
-    {
-      accountId: vault.accountId,
-      type: "manifest",
-      id: MANIFEST_ID,
-      version: 1,
-    },
-    list,
+    vault.accountId,
+    entriesOf(records),
   );
   const locked = own.logins
     ? { format: BACKUP_FORMAT, kdf: own.kdf, logins: own.logins }
@@ -120,7 +101,7 @@ export async function makeBackup(vault: Vault): Promise<BackupFile> {
     account_id: vault.accountId,
     salt: own.salt,
     records,
-    manifest: manifest.data,
+    manifest,
   };
 }
 
@@ -263,7 +244,10 @@ export async function restoreBackup(
   if (!sealed.some((r) => r.type === "settings"))
     throw new RestoreError("damaged");
   try {
-    await api.replaceRecords(sealed);
+    await api.replaceRecords(
+      sealed,
+      await sealManifest(vault.key, vault.accountId, entriesOf(sealed)),
+    );
   } catch (e) {
     // The answer is unclear: the server may have replaced the records. Read them before saying what happened.
     const held = await api.records().catch(() => null);

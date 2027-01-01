@@ -229,7 +229,10 @@ export async function sealRecord(
   };
 }
 
-/** Throws when the record was altered, moved to another place or rolled back. */
+/**
+ * Throws when the record was altered or moved to another place, or its version was changed.
+ * An earlier version of the record still opens: the vault's list of records tells them apart.
+ */
 export async function openRecord<T>(
   key: CryptoKey,
   meta: RecordMeta,

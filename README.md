@@ -6,7 +6,7 @@ A self-hosted net worth tracker. Each person keeps their own vault, encrypted so
 
 - Whoever runs the server can change the code it serves, and that code could capture a password.
 - Someone with a copy of the database or a backup can guess passwords for as long as they like. Only the strength of the password protects against that.
-- The server sees when someone signs in, how many records a vault holds, what type each one is (holding, value, rate, dimension or settings) and roughly how large it is, in steps of 256 bytes. Someone who controls the server can also delete records.
+- The server sees when someone signs in, how many records a vault holds, what type each one is (holding, value, rate, dimension or settings) and roughly how large it is, in steps of 256 bytes. Someone who controls the server can also delete records, add records or put back earlier versions of them. Each vault keeps an encrypted list of its records with their versions, and the browser compares it with what the server sends. Solvent then says how many records are missing, were added or were replaced by earlier versions. Bringing back a complete earlier state of the whole vault, records and list together, stays unnoticed. So does removing the list: a vault without a readable list gets a new one from its records the next time it is opened.
 
 ## Running it
 
@@ -71,6 +71,7 @@ Dependabot proposes updates of the server and web packages weekly, of the base i
 | Data | How it is protected | What someone with the database sees |
 |---|---|---|
 | Holdings, values, rates, dimensions, settings | AES-256-GCM in the browser with the vault key | The number of records, the type of each (holding, value, rate, dimension or settings), its version and roughly how large it is |
+| List of records | AES-256-GCM in the browser with the vault key | Only its size |
 | Vault key | Wrapped with AES-256-GCM by a key that comes from the password | Only the wrapped key |
 | Password | Argon2id in the browser, then HKDF-SHA-256; the server stores an Argon2id hash of the proof it receives | A hash that cannot be turned back into the password |
 | Username, account id, role, time made | Not encrypted | All four |
