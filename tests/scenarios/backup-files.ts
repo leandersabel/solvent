@@ -58,21 +58,25 @@ export interface Login {
 }
 
 /** The settings of a file of format 1, which holds none. */
-const EARLIER: Kdf = { v: 1, m: 65536, t: 3, p: 1 };
+const EARLIER: Kdf = { v: 2, m: 65536, t: 3, p: 1 };
 
-/** The master key of a backup file: Argon2id of the password, then HKDF. */
+/**
+ * The master key of a backup file: Argon2id of the password, normalized as
+ * NFKC unless asTyped is set, then HKDF.
+ */
 async function masterKeyOf(
   doc: BackupDoc,
   password: string,
   usage: "unwrapKey" | "wrapKey",
   kdf: Kdf = doc.kdf ?? EARLIER,
+  asTyped = false,
 ): Promise<CryptoKey> {
   const argon2id = (await setupWasm(
     wasm("simd.wasm"),
     wasm("no-simd.wasm"),
   )) as unknown as (input: Record<string, unknown>) => Uint8Array;
   const raw = argon2id({
-    password: enc.encode(kdf.v >= 2 ? password.normalize("NFKC") : password),
+    password: enc.encode(asTyped ? password : password.normalize("NFKC")),
     salt: unb64(doc.salt),
     memorySize: kdf.m,
     passes: kdf.t,
@@ -270,17 +274,22 @@ export async function withKdf(
 
 /**
  * The file as an earlier version made it: format 1, with the data key
- * wrapped by the master key of the password as typed, and no settings.
+ * wrapped by the master key of the password, and no settings. With asTyped
+ * the password is not normalized, so the key is one that the app never derives
+ * from a password written with separate marks.
  */
 export async function asEarlierFile(
   doc: BackupDoc,
   password: string,
+  asTyped = false,
 ): Promise<BackupDoc> {
   const key = await dataKeyOf(doc, password, true);
   const master = await masterKeyOf(
     { ...doc, kdf: EARLIER },
     password,
     "wrapKey",
+    EARLIER,
+    asTyped,
   );
   const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
   const ct = new Uint8Array(

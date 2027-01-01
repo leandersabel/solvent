@@ -569,7 +569,7 @@ test.describe("vault-access account", () => {
       );
       await lock(page);
       // Turn the account into one that an earlier version made: no settings,
-      // no ways to sign in, the data key wrapped by the password as typed.
+      // no ways to sign in, the data key wrapped by the password.
       const earlier = await asEarlierFile(doc, password);
       sql(
         s,
@@ -600,6 +600,60 @@ test.describe("vault-access account", () => {
       await signIn(page, username, password);
       await goTo(page, "Holdings");
       await expect(page.getByTestId("holding")).toContainText("Zurich savings");
+      await page.context().close();
+    });
+  });
+
+  test("vault-access / Existing vaults are converted / Earlier vault with a password written with separate marks", async ({
+    browser,
+  }) => {
+    await withServer(async (s) => {
+      const link = execFileSync(
+        "uv",
+        ["run", "--project", "../server", "solvent", "invite"],
+        {
+          env: {
+            ...process.env,
+            SOLVENT_DB: s.db,
+            SOLVENT_SECRET: SECRET,
+            SOLVENT_BASE_URL: s.base,
+          },
+          encoding: "utf8",
+        },
+      ).trim();
+      const page = await freshPage(browser, s.base);
+      // "ü" as "u" and a separate combining diaeresis.
+      const apart = "copper lantern drifts past seven quiet mu\u0308de harbors";
+      expect(apart.normalize("NFKC")).not.toBe(apart);
+      const { username } = await createVault(page, { link, password: apart });
+      await addHolding(page, "Zurich savings", "1000");
+      await expect(page.getByTestId("holding")).toHaveCount(1);
+      const doc: BackupDoc = JSON.parse(
+        (await downloadBackup(page)).toString("utf8"),
+      );
+      await lock(page);
+      // An earlier version derived the key from the password as typed.
+      const earlier = await asEarlierFile(doc, apart, true);
+      sql(
+        s,
+        `c.execute("update accounts set wrapped_key=?, kdf=NULL, logins=NULL where username=?", (args[0], args[1]))`,
+        earlier.wrapped_key,
+        username,
+      );
+
+      await signIn(page, username, WRONG);
+      const wrongAlert = page.getByRole("alert");
+      await expect(wrongAlert).toBeVisible();
+      const wrongMessage = (await wrongAlert.innerText()).trim();
+      await page.reload();
+
+      await signIn(page, username, apart);
+      await expect(page.getByRole("alert")).toBeVisible();
+      expect((await page.getByRole("alert").innerText()).trim()).toBe(
+        wrongMessage,
+      );
+      await expect(page.getByTestId("net-worth")).toHaveCount(0);
+      expect((await page.request.get("/api/records")).status()).toBe(401);
       await page.context().close();
     });
   });

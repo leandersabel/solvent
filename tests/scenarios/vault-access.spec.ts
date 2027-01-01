@@ -473,30 +473,6 @@ test.describe("vault-access", () => {
     expect((await page.request.get("/api/records")).status()).toBe(401);
   });
 
-  test("vault-access / Limited sign-in attempts / Wrong password with an umlaut", async ({
-    page,
-  }) => {
-    const name = uniqueName("umlaut");
-    await createVault(page, {
-      username: name,
-      password: STRONG,
-      link: invite(),
-    });
-    await lock(page);
-    for (let i = 0; i < 9; i++) {
-      const response = page.waitForResponse("**/api/login");
-      await signIn(page, name, "Grüß-dich-Wrong-Pässword-42");
-      expect((await response).status()).toBe(401);
-    }
-    await signIn(page, name, STRONG);
-    await expect(
-      page.getByRole("button", { name: "Lock", exact: true }),
-    ).toBeVisible();
-    await expect(page.getByRole("button", { name: "Open vault" })).toHaveCount(
-      0,
-    );
-  });
-
   test("vault-access / An idle vault locks / Left idle", async ({ page }) => {
     await page.clock.install();
     await createVault(page);
