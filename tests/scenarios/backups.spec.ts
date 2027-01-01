@@ -1,6 +1,8 @@
 import { STRONG, expect, test } from "./fixtures";
 import {
   type BackupDoc,
+  asEarlierFile,
+  withKdf,
   contentOf,
   dataKeyOf,
   holdingRecord,
@@ -362,6 +364,60 @@ test.describe("backups", () => {
     await expect(page.getByRole("alert")).toContainText("not a backup");
     await closeAccount(page);
     await expectHoldings(page, ["Car"]);
+  });
+
+  test("backups / Protection recorded in the backup / Settings in the file", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1250");
+    const doc = JSON.parse((await downloadBackup(page)).toString("utf8"));
+    expect(doc.kdf).toEqual({ v: 2, m: 65536, t: 3, p: 1 });
+  });
+
+  test("backups / Protection recorded in the backup / Weaker settings in the file", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    const backup = await makeBackup(browser, baseURL, { Savings: "1250" });
+    const made: BackupDoc = JSON.parse(backup.file.toString("utf8"));
+    // The file opens with its password, but its protection is weaker.
+    const doc = await withKdf(made, backup.password, {
+      v: 2,
+      m: 8192,
+      t: 1,
+      p: 1,
+    });
+    await createVault(page);
+    await addHolding(page, "Car", "9000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+
+    await restoreBackup(page, JSON.stringify(doc), backup.password);
+    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(page.getByRole("status")).toHaveCount(0);
+    await closeAccount(page);
+    await expectHoldings(page, ["Car"]);
+  });
+
+  test("backups / Protection recorded in the backup / File of an earlier version", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    const backup = await makeBackup(browser, baseURL, { Savings: "1250" });
+    const doc: BackupDoc = JSON.parse(backup.file.toString("utf8"));
+    const earlier = await asEarlierFile(doc, backup.password);
+    expect(earlier.kdf).toBeUndefined();
+    expect(earlier.format).toBe(1);
+    await createVault(page);
+    await addHolding(page, "Car", "9000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+
+    await restoreBackup(page, JSON.stringify(earlier), backup.password);
+    await expect(page.getByRole("status")).toContainText("Backup restored");
+    await closeAccount(page);
+    await expectHoldings(page, ["Savings"]);
   });
 
   // A file made without the list of records is a file that this version

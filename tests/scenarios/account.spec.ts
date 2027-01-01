@@ -4,8 +4,10 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { STRONG, expect, test } from "./fixtures";
+import { asEarlierFile, type BackupDoc } from "./backup-files";
 import {
   addHolding,
+  downloadBackup,
   createVault,
   freshPage,
   lock,
@@ -430,6 +432,161 @@ test.describe("vault-access account", () => {
           a.username,
         ),
       ).toBe("1");
+    });
+  });
+
+  const CURRENT_KDF = { v: 2, m: 65536, t: 3, p: 1 };
+
+  test("vault-access / Recorded password protection / Settings recorded", async ({
+    page,
+  }) => {
+    const { username } = await createVault(page);
+    const account = await (await page.request.get("/api/account")).json();
+    expect(account.kdf).toEqual(CURRENT_KDF);
+    const lookup = await page.request.get(`/api/salt?username=${username}`);
+    expect((await lookup.json()).kdf).toEqual(CURRENT_KDF);
+  });
+
+  test("vault-access / Recorded password protection / Weaker settings", async ({
+    page,
+  }) => {
+    const { username, password } = await createVault(page);
+    await addHolding(page, "Zurich savings", "1000");
+    await lock(page);
+    // The lookup names a weaker protection than a new vault uses.
+    await page.route("**/api/salt**", async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+      await route.fulfill({
+        response: res,
+        json: { ...body, kdf: { ...body.kdf, m: 8192, t: 1 } },
+      });
+    });
+    await signIn(page, username, password);
+    await expect(page.getByRole("alert")).toContainText("too weak");
+    await expect(page.getByTestId("net-worth")).toHaveCount(0);
+    expect((await page.request.get("/api/records")).status()).toBe(401);
+    await page.unroute("**/api/salt**");
+  });
+
+  test("vault-access / Recorded password protection / New password uses current settings", async ({
+    page,
+  }) => {
+    const { username, password } = await createVault(page);
+    await addHolding(page, "Zurich savings", "1000");
+    const account = await openAccount(page);
+    await account.getByLabel("Current password").fill(password);
+    await account.getByLabel("New password").fill(NEW);
+    await account.getByRole("button", { name: "Change password" }).click();
+    await expect(page.getByRole("status")).toContainText("Password changed");
+    await closeAccount(page);
+    expect((await (await page.request.get("/api/account")).json()).kdf).toEqual(
+      CURRENT_KDF,
+    );
+    await lock(page);
+    await signIn(page, username, NEW);
+    await goTo(page, "Holdings");
+    await expect(page.getByTestId("holding")).toContainText("Zurich savings");
+  });
+
+  test("vault-access / Ways to sign in / One way for a new vault", async ({
+    page,
+  }) => {
+    const { username, password } = await createVault(page);
+    await addHolding(page, "Zurich savings", "1000");
+    const account = await (await page.request.get("/api/account")).json();
+    expect(account.logins).toHaveLength(1);
+    const [login] = account.logins;
+    expect(login.type).toBe("password");
+    expect(login.public_key.length).toBeGreaterThan(0);
+    expect(login.vault_key.length).toBeGreaterThan(0);
+    await lock(page);
+    await signIn(page, username, password);
+    await goTo(page, "Holdings");
+    await expect(page.getByTestId("holding")).toContainText("Zurich savings");
+  });
+
+  test("vault-access / Ways to sign in / Changed password keeps the vault", async ({
+    page,
+  }) => {
+    const { username, password } = await createVault(page);
+    await addHolding(page, "Zurich savings", "1000");
+    const before = (await (await page.request.get("/api/account")).json())
+      .logins;
+    const account = await openAccount(page);
+    await account.getByLabel("Current password").fill(password);
+    await account.getByLabel("New password").fill(NEW);
+    await account.getByRole("button", { name: "Change password" }).click();
+    await expect(page.getByRole("status")).toContainText("Password changed");
+    await closeAccount(page);
+    await lock(page);
+    await signIn(page, username, NEW);
+    await goTo(page, "Holdings");
+    await expect(page.getByTestId("holding")).toContainText("Zurich savings");
+    const after = (await (await page.request.get("/api/account")).json())
+      .logins;
+    expect(after).toHaveLength(1);
+    expect(after[0].public_key).toBe(before[0].public_key);
+  });
+
+  test("vault-access / Existing vaults are converted / Earlier vault", async ({
+    browser,
+  }) => {
+    await withServer(async (s) => {
+      const link = execFileSync(
+        "uv",
+        ["run", "--project", "../server", "solvent", "invite"],
+        {
+          env: {
+            ...process.env,
+            SOLVENT_DB: s.db,
+            SOLVENT_SECRET: SECRET,
+            SOLVENT_BASE_URL: s.base,
+          },
+          encoding: "utf8",
+        },
+      ).trim();
+      const page = await freshPage(browser, s.base);
+      const { username, password } = await createVault(page, { link });
+      await addHolding(page, "Zurich savings", "1000");
+      await expect(page.getByTestId("holding")).toHaveCount(1);
+      const doc: BackupDoc = JSON.parse(
+        (await downloadBackup(page)).toString("utf8"),
+      );
+      await lock(page);
+      // Turn the account into one that an earlier version made: no settings,
+      // no ways to sign in, the data key wrapped by the password as typed.
+      const earlier = await asEarlierFile(doc, password);
+      sql(
+        s,
+        `c.execute("update accounts set wrapped_key=?, kdf=NULL, logins=NULL where username=?", (args[0], args[1]))`,
+        earlier.wrapped_key,
+        username,
+      );
+      expect(
+        sql(
+          s,
+          `print(c.execute("select count(*) from accounts where kdf is null and logins is null").fetchone()[0])`,
+        ),
+      ).toBe("1");
+
+      await signIn(page, username, password);
+      await expect(page.getByTestId("net-worth")).toBeVisible();
+      await goTo(page, "Holdings");
+      await expect(page.getByTestId("holding")).toContainText("Zurich savings");
+      // The conversion runs after the vault opens.
+      await expect
+        .poll(async () => {
+          const a = await (await page.request.get("/api/account")).json();
+          return JSON.stringify([a.kdf, a.logins?.length]);
+        })
+        .toBe(JSON.stringify([CURRENT_KDF, 1]));
+
+      await lock(page);
+      await signIn(page, username, password);
+      await goTo(page, "Holdings");
+      await expect(page.getByTestId("holding")).toContainText("Zurich savings");
+      await page.context().close();
     });
   });
 });

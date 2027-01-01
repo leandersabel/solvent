@@ -65,8 +65,8 @@ async function masterKeyOf(
   doc: BackupDoc,
   password: string,
   usage: "unwrapKey" | "wrapKey",
+  kdf: Kdf = doc.kdf ?? EARLIER,
 ): Promise<CryptoKey> {
-  const kdf = doc.kdf ?? EARLIER;
   const argon2id = (await setupWasm(
     wasm("simd.wasm"),
     wasm("no-simd.wasm"),
@@ -183,6 +183,89 @@ export async function dataKeyOf(
     extractable,
     usages,
   );
+}
+
+/**
+ * The file with its key protected by other settings, as a file of format 2
+ * that opens with the same password: a new key pair, wrapped by the master
+ * key of those settings, and the data key encrypted for it.
+ */
+export async function withKdf(
+  doc: BackupDoc,
+  password: string,
+  kdf: Kdf,
+): Promise<BackupDoc> {
+  const dataKey = await dataKeyOf(doc, password, true);
+  const master = await masterKeyOf(doc, password, "wrapKey", kdf);
+  const pair = await subtle.generateKey(
+    { name: "ECDH", namedCurve: "P-256" },
+    true,
+    ["deriveBits"],
+  );
+  const id = `login-${b64(globalThis.crypto.getRandomValues(new Uint8Array(6)))}`;
+  const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
+  const wrappedPrivate = new Uint8Array(
+    await subtle.wrapKey("pkcs8", pair.privateKey, master, {
+      name: "AES-GCM",
+      iv,
+      additionalData: enc.encode(`login\x1f${doc.account_id}\x1f${id}`),
+    }),
+  );
+  const ephemeral = await subtle.generateKey(
+    { name: "ECDH", namedCurve: "P-256" },
+    true,
+    ["deriveBits"],
+  );
+  const bits = await subtle.deriveBits(
+    { name: "ECDH", public: pair.publicKey },
+    ephemeral.privateKey,
+    256,
+  );
+  const base = await subtle.importKey("raw", bits, "HKDF", false, [
+    "deriveKey",
+  ]);
+  const aes = await subtle.deriveKey(
+    {
+      name: "HKDF",
+      hash: "SHA-256",
+      salt: new Uint8Array(0),
+      info: enc.encode("solvent vault key"),
+    },
+    base,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt"],
+  );
+  const iv2 = globalThis.crypto.getRandomValues(new Uint8Array(12));
+  const sealedKey = new Uint8Array(
+    await subtle.encrypt(
+      { name: "AES-GCM", iv: iv2, additionalData: enc.encode(doc.account_id) },
+      aes,
+      await subtle.exportKey("raw", dataKey),
+    ),
+  );
+  const ephemeralPublic = new Uint8Array(
+    await subtle.exportKey("raw", ephemeral.publicKey),
+  );
+  const join = (...parts: Uint8Array[]) => {
+    const out = new Uint8Array(parts.reduce((n, x) => n + x.length, 0));
+    let at = 0;
+    for (const x of parts) {
+      out.set(x, at);
+      at += x.length;
+    }
+    return out;
+  };
+  const login: Login = {
+    id,
+    type: "password",
+    public_key: b64(
+      new Uint8Array(await subtle.exportKey("spki", pair.publicKey)),
+    ),
+    private_key: b64(join(iv, wrappedPrivate)),
+    vault_key: b64(join(ephemeralPublic, iv2, sealedKey)),
+  };
+  return { ...doc, format: 2, kdf, logins: [login] };
 }
 
 /**

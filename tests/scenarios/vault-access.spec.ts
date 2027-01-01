@@ -205,6 +205,28 @@ test.describe("vault-access", () => {
     await expect(page.getByTestId("holding")).toContainText("Savings");
   });
 
+  test("vault-access / Opening a vault / Umlaut written in another form", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    // "ü" as "u" and a combining diaeresis, then as one character.
+    const apart = "copper lantern drifts past seven quiet mu\u0308de harbors";
+    const whole = apart.normalize("NFC");
+    expect(whole).not.toBe(apart);
+    const { username } = await createVault(page, { password: apart });
+    await addHolding(page, "Zurich savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+
+    const other = await freshPage(browser, baseURL);
+    await other.goto("/");
+    await signIn(other, username, whole);
+    await expect(other.getByTestId("net-worth")).toBeVisible();
+    await goTo(other, "Holdings");
+    await expect(other.getByTestId("holding")).toContainText("Zurich savings");
+    await other.context().close();
+  });
+
   test("vault-access / Opening a vault / Wrong password and unknown username", async ({
     page,
     browser,
