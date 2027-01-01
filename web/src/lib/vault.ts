@@ -706,6 +706,25 @@ export async function changePassword(
   });
 }
 
+/** Changes an administrator's password. There is no vault, so nothing is wrapped again. */
+export async function changeAdminPassword(
+  current: string,
+  next: string,
+): Promise<void> {
+  const own = await api.account();
+  checkKdf(own.kdf);
+  const argon = await loadArgon2id();
+  const old = await deriveKeys(argon, current, fromB64(own.salt), own.kdf);
+  const salt = randomBytes(16);
+  const fresh = await deriveKeys(argon, next, salt, KDF);
+  await api.changePassword({
+    auth_key: old.auth,
+    new_auth_key: fresh.auth,
+    new_salt: toB64(salt),
+    new_kdf: KDF,
+  });
+}
+
 /** Saves how dates and numbers are written. */
 export async function saveFormats(
   vault: Vault,

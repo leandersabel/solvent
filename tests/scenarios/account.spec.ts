@@ -27,7 +27,12 @@ const JSON_HEADERS = {
 const SECRET = "account-secret-padded-to-be-long-enough-for-the-minimum";
 
 type Server = { base: string; db: string };
-type Account = { username: string; authKey: string; cookie: string };
+type Account = {
+  id: string;
+  username: string;
+  authKey: string;
+  cookie: string;
+};
 
 let nextPort = 8860;
 
@@ -107,13 +112,14 @@ async function login(s: Server, username: string, authKey: string) {
 async function newAccount(s: Server): Promise<Account> {
   const username = `acc${randomBytes(6).toString("hex")}`;
   const authKey = randomBytes(32).toString("base64");
+  const id = `acc-${randomBytes(8).toString("hex")}`;
   const res = await fetch(`${s.base}/api/register`, {
     method: "POST",
     headers: JSON_HEADERS,
     body: JSON.stringify({
       username,
       token: inviteToken(s),
-      account_id: `acc-${randomBytes(8).toString("hex")}`,
+      account_id: id,
       salt: randomBytes(16).toString("base64"),
       auth_key: authKey,
       kdf: KDF,
@@ -125,7 +131,7 @@ async function newAccount(s: Server): Promise<Account> {
   const signedIn = await login(s, username, authKey);
   expect(signedIn.status).toBe(200);
   const cookie = signedIn.headers.getSetCookie()[0].split(";")[0];
-  return { username, authKey, cookie };
+  return { id, username, authKey, cookie };
 }
 
 const wrongKey = () => randomBytes(32).toString("base64");
@@ -273,6 +279,34 @@ test.describe("vault-access account", () => {
         fetch(`${s.base}/api/records`, { headers: { Cookie: cookie } });
       expect((await records(a.cookie)).status).toBe(401);
       expect((await records(fresh)).status).toBe(200);
+    });
+  });
+
+  test("vault-access / Changing the password / Replaced sign-in", async () => {
+    await withServer(async (s) => {
+      const first = await newAccount(s);
+      const second = await newAccount(s);
+      // The tab has the first vault open, but the browser now presents the second sign-in.
+      const res = await fetch(`${s.base}/api/account/password`, {
+        method: "POST",
+        headers: {
+          ...JSON_HEADERS,
+          Cookie: second.cookie,
+          "X-Solvent-Account": first.id,
+        },
+        body: JSON.stringify({
+          auth_key: first.authKey,
+          new_auth_key: randomBytes(32).toString("base64"),
+          new_salt: randomBytes(16).toString("base64"),
+          new_kdf: KDF,
+          logins: opaqueLogins(),
+        }),
+      });
+      expect(res.status).toBe(409);
+      expect((await login(s, first.username, first.authKey)).status).toBe(200);
+      expect((await login(s, second.username, second.authKey)).status).toBe(
+        200,
+      );
     });
   });
 

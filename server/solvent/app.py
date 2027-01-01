@@ -281,12 +281,16 @@ def create_app() -> Flask:
         row = conn.execute("SELECT role FROM accounts WHERE id = ?", (account_id,)).fetchone()
         return str(row["role"]) if row else "user"
 
-    def vault_owner() -> tuple[str | None, tuple[Response, int] | None]:
-        """The signed-in account, or the refusal for none or for an administrator."""
+    def vault_owner(
+        allow_admin: bool = False,
+    ) -> tuple[str | None, tuple[Response, int] | None]:
+        """The signed-in account, or the refusal for none or, unless allowed, for an administrator."""
         account = current_account()
         if account is None:
             return None, error("unauthorized", 401)
         if current_role(account) == "admin":
+            if allow_admin:
+                return account, None
             return None, error("no_vault", 403)
         # A tab says which vault it has open. Another sign-in may have replaced this one.
         claimed = request.headers.get("X-Solvent-Account")
@@ -557,7 +561,7 @@ def create_app() -> Flask:
 
     @app.get("/api/account")
     def own_account() -> tuple[Response, int] | Response:
-        account, refused = vault_owner()
+        account, refused = vault_owner(allow_admin=True)
         if refused or account is None:
             return refused or error("unauthorized", 401)
         row = conn.execute(
@@ -578,17 +582,21 @@ def create_app() -> Flask:
         """Stores a new password, its settings and the ways to sign in made for it.
 
         A conversion does the same for an account of an earlier version, once,
-        and leaves the other sign-ins open.
+        and leaves the other sign-ins open. An administrator has no vault, so
+        their change carries no ways to sign in.
         """
-        account, refused = vault_owner()
+        account, refused = vault_owner(allow_admin=not convert)
         if refused or account is None:
             return refused or error("unauthorized", 401)
+        is_admin = current_role(account) == "admin"
         data = body()
         new_key = _b64_exact(data.get("new_auth_key"), 32) if data else None
         new_salt = _b64_exact(data.get("new_salt"), 16) if data else None
         kdf = _valid_kdf(data.get("new_kdf")) if data else None
-        logins = _valid_logins(data.get("logins")) if data else None
-        if data is None or new_key is None or new_salt is None or kdf is None or logins is None:
+        logins = _valid_logins(data.get("logins")) if data and not is_admin else None
+        if data is None or new_key is None or new_salt is None or kdf is None:
+            return error("invalid", 400)
+        if is_admin == (logins is not None) or (is_admin and data.get("logins") is not None):
             return error("invalid", 400)
         refused = prove_password(account, data)
         if refused:
@@ -600,7 +608,9 @@ def create_app() -> Flask:
             if stored["logins"] is not None:
                 return error("invalid", 400)
         # Ways to sign in made again never equal the stored ones, so these were not made for the new password.
-        elif stored["logins"] is not None and json.loads(stored["logins"]) == logins:
+        elif (
+            not is_admin and stored["logins"] is not None and json.loads(stored["logins"]) == logins
+        ):
             return error("invalid", 400)
         auth_hash = hasher.hash(base64.b64encode(new_key).decode())
         current = _hash(request.cookies.get(COOKIE, ""))
@@ -608,7 +618,13 @@ def create_app() -> Flask:
         conn.execute(
             "UPDATE accounts SET salt = ?, auth_hash = ?, wrapped_key = '', kdf = ?, logins = ?"
             " WHERE id = ?",
-            (data["new_salt"], auth_hash, json.dumps(kdf), json.dumps(logins), account),
+            (
+                data["new_salt"],
+                auth_hash,
+                json.dumps(kdf),
+                None if logins is None else json.dumps(logins),
+                account,
+            ),
         )
         if not convert:
             conn.execute(

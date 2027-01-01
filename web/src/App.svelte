@@ -30,6 +30,7 @@
     type Dimension,
     addHolding,
     changePassword,
+    changeAdminPassword,
     deleteAccount,
     archiveHolding,
     correctValue,
@@ -611,6 +612,8 @@
     accounts = [];
     removing = null;
     newLink = "";
+    currentPw = newPw = "";
+    changed = false;
     username = password = "";
     view = "signin";
     await lock(announce);
@@ -1117,6 +1120,33 @@
     }
   }
 
+  async function saveAdminPassword(event: SubmitEvent) {
+    event.preventDefault();
+    changed = false;
+    const weak = passwordProblem(newPw);
+    if (weak) {
+      problems = [weak];
+      return;
+    }
+    busy = true;
+    problems = [];
+    try {
+      await changeAdminPassword(currentPw, newPw);
+      currentPw = newPw = "";
+      changed = true;
+    } catch (e) {
+      problems = [
+        e instanceof ApiError && e.code === "wrong_password"
+          ? "The current password is wrong."
+          : e instanceof ApiError && e.status === 429
+            ? "Too many attempts. Try again later."
+            : "The password was not changed. Check the connection and try again.",
+      ];
+    } finally {
+      busy = false;
+    }
+  }
+
   async function removeOwnAccount(event: SubmitEvent) {
     problemsIn = "other";
     event.preventDefault();
@@ -1253,6 +1283,15 @@
           </li>
         {/each}
       </ul>
+      <h2>Password</h2>
+      <form onsubmit={saveAdminPassword} novalidate>
+        <label>Current password <input type="password" autocomplete="current-password" bind:value={currentPw} /></label>
+        <label>New password <input type="password" autocomplete="new-password" bind:value={newPw} /></label>
+        <button class="main" disabled={busy}>Change password</button>
+      </form>
+      {#if changed}
+        <p role="status">Password changed.</p>
+      {/if}
     </section></div>
   {:else if view === "create" || view === "signin"}
     <div class="center"><section class="card">
