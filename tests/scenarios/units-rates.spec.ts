@@ -1,3 +1,4 @@
+import type { Locator } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import {
   addHolding,
@@ -28,6 +29,15 @@ const SILVER = "Silver (troy oz)";
 
 /** Market in which 1 USD is 0.9 CHF and gold costs 1800 CHF per troy ounce. */
 const MARKET = { CHF: "0.9", USD: "1", XAU: "0.0005" };
+
+/** The rows that have a cell whose figure is `n`, whatever else the cell says. */
+function withCell(rows: Locator, n: number): Locator {
+  return rows.filter({
+    has: rows
+      .page()
+      .getByRole("cell", { name: new RegExp(`^\\s*${n}(\\D|$)`) }),
+  });
+}
 
 test.describe("holdings", () => {
   test("holdings / Units of a holding / Holding in a currency", async ({
@@ -154,7 +164,7 @@ test.describe("holdings", () => {
     await goTo(page, "Overview");
     await expect(page.getByTestId("net-worth")).toContainText(/\b85\b/);
     const history = await openHistory(page, "Dollars");
-    const row = history.getByTestId("value").filter({ hasText: /\b100\b/ });
+    const row = withCell(history.getByTestId("value"), 100);
     await expect(row).toHaveCount(1);
     await expect(row).toContainText("0.85");
   });
@@ -203,13 +213,13 @@ test.describe("holdings", () => {
       /could not be looked up/i,
     );
     await goTo(page, "Holdings");
-    await expect(holdingRow(page, "Dollars")).toContainText(/\b100\b/);
+    await expect(withCell(holdingRow(page, "Dollars"), 100)).toHaveCount(1);
     await goTo(page, "Overview");
     await expect(page.getByTestId("net-worth")).toContainText(/\b90\b/);
     const history = await openHistory(page, "Dollars");
-    await expect(
-      history.getByTestId("value").filter({ hasText: /\b100\b/ }),
-    ).toContainText("0.9");
+    await expect(withCell(history.getByTestId("value"), 100)).toContainText(
+      "0.9",
+    );
   });
 
   test("holdings / Day of a rate / Rate of an earlier day", async ({
@@ -304,7 +314,7 @@ test.describe("holdings", () => {
     ).toBeVisible();
     await history.getByLabel("Value", { exact: true }).fill("150");
     await history.getByRole("button", { name: "Save correction" }).click();
-    const row = history.getByTestId("value").filter({ hasText: /\b150\b/ });
+    const row = withCell(history.getByTestId("value"), 150);
     await expect(row).toHaveCount(1);
     await expect(row).toContainText("0.9");
     await expect(row).not.toContainText("0.88");
@@ -328,7 +338,7 @@ test.describe("holdings", () => {
       "0.88",
     );
     await history.getByRole("button", { name: "Save correction" }).click();
-    const row = history.getByTestId("value").filter({ hasText: /\b100\b/ });
+    const row = withCell(history.getByTestId("value"), 100);
     await expect(row).toHaveCount(1);
     await expect(row).toContainText("0.88");
   });
@@ -387,7 +397,7 @@ test.describe("holdings", () => {
     await valueField(page, "Dollars").fill("120");
     await page.getByRole("button", { name: "Save values" }).click();
     await goTo(page, "Holdings");
-    await expect(holdingRow(page, "Dollars")).toContainText(/\b120\b/);
+    await expect(withCell(holdingRow(page, "Dollars"), 120)).toHaveCount(1);
     expect(mock.requests.length).toBeGreaterThan(0);
     for (const r of mock.requests) {
       const url = new URL(r.url);
