@@ -9,7 +9,8 @@ export { expect };
 const env = {
   ...process.env,
   SOLVENT_DB: DB,
-  SOLVENT_SECRET: "scenario-test-secret",
+  SOLVENT_SECRET:
+    "scenario-test-secret-padded-to-be-long-enough-for-the-minimum",
   SOLVENT_BASE_URL: "http://localhost:8765",
 };
 

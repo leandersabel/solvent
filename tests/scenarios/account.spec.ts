@@ -24,7 +24,7 @@ const JSON_HEADERS = {
   "Content-Type": "application/json",
   "X-Solvent-Request": "1",
 };
-const SECRET = "account-secret";
+const SECRET = "account-secret-padded-to-be-long-enough-for-the-minimum";
 
 type Server = { base: string; db: string };
 type Account = { username: string; authKey: string; cookie: string };
@@ -51,13 +51,21 @@ async function withServer(body: (s: Server) => Promise<void>): Promise<void> {
         SOLVENT_BASE_URL: base,
       },
       detached: true,
+      stdio: "ignore",
     },
   );
   try {
     let up = false;
     for (let i = 0; i < 120 && !up; i++) {
       try {
-        await fetch(`${base}/api/salt?username=x`);
+        await fetch(`${base}/api/salt`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Solvent-Request": "1",
+          },
+          body: JSON.stringify({ username: "x" }),
+        });
         up = true;
       } catch {
         await new Promise((r) => setTimeout(r, 500));
@@ -461,7 +469,10 @@ test.describe("vault-access account", () => {
     const { username } = await createVault(page);
     const account = await (await page.request.get("/api/account")).json();
     expect(account.kdf).toEqual(CURRENT_KDF);
-    const lookup = await page.request.get(`/api/salt?username=${username}`);
+    const lookup = await page.request.post("/api/salt", {
+      headers: { "X-Solvent-Request": "1" },
+      data: { username },
+    });
     expect((await lookup.json()).kdf).toEqual(CURRENT_KDF);
   });
 

@@ -17,7 +17,8 @@ export default defineConfig({
     reuseExistingServer: false,
     env: {
       SOLVENT_DB: DB,
-      SOLVENT_SECRET: "scenario-test-secret",
+      SOLVENT_SECRET:
+        "scenario-test-secret-padded-to-be-long-enough-for-the-minimum",
       SOLVENT_PORT: String(PORT),
       SOLVENT_BASE_URL: `http://localhost:${PORT}`,
       SOLVENT_STATIC: "dist",

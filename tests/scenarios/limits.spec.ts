@@ -340,14 +340,25 @@ c.execute("update sessions set expires_at=? where account_id=?",(int(time.time()
     let up = false;
     for (let i = 0; i < 120 && !up; i++) {
       try {
-        await fetch(`${client}/api/salt?username=x`);
+        await fetch(`${client}/api/salt`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Solvent-Request": "1",
+          },
+          body: JSON.stringify({ username: "x" }),
+        });
         up = true;
       } catch {
         await new Promise((r) => setTimeout(r, 500));
       }
     }
     expect(up).toBe(true);
-    await fetch(`${client}/api/salt?username=somebody`);
+    await fetch(`${client}/api/salt`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Solvent-Request": "1" },
+      body: JSON.stringify({ username: "somebody" }),
+    });
     await fetch(`${client}/api/login`, {
       method: "POST",
       headers: JSON_HEADERS,
@@ -367,7 +378,8 @@ c.execute("update sessions set expires_at=? where account_id=?",(int(time.time()
       ...process.env,
       PYTHONUNBUFFERED: "1",
       SOLVENT_DB: join(dir, "solvent.db"),
-      SOLVENT_SECRET: "log-test-secret",
+      SOLVENT_SECRET:
+        "log-test-secret-padded-to-be-long-enough-for-the-minimum",
       SOLVENT_HOST: "0.0.0.0",
       SOLVENT_PORT: String(port),
       SOLVENT_STATIC: join(dir, "static"),
@@ -408,7 +420,7 @@ c.execute("update sessions set expires_at=? where account_id=?",(int(time.time()
       "-p",
       "127.0.0.1::8000",
       "-e",
-      "SOLVENT_SECRET=log-test-secret",
+      "SOLVENT_SECRET=log-test-secret-padded-to-be-long-enough-for-the-minimum",
       tag,
     ]);
     try {

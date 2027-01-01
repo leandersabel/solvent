@@ -10,7 +10,7 @@ const JSON_HEADERS = {
   "Content-Type": "application/json",
   "X-Solvent-Request": "1",
 };
-const SECRET = "sign-in-limits-secret";
+const SECRET = "sign-in-limits-secret-padded-to-be-long-enough-for-the-minimum";
 const PROXY = {
   TRUSTED_PROXY_HOPS: "1",
   TRUSTED_PROXY_ADDRESSES: "127.0.0.1,::1",
@@ -54,7 +54,14 @@ async function withServer(
     let up = false;
     for (let i = 0; i < 120 && !up; i++) {
       try {
-        await fetch(`${base}/api/salt?username=x`);
+        await fetch(`${base}/api/salt`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Solvent-Request": "1",
+          },
+          body: JSON.stringify({ username: "x" }),
+        });
         up = true;
       } catch {
         await new Promise((r) => setTimeout(r, 500));

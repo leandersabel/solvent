@@ -52,7 +52,7 @@ def test_open_invites_name_their_kind(tmp_path: Path) -> None:
 def _client(tmp_path: Path, monkeypatch):  # type: ignore[no-untyped-def]
     from solvent.app import create_app
 
-    monkeypatch.setenv("SOLVENT_SECRET", "s")
+    monkeypatch.setenv("SOLVENT_SECRET", "unit-test-secret-of-at-least-32-chars")
     monkeypatch.setenv("SOLVENT_DB", str(tmp_path / "s.db"))
     app = create_app()
     return app.test_client(), db.connect(str(tmp_path / "s.db"))

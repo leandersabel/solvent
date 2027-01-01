@@ -10,12 +10,12 @@ A self-hosted net worth tracker. Each person keeps their own vault, encrypted so
 
 ## Running it
 
-The secret is the only setting. Choose a long random string and keep it: Solvent refuses to start without `SOLVENT_SECRET` and says so. Everything else has a default.
+The secret is the only setting. Create one with `openssl rand -base64 32` and keep it: Solvent refuses to start without `SOLVENT_SECRET`, or with one shorter than 32 characters, and says so. Everything else has a default.
 
 With Docker:
 
 ```sh
-docker run -d --name solvent -e SOLVENT_SECRET=choose-a-long-random-string -v solvent:/data -p 8000:8000 ghcr.io/leandersabel/solvent:stable
+docker run -d --name solvent -e SOLVENT_SECRET=<output of openssl rand -base64 32> -v solvent:/data -p 8000:8000 ghcr.io/leandersabel/solvent:stable
 docker exec solvent solvent admin
 ```
 
