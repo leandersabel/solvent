@@ -25,7 +25,7 @@ Solvent SHALL create an account only through an invite link that has not been us
 - **THEN** Solvent says the link is not valid and offers no way to create a vault
 
 ### Requirement: Creating a vault
-Solvent SHALL create a vault from a username, a password and a main currency.
+Solvent SHALL create a vault from a username, a password and a main currency. The user MUST choose the main currency; it starts on "Choose a currency". The form SHALL say below the field: "Everything is converted into this currency. It cannot be changed later." Without a choice Solvent MUST NOT create a vault, MUST ask for a currency and MUST keep the other fields as typed.
 
 #### Scenario: Vault created
 - **GIVEN** an unused invite link
@@ -36,6 +36,16 @@ Solvent SHALL create a vault from a username, a password and a main currency.
 - **GIVEN** an account with the username "anna" and an unused invite link
 - **WHEN** the person tries to create a vault with the username "Anna"
 - **THEN** Solvent says the username is taken, creates nothing and the invite link stays usable
+
+#### Scenario: No currency preselected
+- **GIVEN** an unused invite link
+- **WHEN** the person opens it
+- **THEN** the main currency field says "Choose a currency" and the note "Everything is converted into this currency. It cannot be changed later." is shown below it
+
+#### Scenario: No currency chosen
+- **GIVEN** an unused invite link
+- **WHEN** the person enters the username "anna", a strong password twice and confirms the lost password warning, leaves the currency unchosen and submits
+- **THEN** no vault is created, Solvent asks for a main currency, the username is still filled in and the invite link stays usable
 
 ### Requirement: Lost password warning
 Solvent MUST NOT create a vault until the user confirms that nobody can recover a lost password.
