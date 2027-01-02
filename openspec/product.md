@@ -35,7 +35,7 @@ Solvent records what things are worth, not what happened. It has no transactions
 
 **Net worth**
 
-13. The main screen shows the net worth and how it changed over a period the user chooses.
+13. The main screen shows the net worth and how it changed over a period the user chooses, as an amount and as a percentage of the net worth at the start.
 14. The main screen charts assets above zero, debts below zero and the net worth between them. A second chart over the same period splits the assets by any dimension and shows each debt.
 15. Every value states its age, and none is flagged as too old.
 16. Money is shown in whole units. The user chooses how dates and numbers are written.
