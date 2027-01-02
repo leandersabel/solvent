@@ -438,7 +438,7 @@ The list of holdings SHALL show the assets on the left and the debts on the righ
 - **THEN** the table of assets has the columns Holding, Amount, CHF and Recorded, and "Savings" takes one row of 36 pixels
 
 ### Requirement: Assets grouped by a dimension
-The list of holdings SHALL group the assets by a dimension the user chooses, or not at all. The first dimension SHALL be chosen at the start. Each category that contains assets SHALL have a heading with its colour, its total and its share of all assets in percent, and assets not filed along that dimension SHALL come last under "Not filed" without being flagged as missing anything. The share SHALL be measured against all assets, debts not counting, and SHALL have no decimals. A share below half a percent SHALL show as "<1%". Single holdings SHALL show no share. Without dimensions the assets SHALL be one plain list and no choice of grouping SHALL appear.
+The list of holdings SHALL group the assets by a dimension the user chooses, or not at all, starting with the first. Each category that contains assets SHALL have a heading with its colour, its total and its share of all assets in percent, without decimals. Assets not filed SHALL come last under "Not filed" without being flagged as missing anything. Without dimensions the assets SHALL be one plain list with no choice of grouping.
 
 #### Scenario: Grouped at the start
 - **GIVEN** the dimensions "Liquidity" with "Cash" and "Locked", and "Region" with "Home", and the assets "Savings" worth 1000 filed in "Cash" and "Pension" worth 3000 filed in "Locked"
