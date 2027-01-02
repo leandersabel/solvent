@@ -1159,7 +1159,8 @@ test.describe("vault-access", () => {
     await createVault(page, { password: old });
     const account = await openAccount(page);
     await account.getByLabel("Current password").fill(old);
-    await account.getByLabel("New password").fill(next);
+    await account.getByLabel("New password", { exact: true }).fill(next);
+    await account.getByLabel("Repeat new password", { exact: true }).fill(next);
     // The snapshot can see such text while it is typed.
     const typed = await heapText(page);
     expect(typed.includes(old)).toBe(true);

@@ -273,7 +273,9 @@ test.describe("screens", () => {
       settings.getByLabel("Thousands mark", { exact: true }),
     ).toBeVisible();
     await expect(settings.getByLabel("Current password")).toBeVisible();
-    await expect(settings.getByLabel("New password")).toBeVisible();
+    await expect(
+      settings.getByLabel("New password", { exact: true }),
+    ).toBeVisible();
     await expect(
       settings.getByRole("button", { name: "Change password" }),
     ).toBeVisible();

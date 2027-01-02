@@ -77,7 +77,8 @@ test.describe("backups", () => {
 
     const account = await openAccount(page);
     await account.getByLabel("Current password").fill(OLD);
-    await account.getByLabel("New password").fill(NEW);
+    await account.getByLabel("New password", { exact: true }).fill(NEW);
+    await account.getByLabel("Repeat new password", { exact: true }).fill(NEW);
     await account.getByRole("button", { name: "Change password" }).click();
     await expect(account.getByRole("status")).toContainText("Password changed");
     await closeAccount(page);

@@ -508,6 +508,7 @@ export async function fillCreateForm(
 ): Promise<void> {
   await page.getByLabel("Username").fill(f.username);
   await page.getByLabel("Password", { exact: true }).fill(f.password);
+  await page.getByLabel("Repeat password", { exact: true }).fill(f.password);
   await page.getByLabel("Main currency").selectOption(f.currency);
 }
 
