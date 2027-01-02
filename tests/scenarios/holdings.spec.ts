@@ -53,7 +53,6 @@ import {
   updateRow,
   valueField,
   goTo,
-  openAdd,
 } from "./helpers";
 
 test.describe("holdings", () => {
