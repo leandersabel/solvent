@@ -23,7 +23,7 @@ Solvent records what things are worth, not what happened. It has no transactions
 
 5. A holding is anything the user owns or owes, measured in a currency, a metal or a unit they name. A debt is a holding with a negative value.
 6. The user can file holdings along dimensions they define, such as Liquidity. The holdings read like a balance sheet: assets and debts side by side, the assets grouped by any dimension, each holding with its worth in the main currency, and everything adding up to the net worth.
-7. A holding that ends is either archived, which keeps its history, or deleted with all of it.
+7. A holding that ends is either archived, which keeps its history and can be undone, or deleted with all of it.
 
 **Recording**
 
