@@ -30,6 +30,14 @@ describe("market rates", () => {
       "96.452239705884",
     );
   });
+  test("silver, platinum and palladium per gram", () => {
+    const m = {
+      ...market,
+      XAG: { per_eur: "0.02", day: "2024-01-05" },
+    };
+    expect(marketRate(m, "CHF", "XAG", 6)?.rate).toBe("45");
+    expect(marketRate(m, "CHF", "XAG-g", 6)?.rate).toBe("1.446784");
+  });
   test("missing units give nothing", () => {
     expect(marketRate(market, "CHF", "XAG", 12)).toBeNull();
   });

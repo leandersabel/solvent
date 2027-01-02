@@ -14,8 +14,11 @@ export const CURRENCIES = [
 export const METALS: UnitOption[] = [
   { code: "XAU-g", label: "Gold (g)" },
   { code: "XAU", label: "Gold (troy oz)" },
+  { code: "XAG-g", label: "Silver (g)" },
   { code: "XAG", label: "Silver (troy oz)" },
+  { code: "XPT-g", label: "Platinum (g)" },
   { code: "XPT", label: "Platinum (troy oz)" },
+  { code: "XPD-g", label: "Palladium (g)" },
   { code: "XPD", label: "Palladium (troy oz)" },
 ];
 
