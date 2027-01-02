@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { toUnits } from "./money";
-import { categoryColour, categoryPattern, groupAssets, sheet } from "./balance";
+import {
+  categoryColour,
+  categoryPattern,
+  groupAssets,
+  shareLabel,
+  sheet,
+} from "./balance";
 import type { Dimension, Holding, Vault } from "./vault";
 
 const dim: Dimension = {
@@ -51,5 +57,21 @@ describe("balance", () => {
     expect(categoryColour(4)).toBe(categoryColour(0));
     expect(categoryPattern(0)).toBe("none");
     expect(categoryPattern(4)).not.toBe("none");
+  });
+});
+
+describe("shareLabel", () => {
+  it("rounds to whole percent", () => {
+    expect(shareLabel(1n, 3n)).toBe("33%");
+    expect(shareLabel(2n, 3n)).toBe("67%");
+    expect(shareLabel(1n, 2n)).toBe("50%");
+    expect(shareLabel(3n, 3n)).toBe("100%");
+  });
+  it("shows <1% below half a percent", () => {
+    expect(shareLabel(1n, 1001n)).toBe("<1%");
+    expect(shareLabel(5n, 1000n)).toBe("1%");
+  });
+  it("shows nothing without assets", () => {
+    expect(shareLabel(0n, 0n)).toBeNull();
   });
 });

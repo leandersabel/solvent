@@ -936,6 +936,70 @@ test.describe("holdings", () => {
     await expect(page.getByTestId("assets").getByTestId("holding")).toHaveCount(
       2,
     );
+    await expect(page.getByTestId("assets")).not.toContainText("%");
+  });
+
+  const twoCategories = async (
+    page: import("@playwright/test").Page,
+    cash: string,
+    locked: string,
+  ) => {
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "Savings", cash);
+    await addHolding(page, "Pension", locked);
+    await defineDimensions(page, { Liquidity: ["Cash", "Locked"] });
+    await fileHolding(page, "Savings", "Liquidity", "Cash");
+    await fileHolding(page, "Pension", "Liquidity", "Locked");
+    await goTo(page, "Holdings");
+  };
+
+  test("holdings / Assets grouped by a dimension / Share of the assets", async ({
+    page,
+  }) => {
+    await groupedVault(page);
+    await expect(groupHeading(page, "Cash")).toContainText("25%");
+    await expect(groupHeading(page, "Locked")).toContainText("75%");
+    await expect(holdingRow(page, "Savings")).not.toContainText("%");
+    await expect(holdingRow(page, "Pension")).not.toContainText("%");
+  });
+
+  test("holdings / Assets grouped by a dimension / Share ignores debts", async ({
+    page,
+  }) => {
+    await groupedVault(page);
+    await addHolding(page, "Loan", "-2000");
+    await goTo(page, "Holdings");
+    await expect(groupHeading(page, "Cash")).toContainText("25%");
+    await expect(groupHeading(page, "Locked")).toContainText("75%");
+  });
+
+  test("holdings / Assets grouped by a dimension / Not filed has a share", async ({
+    page,
+  }) => {
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "Savings", "1000");
+    await addHolding(page, "Car", "3000");
+    await defineDimensions(page, { Liquidity: ["Cash"] });
+    await fileHolding(page, "Savings", "Liquidity", "Cash");
+    await goTo(page, "Holdings");
+    await expect(groupHeading(page, "Cash")).toContainText("25%");
+    await expect(groupHeading(page, "Not filed")).toContainText("75%");
+  });
+
+  test("holdings / Assets grouped by a dimension / Share without decimals", async ({
+    page,
+  }) => {
+    await twoCategories(page, "1", "2");
+    await expect(groupHeading(page, "Cash")).toContainText("33%");
+    await expect(groupHeading(page, "Locked")).toContainText("67%");
+    await expect(page.getByTestId("assets")).not.toContainText(/\d[.,]\d+\s*%/);
+  });
+
+  test("holdings / Assets grouped by a dimension / Share below one percent", async ({
+    page,
+  }) => {
+    await twoCategories(page, "1", "1000");
+    await expect(groupHeading(page, "Cash")).toContainText("<1%");
   });
 
   test("holdings / Assets grouped by a dimension / Empty categories left out", async ({

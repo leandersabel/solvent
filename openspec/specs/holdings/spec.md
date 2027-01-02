@@ -438,7 +438,7 @@ The list of holdings SHALL show the assets on the left and the debts on the righ
 - **THEN** the table of assets has the columns Holding, Amount, CHF and Recorded, and "Savings" takes one row of 36 pixels
 
 ### Requirement: Assets grouped by a dimension
-The list of holdings SHALL group the assets by a dimension the user chooses, or not at all. The first dimension SHALL be chosen at the start. Each category that contains assets SHALL have a heading with its colour and its total, and assets not filed along that dimension SHALL come last under "Not filed" without being flagged as missing anything. Without dimensions the assets SHALL be one plain list and no choice of grouping SHALL appear.
+The list of holdings SHALL group the assets by a dimension the user chooses, or not at all, starting with the first. Each category that contains assets SHALL have a heading with its colour, its total and its share of all assets in percent, without decimals. Assets not filed SHALL come last under "Not filed" without being flagged as missing anything. Without dimensions the assets SHALL be one plain list with no choice of grouping.
 
 #### Scenario: Grouped at the start
 - **GIVEN** the dimensions "Liquidity" with "Cash" and "Locked", and "Region" with "Home", and the assets "Savings" worth 1000 filed in "Cash" and "Pension" worth 3000 filed in "Locked"
@@ -453,7 +453,32 @@ The list of holdings SHALL group the assets by a dimension the user chooses, or 
 #### Scenario: No grouping
 - **GIVEN** a vault with a dimension and filed assets
 - **WHEN** the user chooses no grouping
-- **THEN** the assets are one plain list without headings
+- **THEN** the assets are one plain list without headings and without shares
+
+#### Scenario: Share of the assets
+- **GIVEN** the same vault as in "Grouped at the start"
+- **WHEN** the user opens Holdings
+- **THEN** the heading "Cash" shows 25% and the heading "Locked" shows 75%, and the holdings under them show no share
+
+#### Scenario: Share ignores debts
+- **GIVEN** the same vault with the debt "Loan" worth -2000
+- **WHEN** the user opens Holdings
+- **THEN** the heading "Cash" still shows 25% and the heading "Locked" 75%
+
+#### Scenario: Not filed has a share
+- **GIVEN** a dimension "Liquidity" with "Cash", the asset "Savings" worth 1000 filed in "Cash" and the asset "Car" worth 3000 not filed
+- **WHEN** the user opens Holdings
+- **THEN** the heading "Cash" shows 25% and the heading "Not filed" shows 75%
+
+#### Scenario: Share without decimals
+- **GIVEN** a dimension "Liquidity" with "Cash" and "Locked", and the assets "Savings" worth 1 filed in "Cash" and "Pension" worth 2 filed in "Locked"
+- **WHEN** the user opens Holdings
+- **THEN** the heading "Cash" shows 33% and the heading "Locked" shows 67%
+
+#### Scenario: Share below one percent
+- **GIVEN** a dimension "Liquidity" with "Cash" and "Locked", and the assets "Savings" worth 1 filed in "Cash" and "Pension" worth 1000 filed in "Locked"
+- **WHEN** the user opens Holdings
+- **THEN** the heading "Cash" shows "<1%"
 
 #### Scenario: Empty categories left out
 - **GIVEN** a dimension "Liquidity" with "Cash" and "Locked", and only "Savings" filed in "Cash"
