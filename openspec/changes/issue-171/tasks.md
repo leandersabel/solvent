@@ -1,6 +1,6 @@
 ## 1. Tests
 
-- [ ] 1.1 Test subagent: add scenario tests for the new scenarios and update helpers and existing tests so that they choose a currency when creating a vault
+- [x] 1.1 Test subagent: add scenario tests for the new scenarios and update helpers and existing tests so that they choose a currency when creating a vault
 
 ## 2. Code
 
