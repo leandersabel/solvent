@@ -5,6 +5,9 @@ import {
   addHoldingIn,
   chooseFormats,
   grayValue,
+  isoMonthsAgo,
+  recordValues,
+  resultNetWorth,
   createVault,
   freshPage,
   holdingRow,
@@ -16,6 +19,7 @@ import {
   openUpdate,
   fillDate,
   rateField,
+  recordingForm,
   recordingDate,
   valueField,
   pastSaturday,
@@ -511,5 +515,205 @@ test.describe("holdings", () => {
     await addHoldingIn(page, "Wine", "1234.5", { named: "bottles" }, "30");
     await goTo(page, "Holdings");
     await expect(holdingRow(page, "Wine")).toContainText("1.234,5");
+  });
+
+  const BOTTLES = { named: "bottles" };
+
+  /** Whether some row of the list shows the date `iso` and the figure `n`. */
+  async function someRowShows(
+    rows: Locator,
+    iso: string,
+    n: string,
+  ): Promise<boolean> {
+    for (const text of await rows.allInnerTexts()) {
+      if (
+        showsDate(text, iso) &&
+        new RegExp(`(^|\\D)${n}(\\D|$)`).test(norm(text))
+      )
+        return true;
+    }
+    return false;
+  }
+
+  async function saveRecording(page: import("@playwright/test").Page) {
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+  }
+
+  test("holdings / Last price of a named unit / Price carried into a new recording", async ({
+    page,
+  }) => {
+    await mockRates(page);
+    await createVault(page, { currency: "CHF" });
+    const past = isoDate(-10);
+    await addHoldingIn(page, "Wine", "12", BOTTLES, "30", past);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await openUpdate(page);
+    await expect(rateField(page, "bottles")).toHaveValue("30");
+    expect(
+      showsDate(await page.getByTestId("rate-row").innerText(), past),
+    ).toBe(true);
+    await valueField(page, "Wine").fill("12");
+    await saveRecording(page);
+    await goTo(page, "Holdings");
+    const history = await openHistory(page, "Wine");
+    await expect
+      .poll(() => someRowShows(history.getByTestId("value"), isoDate(), "30"))
+      .toBe(true);
+  });
+
+  test("holdings / Last price of a named unit / Price typed instead", async ({
+    page,
+  }) => {
+    await mockRates(page);
+    await createVault(page, { currency: "CHF" });
+    await addHoldingIn(page, "Wine", "12", BOTTLES, "30", isoDate(-10));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await openUpdate(page);
+    await expect(rateField(page, "bottles")).toHaveValue("30");
+    await rateField(page, "bottles").fill("35");
+    await valueField(page, "Wine").fill("12");
+    await saveRecording(page);
+    await goTo(page, "Holdings");
+    const history = await openHistory(page, "Wine");
+    await expect
+      .poll(() => someRowShows(history.getByTestId("value"), isoDate(), "35"))
+      .toBe(true);
+  });
+
+  test("holdings / Last price of a named unit / Day the price was last changed", async ({
+    page,
+  }) => {
+    await mockRates(page);
+    await createVault(page, { currency: "CHF" });
+    const set = isoMonthsAgo(14);
+    await addHoldingIn(page, "Wine", "12", BOTTLES, "30", set);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await recordValues(page, { Wine: "13" }, isoMonthsAgo(8), {
+      bottles: "30",
+    });
+    await recordValues(page, { Wine: "14" }, isoMonthsAgo(2), {
+      bottles: "30",
+    });
+    await openUpdate(page, "Overview");
+    await expect(rateField(page, "bottles")).toHaveValue("30");
+    const text = await page.getByTestId("rate-row").innerText();
+    expect(showsDate(text, set)).toBe(true);
+    expect(showsDate(text, isoMonthsAgo(2))).toBe(false);
+  });
+
+  test("holdings / Last price of a named unit / Never a later price", async ({
+    page,
+  }) => {
+    await mockRates(page);
+    await createVault(page, { currency: "CHF" });
+    await addHoldingIn(page, "Wine", "12", BOTTLES, "30", isoDate(-200));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await recordValues(page, { Wine: "12" }, isoDate(-100), { bottles: "40" });
+    await openUpdate(page, "Overview");
+    await fillDate(recordingDate(page), isoDate(-150));
+    await expect(rateField(page, "bottles")).toHaveValue("30");
+  });
+
+  test("holdings / Last price of a named unit / No earlier price", async ({
+    page,
+  }) => {
+    await mockRates(page);
+    await createVault(page, { currency: "CHF" });
+    await addHoldingIn(page, "Wine", "12", BOTTLES, "30", isoDate(-100));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await openUpdate(page);
+    await fillDate(recordingDate(page), isoDate(-150));
+    await expect(rateField(page, "bottles")).toHaveValue("");
+    await valueField(page, "Wine").fill("12");
+    await saveRecording(page);
+    await expect(page.getByRole("alert")).toContainText(/rate|price/i);
+    await expect(recordingForm(page)).toBeVisible();
+  });
+
+  test("holdings / Last price of a named unit / Existing recording lacks the price", async ({
+    page,
+  }) => {
+    await mockRates(page);
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "Savings", "1000", isoDate(-30));
+    await addHoldingIn(page, "Wine", "12", BOTTLES, "30", isoDate(-20));
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    await recordValues(page, { Savings: "1100" }, isoDate(-10));
+    await openAdd(page);
+    await page.getByLabel("Name", { exact: true }).fill("Cellar");
+    await page.getByLabel("Value", { exact: true }).fill("5");
+    await page.getByLabel("Date").fill(isoDate(-10));
+    await page
+      .getByLabel("Unit", { exact: true })
+      .selectOption({ label: "Other unit…" });
+    await page.getByLabel("Unit name", { exact: true }).fill("bottles");
+    await expect(page.getByLabel("Rate", { exact: true })).toHaveValue("30");
+  });
+
+  test("holdings / Last price of a named unit / Adding a holding in that unit", async ({
+    page,
+  }) => {
+    await mockRates(page);
+    await createVault(page, { currency: "CHF" });
+    const past = isoDate(-10);
+    await addHoldingIn(page, "Wine", "12", BOTTLES, "30", past);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await openAdd(page);
+    await page.getByLabel("Name", { exact: true }).fill("Cellar");
+    await page
+      .getByLabel("Unit", { exact: true })
+      .selectOption({ label: "Other unit…" });
+    await page.getByLabel("Unit name", { exact: true }).fill("bottles");
+    await expect(page.getByLabel("Rate", { exact: true })).toHaveValue("30");
+    expect(
+      showsDate(await page.getByTestId("rate-row").innerText(), past),
+    ).toBe(true);
+  });
+
+  test("holdings / Last price of a named unit / Net worth counts the filled-in price", async ({
+    page,
+  }) => {
+    await mockRates(page);
+    await createVault(page, { currency: "CHF" });
+    await addHoldingIn(page, "Wine", "10", BOTTLES, "30", isoDate(-10));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    const form = await openUpdate(page);
+    await valueField(page, "Wine").fill("12");
+    await expect.poll(() => resultNetWorth(form)).toBe("360");
+  });
+
+  test("holdings / Last price of a named unit / Only units with a value are saved", async ({
+    page,
+  }) => {
+    await mockRates(page);
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "Savings", "1000", isoDate(-30));
+    await addHoldingIn(page, "Wine", "12", BOTTLES, "30", isoDate(-20));
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    await openUpdate(page);
+    await valueField(page, "Savings").fill("1100");
+    await saveRecording(page);
+    await goTo(page, "Holdings");
+    const history = await openHistory(page, "Wine");
+    await expect(history.getByTestId("value")).toHaveCount(1);
+    await expect
+      .poll(() => someRowShows(history.getByTestId("value"), isoDate(), "30"))
+      .toBe(false);
+  });
+
+  test("holdings / Last price of a named unit / Last rate as reference", async ({
+    page,
+  }) => {
+    const mock = await mockRates(page);
+    await createVault(page, { currency: "CHF" });
+    const past = isoDate(-10);
+    await addHoldingIn(page, "Dollars", "100", "USD", "0.9", past);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    mock.fail = true;
+    await openUpdate(page);
+    await expect(rateField(page, "USD")).toHaveValue("");
+    const text = await page.getByTestId("rate-row").innerText();
+    expect(norm(text)).toContain("0.9");
+    expect(showsDate(text, past)).toBe(true);
   });
 });
