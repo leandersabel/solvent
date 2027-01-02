@@ -24,6 +24,8 @@
     categoryOf,
     deleteCategory,
     deleteDimension,
+    moveCategory,
+    moveDimension,
     fileHolding,
     renameCategory,
     renameDimension,
@@ -1217,6 +1219,20 @@
     });
   }
 
+  async function moveDim(d: Dimension, step: -1 | 1) {
+    problemsIn = "dimensions";
+    const current = vault;
+    if (!current) return;
+    await mutate(() => moveDimension(current, d, step));
+  }
+
+  async function moveCat(d: Dimension, c: Category, step: -1 | 1) {
+    problemsIn = "dimensions";
+    const current = vault;
+    if (!current) return;
+    await mutate(() => moveCategory(current, d, c, step));
+  }
+
   /** Says how many holdings are filed in a dimension, or in one of its categories. */
   function filedIn(d: Dimension, c?: Category): string {
     const n = (vault?.holdings ?? []).filter((h) => {
@@ -1694,7 +1710,7 @@
         <div class="sec-body" data-testid="dimensions">
           {#if vault.dimensions.length}
             <div class="tw"><table class="t dims">
-              {#each vault.dimensions as d (d.id)}
+              {#each vault.dimensions as d, di (d.id)}
                 <tbody data-testid="dimension">
                   <tr>
                     <th scope="row">
@@ -1710,6 +1726,8 @@
                     </th>
                     <td class="r">
                       <span class="racts2">
+                        {#if di > 0}<button class="plain" onclick={() => moveDim(d, -1)} disabled={busy}>Move up</button>{/if}
+                        {#if di < vault.dimensions.length - 1}<button class="plain" onclick={() => moveDim(d, 1)} disabled={busy}>Move down</button>{/if}
                         <button class="plain" onclick={() => askName("category", d.id)}>Add category</button>
                         {#if renamingDim !== d.id}
                           <button class="plain" onclick={() => askName("rename-dimension", d.id, d.name)}>Edit</button>
@@ -1738,7 +1756,7 @@
                       </td>
                     </tr>
                   {/if}
-                  {#each d.categories as c (c.id)}
+                  {#each d.categories as c, ci (c.id)}
                     <tr data-testid="category">
                       <th scope="row" class="ind">
                         <span class="name">{c.name}</span>
@@ -1753,6 +1771,8 @@
                       </th>
                       <td class="r">
                         <span class="racts2">
+                          {#if ci > 0}<button class="plain" onclick={() => moveCat(d, c, -1)} disabled={busy}>Move up</button>{/if}
+                          {#if ci < d.categories.length - 1}<button class="plain" onclick={() => moveCat(d, c, 1)} disabled={busy}>Move down</button>{/if}
                           {#if renamingCat !== c.id}
                             <button class="plain" onclick={() => askName("rename-category", c.id, c.name)}>Edit</button>
                           {/if}

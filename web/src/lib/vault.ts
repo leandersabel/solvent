@@ -69,7 +69,17 @@ export interface Dimension {
   id: string;
   name: string;
   categories: Category[];
+  /** Place among the dimensions. Records saved before the order existed have none. */
+  position?: number;
   version: number;
+}
+
+/** Puts dimensions in the user's order, those without a position alphabetically first. */
+export function byPosition(list: Dimension[]): Dimension[] {
+  return [...list].sort(
+    (a, b) =>
+      (a.position ?? -1) - (b.position ?? -1) || a.name.localeCompare(b.name),
+  );
 }
 
 /** The category a holding is filed in along a dimension. A deleted category counts as not filed. */
@@ -246,6 +256,7 @@ interface HoldingData {
 interface DimensionData {
   name: string;
   categories: Category[];
+  position?: number;
 }
 interface RateData {
   unit: string;
@@ -478,7 +489,7 @@ export async function loadVault(
     currency,
     holdings,
     rates,
-    dimensions,
+    dimensions: byPosition(dimensions),
     formats,
     settingsVersion,
     damaged,
@@ -783,6 +794,7 @@ async function putDimension(vault: Vault, d: Dimension): Promise<void> {
     await sealRecord(vault.key, meta(vault, "dimension", d.id, d.version), {
       name: d.name,
       categories: d.categories,
+      ...(d.position === undefined ? {} : { position: d.position }),
     } satisfies DimensionData),
   );
 }
@@ -807,7 +819,15 @@ export async function addDimension(
   vault: Vault,
   name: string,
 ): Promise<Dimension> {
-  const d: Dimension = { id: newId(), name, categories: [], version: 1 };
+  const position =
+    Math.max(-1, ...vault.dimensions.map((x, i) => x.position ?? i)) + 1;
+  const d: Dimension = {
+    id: newId(),
+    name,
+    categories: [],
+    position,
+    version: 1,
+  };
   await putDimension(vault, d);
   vault.dimensions = [...vault.dimensions, d];
   return d;
@@ -819,6 +839,43 @@ export function renameDimension(
   name: string,
 ): Promise<void> {
   return changeDimension(vault, d, (n) => (n.name = name));
+}
+
+/** Moves a dimension one place up (-1) or down (1) and keeps the new order. */
+export async function moveDimension(
+  vault: Vault,
+  d: Dimension,
+  step: -1 | 1,
+): Promise<void> {
+  const order = [...vault.dimensions];
+  const from = order.findIndex((x) => x.id === d.id);
+  const to = from + step;
+  if (from < 0 || to < 0 || to >= order.length) return;
+  [order[from], order[to]] = [order[to], order[from]];
+  const next = order.map((x, i) =>
+    x.position === i ? x : { ...x, position: i, version: x.version + 1 },
+  );
+  for (const [i, x] of next.entries())
+    if (x !== order[i]) await putDimension(vault, x);
+  vault.dimensions = next;
+}
+
+/** Moves a category one place up (-1) or down (1) within its dimension. */
+export function moveCategory(
+  vault: Vault,
+  d: Dimension,
+  c: Category,
+  step: -1 | 1,
+): Promise<void> {
+  return changeDimension(vault, d, (n) => {
+    const from = n.categories.findIndex((k) => k.id === c.id);
+    const to = from + step;
+    if (from < 0 || to < 0 || to >= n.categories.length) return;
+    [n.categories[from], n.categories[to]] = [
+      n.categories[to],
+      n.categories[from],
+    ];
+  });
 }
 
 export async function deleteDimension(

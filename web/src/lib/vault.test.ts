@@ -23,6 +23,7 @@ vi.mock("./crypto", async (orig) => ({
 
 import {
   addHolding,
+  byPosition,
   deleteRecording,
   moveRecording,
   saveRecording,
@@ -176,5 +177,27 @@ describe("adding a holding with its filing", () => {
       {},
     );
     expect(plain.filed).toBeUndefined();
+  });
+});
+
+describe("byPosition", () => {
+  const d = (name: string, position?: number) => ({
+    id: name,
+    name,
+    categories: [],
+    position,
+    version: 1,
+  });
+  it("puts dimensions without a position alphabetically first", () => {
+    const list = byPosition([d("Region"), d("Liquidity"), d("Currency", 0)]);
+    expect(list.map((x) => x.name)).toEqual([
+      "Liquidity",
+      "Region",
+      "Currency",
+    ]);
+  });
+  it("follows the positions", () => {
+    const list = byPosition([d("A", 1), d("B", 0)]);
+    expect(list.map((x) => x.name)).toEqual(["B", "A"]);
   });
 });
