@@ -68,7 +68,7 @@ def parse_metals(data: Any) -> Rates:
     """Frankfurter v2: a list of quotes, troy ounces of each metal per 1 EUR, each with its day."""
     out: Rates = {}
     if not isinstance(data, list):
-        raise ValueError("unexpected answer")
+        raise TypeError("unexpected answer")
     for item in data:
         code = str(item.get("quote", "")).upper()
         day = item.get("date")
@@ -97,7 +97,7 @@ def lookup(date: str) -> Rates:
         try:
             out.update(parse(_get(url.format(date=date))))
             answered = True
-        except (OSError, ValueError, AttributeError) as exc:
+        except (OSError, ValueError, TypeError, AttributeError) as exc:
             event("rate lookup failed", type(exc).__name__, _reason(exc))
             continue
     if not answered:

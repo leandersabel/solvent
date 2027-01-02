@@ -876,7 +876,7 @@ def create_app() -> Flask:
         now = time.monotonic()
         cached = rate_cache.get(date)
         if cached and cached[0] > now:
-            found = cached[1]
+            found: rates.Rates | None = cached[1]
         else:
             if not lookups.acquire(blocking=False):
                 resp, status = error("busy", 503)
@@ -886,7 +886,7 @@ def create_app() -> Flask:
             turn.release()
             try:
                 try:
-                    found: rates.Rates | None = rates.lookup(date)
+                    found = rates.lookup(date)
                 except rates.Unavailable:
                     found = None
             finally:
