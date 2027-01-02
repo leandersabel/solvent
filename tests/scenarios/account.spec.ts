@@ -3,16 +3,18 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { STRONG, expect, test } from "./fixtures";
+import { STRONG, expect, invite, test } from "./fixtures";
 import { asEarlierFile, asTypedAuthKey, type BackupDoc } from "./backup-files";
 import {
   addHolding,
   downloadBackup,
   createVault,
+  fillCreateForm,
   freshPage,
   lock,
   openAccount,
   signIn,
+  uniqueName,
   goTo,
   closeAccount,
 } from "./helpers";
@@ -187,6 +189,103 @@ function age(s: Server, seconds: number) {
 test.describe("vault-access account", () => {
   test.setTimeout(180_000);
 
+  test("vault-access / A new password is typed twice / Vault created with a repeated password", async ({
+    page,
+  }) => {
+    await page.goto(invite());
+    await fillCreateForm(page, {
+      username: uniqueName(),
+      password: STRONG,
+      currency: "CHF",
+    });
+    await page
+      .getByLabel("I understand that a lost password cannot be recovered")
+      .check();
+    await page.getByRole("button", { name: "Create vault" }).click();
+    await expect(page.getByTestId("net-worth")).toBeVisible();
+    await expect(page.getByTestId("holding")).toHaveCount(0);
+  });
+
+  test("vault-access / A new password is typed twice / Different passwords when creating a vault", async ({
+    page,
+  }) => {
+    const link = invite();
+    await page.goto(link);
+    await fillCreateForm(page, {
+      username: "anna",
+      password: STRONG,
+      currency: "CHF",
+    });
+    await page.getByLabel("Repeat password", { exact: true }).fill(NEW);
+    await page
+      .getByLabel("I understand that a lost password cannot be recovered")
+      .check();
+    await page.getByRole("button", { name: "Create vault" }).click();
+    await expect(page.getByRole("alert")).toContainText(/not the same/i);
+    await expect(page.getByTestId("net-worth")).toHaveCount(0);
+    await expect(page.getByLabel("Username")).toHaveValue("anna");
+    await expect(page.getByLabel("Main currency")).toHaveValue("CHF");
+    // The invite link stays usable, and no vault named anna was made.
+    await page.goto(link);
+    await fillCreateForm(page, {
+      username: "anna",
+      password: STRONG,
+      currency: "CHF",
+    });
+    await page
+      .getByLabel("I understand that a lost password cannot be recovered")
+      .check();
+    await page.getByRole("button", { name: "Create vault" }).click();
+    await expect(page.getByTestId("net-worth")).toBeVisible();
+  });
+
+  test("vault-access / A new password is typed twice / Different new passwords when changing", async ({
+    page,
+  }) => {
+    const { username, password } = await createVault(page);
+    const account = await openAccount(page);
+    await account.getByLabel("Current password").fill(password);
+    await account.getByLabel("New password", { exact: true }).fill(NEW);
+    await account
+      .getByLabel("Repeat new password", { exact: true })
+      .fill(`${NEW} again`);
+    await account.getByRole("button", { name: "Change password" }).click();
+    await expect(account.getByRole("alert")).toContainText(/not the same/i);
+    await expect(account.getByLabel("Current password")).toHaveValue(password);
+    await closeAccount(page);
+    await lock(page);
+    await signIn(page, username, NEW);
+    await expect(page.getByTestId("net-worth")).toHaveCount(0);
+    await signIn(page, username, password);
+    await expect(page.getByTestId("net-worth")).toBeVisible();
+  });
+
+  test("vault-access / A new password is typed twice / Password changed with a repeated password", async ({
+    page,
+  }) => {
+    const { username } = await createVault(page);
+    const password = STRONG;
+    const account = await openAccount(page);
+    await account.getByLabel("Current password").fill(password);
+    await account.getByLabel("New password", { exact: true }).fill(NEW);
+    await account.getByLabel("Repeat new password", { exact: true }).fill(NEW);
+    await account.getByRole("button", { name: "Change password" }).click();
+    await expect(page.getByRole("status")).toContainText("Password changed");
+    await closeAccount(page);
+    await lock(page);
+    await signIn(page, username, NEW);
+    await expect(page.getByTestId("net-worth")).toBeVisible();
+  });
+
+  test("vault-access / A new password is typed twice / Signing in asks once", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await lock(page);
+    await expect(page.getByLabel("Password", { exact: true })).toBeVisible();
+    await expect(page.getByLabel("Repeat password")).toHaveCount(0);
+  });
+
   test("vault-access / Changing the password / Password changed", async ({
     page,
   }) => {
@@ -195,7 +294,8 @@ test.describe("vault-access account", () => {
     await expect(page.getByTestId("holding")).toHaveCount(1);
     const account = await openAccount(page);
     await account.getByLabel("Current password").fill(password);
-    await account.getByLabel("New password").fill(NEW);
+    await account.getByLabel("New password", { exact: true }).fill(NEW);
+    await account.getByLabel("Repeat new password", { exact: true }).fill(NEW);
     await account.getByRole("button", { name: "Change password" }).click();
     await expect(page.getByRole("status")).toContainText("Password changed");
     await closeAccount(page);
@@ -217,7 +317,8 @@ test.describe("vault-access account", () => {
     const { username, password } = await createVault(page);
     const account = await openAccount(page);
     await account.getByLabel("Current password").fill(WRONG);
-    await account.getByLabel("New password").fill(NEW);
+    await account.getByLabel("New password", { exact: true }).fill(NEW);
+    await account.getByLabel("Repeat new password", { exact: true }).fill(NEW);
     await account.getByRole("button", { name: "Change password" }).click();
     await expect(page.getByRole("alert")).toContainText(
       "current password is wrong",
@@ -234,7 +335,12 @@ test.describe("vault-access account", () => {
     const { username, password } = await createVault(page);
     const account = await openAccount(page);
     await account.getByLabel("Current password").fill(password);
-    await account.getByLabel("New password").fill("passwordpassword");
+    await account
+      .getByLabel("New password", { exact: true })
+      .fill("passwordpassword");
+    await account
+      .getByLabel("Repeat new password", { exact: true })
+      .fill("passwordpassword");
     await account.getByRole("button", { name: "Change password" }).click();
     await expect(page.getByRole("alert")).toContainText("too easy to guess");
     await closeAccount(page);
@@ -259,7 +365,8 @@ test.describe("vault-access account", () => {
 
     const account = await openAccount(page);
     await account.getByLabel("Current password").fill(password);
-    await account.getByLabel("New password").fill(NEW);
+    await account.getByLabel("New password", { exact: true }).fill(NEW);
+    await account.getByLabel("Repeat new password", { exact: true }).fill(NEW);
     await account.getByRole("button", { name: "Change password" }).click();
     await expect(page.getByRole("status")).toContainText("Password changed");
 
@@ -340,7 +447,8 @@ test.describe("vault-access account", () => {
     });
     const account = await openAccount(page);
     await account.getByLabel("Current password").fill(password);
-    await account.getByLabel("New password").fill(NEW);
+    await account.getByLabel("New password", { exact: true }).fill(NEW);
+    await account.getByLabel("Repeat new password", { exact: true }).fill(NEW);
     await account.getByRole("button", { name: "Change password" }).click();
     await expect(page.getByRole("alert")).toBeVisible();
     expect(status).toBe(400);
@@ -368,7 +476,8 @@ test.describe("vault-access account", () => {
     const { password } = await createVault(page);
     const account = await openAccount(page);
     await account.getByLabel("Current password").fill(password);
-    await account.getByLabel("New password").fill(NEW);
+    await account.getByLabel("New password", { exact: true }).fill(NEW);
+    await account.getByLabel("Repeat new password", { exact: true }).fill(NEW);
     await account.getByRole("button", { name: "Change password" }).click();
     await expect(page.getByRole("status")).toContainText("Password changed");
     const all = sent.join("\n");
@@ -539,7 +648,8 @@ test.describe("vault-access account", () => {
     await addHolding(page, "Zurich savings", "1000");
     const account = await openAccount(page);
     await account.getByLabel("Current password").fill(password);
-    await account.getByLabel("New password").fill(NEW);
+    await account.getByLabel("New password", { exact: true }).fill(NEW);
+    await account.getByLabel("Repeat new password", { exact: true }).fill(NEW);
     await account.getByRole("button", { name: "Change password" }).click();
     await expect(page.getByRole("status")).toContainText("Password changed");
     await closeAccount(page);
@@ -578,7 +688,8 @@ test.describe("vault-access account", () => {
       .logins;
     const account = await openAccount(page);
     await account.getByLabel("Current password").fill(password);
-    await account.getByLabel("New password").fill(NEW);
+    await account.getByLabel("New password", { exact: true }).fill(NEW);
+    await account.getByLabel("Repeat new password", { exact: true }).fill(NEW);
     await account.getByRole("button", { name: "Change password" }).click();
     await expect(page.getByRole("status")).toContainText("Password changed");
     await closeAccount(page);

@@ -133,6 +133,7 @@ async function createAdmin(
   await page.goto(adminLink(s));
   await page.getByLabel("Username").fill(username);
   await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByLabel("Repeat password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Create administrator" }).click();
   await expect(page.getByTestId("admin-screen")).toBeVisible();
   return { username, password };
@@ -167,7 +168,8 @@ async function reopen(page: Page, username: string, password: string) {
 async function changeAdminPassword(page: Page, current: string, next: string) {
   const screen = page.getByTestId("admin-screen");
   await screen.getByLabel("Current password").fill(current);
-  await screen.getByLabel("New password").fill(next);
+  await screen.getByLabel("New password", { exact: true }).fill(next);
+  await screen.getByLabel("Repeat new password", { exact: true }).fill(next);
   await screen.getByRole("button", { name: "Change password" }).click();
 }
 
@@ -277,6 +279,7 @@ test.describe("administration", () => {
       await page.goto(adminLink(s));
       await page.getByLabel("Username").fill(uniqueName("boss"));
       await page.getByLabel("Password", { exact: true }).fill(STRONG);
+      await page.getByLabel("Repeat password", { exact: true }).fill(STRONG);
       await expect(page.getByLabel("Main currency")).toHaveCount(0);
       await expect(
         page.getByLabel(
@@ -298,11 +301,15 @@ test.describe("administration", () => {
       await page
         .getByLabel("Password", { exact: true })
         .fill("passwordpassword");
+      await page
+        .getByLabel("Repeat password", { exact: true })
+        .fill("passwordpassword");
       await page.getByRole("button", { name: "Create administrator" }).click();
       await expect(page.getByRole("alert")).toContainText(/too easy to guess/i);
       await expect(page.getByTestId("admin-screen")).toHaveCount(0);
       // No account was created: the same link still creates one.
       await page.getByLabel("Password", { exact: true }).fill(STRONG);
+      await page.getByLabel("Repeat password", { exact: true }).fill(STRONG);
       await page.getByRole("button", { name: "Create administrator" }).click();
       await expect(page.getByTestId("admin-screen")).toBeVisible();
     });
@@ -317,6 +324,7 @@ test.describe("administration", () => {
       await page.goto(link);
       await page.getByLabel("Username").fill(uniqueName("boss"));
       await page.getByLabel("Password", { exact: true }).fill(STRONG);
+      await page.getByLabel("Repeat password", { exact: true }).fill(STRONG);
       await page.getByRole("button", { name: "Create administrator" }).click();
       await expect(page.getByTestId("admin-screen")).toBeVisible();
       const other = await freshPage(browser, s.base);
@@ -729,6 +737,9 @@ test.describe("administration", () => {
       await otherPage.getByLabel("Username").fill(second.username);
       await otherPage.getByLabel("Password", { exact: true }).fill(STRONG);
       await otherPage
+        .getByLabel("Repeat password", { exact: true })
+        .fill(STRONG);
+      await otherPage
         .getByRole("button", { name: "Create administrator" })
         .click();
       await expect(otherPage.getByTestId("admin-screen")).toBeVisible();
@@ -821,6 +832,74 @@ c.commit()`,
       );
       const list = await page.request.get(`${s.base}/api/accounts`);
       expect(list.status()).toBe(401);
+    });
+  });
+
+  test("administration / An administrator's new password is typed twice / Administrator created with a repeated password", async ({
+    page,
+  }) => {
+    await withServer(async (s) => {
+      await page.goto(adminLink(s));
+      await page.getByLabel("Username").fill(uniqueName("boss"));
+      await page.getByLabel("Password", { exact: true }).fill(STRONG);
+      await page.getByLabel("Repeat password", { exact: true }).fill(STRONG);
+      await page.getByRole("button", { name: "Create administrator" }).click();
+      await expect(page.getByTestId("admin-screen")).toBeVisible();
+    });
+  });
+
+  test("administration / An administrator's new password is typed twice / Different passwords when creating an administrator", async ({
+    page,
+  }) => {
+    await withServer(async (s) => {
+      await page.goto(adminLink(s));
+      await page.getByLabel("Username").fill("boss");
+      await page.getByLabel("Password", { exact: true }).fill(STRONG);
+      await page.getByLabel("Repeat password", { exact: true }).fill(NEW);
+      await page.getByRole("button", { name: "Create administrator" }).click();
+      await expect(page.getByRole("alert")).toContainText(/not the same/i);
+      await expect(page.getByTestId("admin-screen")).toHaveCount(0);
+      await expect(page.getByLabel("Username")).toHaveValue("boss");
+    });
+  });
+
+  test("administration / An administrator's new password is typed twice / Different new passwords when changing", async ({
+    page,
+    browser,
+  }) => {
+    await withServer(async (s) => {
+      const { username, password } = await createAdmin(s, page);
+      const screen = page.getByTestId("admin-screen");
+      await screen.getByLabel("Current password").fill(password);
+      await screen.getByLabel("New password", { exact: true }).fill(NEW);
+      await screen
+        .getByLabel("Repeat new password", { exact: true })
+        .fill(`${NEW} again`);
+      await screen.getByRole("button", { name: "Change password" }).click();
+      await expect(page.getByRole("alert")).toContainText(/not the same/i);
+      await expect(screen.getByLabel("Current password")).toHaveValue(password);
+      await lock(page);
+      expect(await canSignIn(s, browser, username, NEW, "admin-screen")).toBe(
+        false,
+      );
+      expect(
+        await canSignIn(s, browser, username, password, "admin-screen"),
+      ).toBe(true);
+    });
+  });
+
+  test("administration / An administrator's new password is typed twice / Password changed with a repeated password", async ({
+    page,
+    browser,
+  }) => {
+    await withServer(async (s) => {
+      const { username, password } = await createAdmin(s, page);
+      await changeAdminPassword(page, password, NEW);
+      await expect(page.getByRole("status")).toContainText("Password changed");
+      await lock(page);
+      expect(await canSignIn(s, browser, username, NEW, "admin-screen")).toBe(
+        true,
+      );
     });
   });
 

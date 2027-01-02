@@ -508,6 +508,7 @@ export async function fillCreateForm(
 ): Promise<void> {
   await page.getByLabel("Username").fill(f.username);
   await page.getByLabel("Password", { exact: true }).fill(f.password);
+  await page.getByLabel("Repeat password", { exact: true }).fill(f.password);
   await page.getByLabel("Main currency").selectOption(f.currency);
 }
 
@@ -698,7 +699,7 @@ export async function browserStorageDump(page: Page): Promise<string> {
  * UI conventions the scenario tests rely on for Settings.
  *
  * - The menu entry "Settings" opens Settings (testid "settings") with the fields "Current password" and
- *   "New password" and a button "Change password". Success shows an element
+ *   "New password" and "Repeat new password", and a button "Change password". Success shows an element
  *   with role status containing "Password changed". Failures show role alert:
  *   a wrong current password contains "current password is wrong", a weak new
  *   password shows the messages of vault creation ("too easy to guess").
