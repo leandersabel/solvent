@@ -7,7 +7,7 @@ import {
   type Entry,
   type Integrity,
 } from "./manifest";
-import { convert, toUnits } from "./money";
+import { RATE_DECIMALS, convert, parseRate, toUnits } from "./money";
 import { loadArgon2id } from "./argon";
 import {
   KDF,
@@ -199,6 +199,34 @@ export function lastRate(
     since = r.date;
   }
   return { rate: latest.rate, since };
+}
+
+/**
+ * The names of the other holdings, archived ones included, that change with a rate: those in the unit
+ * with a value on the date. Empty when the rate is not typed or equals the recorded one.
+ */
+export function sharingRate(
+  vault: Vault,
+  unit: string,
+  date: string,
+  typed: string,
+  except?: Holding,
+): string[] {
+  if (unit === vault.currency) return [];
+  const recorded = recordedRate(vault, unit, date)?.rate;
+  const rate = parseRate(typed);
+  if (recorded === undefined || rate === null) return [];
+  if (toUnits(rate, RATE_DECIMALS) === toUnits(recorded, RATE_DECIMALS))
+    return [];
+  return vault.holdings
+    .filter(
+      (h) =>
+        h !== except &&
+        h.id !== except?.id &&
+        unitOf(vault, h) === unit &&
+        h.values.some((v) => v.date === date),
+    )
+    .map((h) => h.name);
 }
 
 /** A value of a holding in the main currency, or null when its rate is missing. */
