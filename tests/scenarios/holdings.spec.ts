@@ -1892,6 +1892,17 @@ test.describe("holdings", () => {
 
   const alsoChanges = (page: Page) => page.getByText(/Also changes/);
 
+  async function startCorrecting(page: Page, name: string): Promise<Locator> {
+    const history = await openHistory(page, name);
+    await history
+      .getByTestId("value")
+      .getByRole("button", { name: "Correct" })
+      .first()
+      .click();
+    await expect(history.getByLabel("Rate", { exact: true })).toBeVisible();
+    return history;
+  }
+
   test("holdings / Rate shared by holdings / Other holdings named when correcting", async ({
     page,
   }) => {
@@ -1902,13 +1913,13 @@ test.describe("holdings", () => {
     await expect(page.getByTestId("holding")).toHaveCount(1);
     await addHoldingIn(page, "Broker", "200", "USD", "0.9", day);
     await expect(page.getByTestId("holding")).toHaveCount(2);
-    await openRecording(page, day);
-    await expect(rateField(page, "USD")).toHaveValue("0.9");
-    await valueField(page, "Savings USD").fill("110");
-    await rateField(page, "USD").fill("0.85");
+    const history = await startCorrecting(page, "Savings USD");
+    const rate = history.getByLabel("Rate", { exact: true });
+    await expect(rate).toHaveValue("0.9");
+    await rate.fill("0.85");
     await expect(alsoChanges(page)).toContainText("Broker");
     await expect(alsoChanges(page)).not.toContainText("Savings USD");
-    await rateField(page, "USD").fill("0.9");
+    await rate.fill("0.9");
     await expect(alsoChanges(page)).toHaveCount(0);
   });
 
@@ -1923,7 +1934,7 @@ test.describe("holdings", () => {
     await openAdd(page);
     await page.getByLabel("Name", { exact: true }).fill("Broker");
     await page.getByLabel("Value", { exact: true }).fill("200");
-    await page.getByLabel("Date").fill(day);
+    await fillDate(page.getByLabel("Date"), day);
     await page
       .getByLabel("Unit", { exact: true })
       .selectOption({ label: "USD" });
@@ -1948,9 +1959,8 @@ test.describe("holdings", () => {
     await addHoldingIn(page, "Savings USD", "100", "USD", "0.9", day);
     await expect(page.getByTestId("holding")).toHaveCount(2);
     await archiveOn(page, "Old USD", isoDate(-5));
-    await openRecording(page, day);
-    await valueField(page, "Savings USD").fill("110");
-    await rateField(page, "USD").fill("0.85");
+    const history = await startCorrecting(page, "Savings USD");
+    await history.getByLabel("Rate", { exact: true }).fill("0.85");
     await expect(alsoChanges(page)).toContainText("Old USD");
   });
 
@@ -1962,10 +1972,10 @@ test.describe("holdings", () => {
     const day = isoDate(-10);
     await addHoldingIn(page, "Savings USD", "100", "USD", "0.9", day);
     await expect(page.getByTestId("holding")).toHaveCount(1);
-    await openRecording(page, day);
-    await valueField(page, "Savings USD").fill("110");
-    await rateField(page, "USD").fill("0.85");
-    await expect(rateField(page, "USD")).toHaveValue("0.85");
+    const history = await startCorrecting(page, "Savings USD");
+    const rate = history.getByLabel("Rate", { exact: true });
+    await rate.fill("0.85");
+    await expect(rate).toHaveValue("0.85");
     await page.waitForTimeout(500);
     await expect(alsoChanges(page)).toHaveCount(0);
   });
