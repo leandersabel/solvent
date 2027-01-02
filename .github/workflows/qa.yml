@@ -1,10 +1,7 @@
 name: qa
-# Tests every new build: a nightly one after the main workflow made it, any
-# other when the release workflow calls this one.
+# Tests every new build: the main workflow starts it after a nightly build, the
+# release workflow calls it for any other.
 on:
-  workflow_run:
-    workflows: [main]
-    types: [completed]
   workflow_dispatch:
   workflow_call:
     secrets:
@@ -13,9 +10,6 @@ on:
 permissions: {}
 jobs:
   build:
-    if: >-
-      github.event_name != 'workflow_run' ||
-      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'push')
     runs-on: ubuntu-latest
     # Drafts are visible only to a token that may write.
     permissions:
@@ -26,15 +20,14 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      SINCE: ${{ github.event.workflow_run.created_at }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: newest
         run: |
           newest=$(.github/scripts/newest.sh)
-          read -r version commit _ created <<< "$newest" || true
-          if [ -z "$version" ] || [[ "$created" < "$SINCE" ]]; then
-            echo "There is no new build to test."
+          read -r version commit _ <<< "$newest" || true
+          if [ -z "$version" ]; then
+            echo "There is no build to test."
             exit 0
           fi
           gh release download "$version" -D dist

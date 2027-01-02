@@ -10,6 +10,10 @@ on:
     secrets:
       PUBLISH_TOKEN:
         required: false
+    outputs:
+      version:
+        description: The build it made, empty if the newest one already holds this commit.
+        value: ${{ jobs.package.outputs.version }}
 permissions: {}
 jobs:
   package:
@@ -22,6 +26,8 @@ jobs:
       packages: write
       id-token: write
       attestations: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     env:
       GH_REPO: ${{ github.repository }}
     steps:
