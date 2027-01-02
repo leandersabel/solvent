@@ -46,7 +46,7 @@
       : points.map((p) => ({ x: x(p.date), p })),
   );
 
-  /** An area between the zero line and a series. Each run of non-zero points ends with the zero point that follows it. */
+  /** An area between the zero line and a series. Each run of non-zero points starts with the zero point before it and ends with the zero point that follows it. */
   function area(value: (p: OverviewPoint) => bigint): string {
     const parts: string[] = [];
     let i = 0;
@@ -57,7 +57,7 @@
       }
       let j = i;
       while (j + 1 < cols.length && value(cols[j + 1].p) !== 0n) j++;
-      const run = cols.slice(i, Math.min(j + 1, cols.length - 1) + 1);
+      const run = cols.slice(Math.max(i - 1, 0), Math.min(j + 1, cols.length - 1) + 1);
       parts.push(
         `M${run[0].x},${zero} ` +
           run.map((c) => `L${c.x},${y(Number(value(c.p)))}`).join(" ") +
