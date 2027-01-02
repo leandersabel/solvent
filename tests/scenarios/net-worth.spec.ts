@@ -37,7 +37,7 @@ import {
   goTo,
   openOverTime,
   openRecording,
-  updateRow,
+  recordingEntry,
   markDates,
   menu,
   norm,
@@ -177,8 +177,13 @@ test.describe("net-worth", () => {
     expect(await figure(page.getByTestId("end-net-worth"))).toBe("1");
     expect(await changeFigure(page)).toBe("+1");
   });
+  /** The figures of the change without its label, such as "+31 CHF (+3.1%)". */
   const changeText = async (page: Page) =>
-    norm(await page.getByTestId("change").innerText());
+    (await page.getByTestId("change").innerText())
+      .replace(/−/g, "-")
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/^Change\s*/i, "");
 
   test("net-worth / Change over a period / Change in percent", async ({
     page,
@@ -254,11 +259,13 @@ test.describe("net-worth", () => {
     await expect(page.getByTestId("holding")).toHaveCount(1);
     await recordValues(page, { Savings: "1200" });
     await openRecording(page, isoDate());
-    const change = updateRow(page, "Savings").getByTestId("row-change");
+    const entry = recordingEntry(page, isoDate()).getByTestId(
+      "recording-change",
+    );
     await expect
-      .poll(async () => norm(await change.innerText()))
+      .poll(async () => norm(await entry.innerText()))
       .toContain("+200");
-    expect(norm(await change.innerText())).not.toContain("%");
+    expect(norm(await entry.innerText())).not.toContain("%");
     expect(
       norm(await page.getByTestId("result-change").innerText()),
     ).not.toContain("%");
