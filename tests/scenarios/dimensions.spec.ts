@@ -29,7 +29,12 @@ import {
   valueField,
   signIn,
   goTo,
+  groupOfRow,
   openAdd,
+  categoryOrder,
+  dimensionOrder,
+  moveCategory,
+  moveDimension,
 } from "./helpers";
 
 test.describe("dimensions", () => {
@@ -560,5 +565,146 @@ test.describe("dimensions", () => {
     ).toHaveText("Cash");
     await goTo(page, "Holdings");
     await expect(page.getByTestId("holding")).toHaveCount(0);
+  });
+
+  test("dimensions / Order of dimensions and categories / Dimension moved", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await openDimensions(page);
+    await addDimension(page, "Liquidity");
+    await addDimension(page, "Region");
+    await expect
+      .poll(() => dimensionOrder(page))
+      .toEqual(["Liquidity", "Region"]);
+    await moveDimension(page, "Region", "up");
+    await expect
+      .poll(() => dimensionOrder(page))
+      .toEqual(["Region", "Liquidity"]);
+  });
+
+  test("dimensions / Order of dimensions and categories / Category moved", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await openDimensions(page);
+    await addDimension(page, "Liquidity", ["Cash", "Locked"]);
+    await expect
+      .poll(() => categoryOrder(page, "Liquidity"))
+      .toEqual(["Cash", "Locked"]);
+    await moveCategory(page, "Liquidity", "Locked", "up");
+    await expect
+      .poll(() => categoryOrder(page, "Liquidity"))
+      .toEqual(["Locked", "Cash"]);
+  });
+
+  test("dimensions / Order of dimensions and categories / Order kept", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    const { username, password } = await createVault(page);
+    await openDimensions(page);
+    await addDimension(page, "Liquidity");
+    await addDimension(page, "Region");
+    await moveDimension(page, "Region", "up");
+    await expect
+      .poll(() => dimensionOrder(page))
+      .toEqual(["Region", "Liquidity"]);
+    await closeDimensions(page);
+    await lock(page);
+
+    const other = await freshPage(browser, baseURL);
+    await other.goto("/");
+    await signIn(other, username, password);
+    await openDimensions(other);
+    await expect
+      .poll(() => dimensionOrder(other))
+      .toEqual(["Region", "Liquidity"]);
+    await other.context().close();
+  });
+
+  test("dimensions / Order of dimensions and categories / First dimension groups", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await defineDimensions(page, { Liquidity: ["Cash"], Region: ["Home"] });
+    await fileHolding(page, "Savings", "Region", "Home");
+    await openDimensions(page);
+    await moveDimension(page, "Region", "up");
+    await expect
+      .poll(() => dimensionOrder(page))
+      .toEqual(["Region", "Liquidity"]);
+    await closeDimensions(page);
+    await expect(
+      page.getByLabel("Group by", { exact: true }).locator("option:checked"),
+    ).toHaveText("Region");
+    await expect(page.getByTestId("group")).toHaveCount(1);
+    expect(await groupOfRow(page, "Savings")).toContain("Home");
+  });
+
+  test("dimensions / Order of dimensions and categories / Ends cannot move further", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await openDimensions(page);
+    await addDimension(page, "Liquidity");
+    await addDimension(page, "Region");
+    await expect
+      .poll(() => dimensionOrder(page))
+      .toEqual(["Liquidity", "Region"]);
+    await expect(
+      dimensionRow(page, "Liquidity").getByRole("button", { name: /Move up/ }),
+    ).toHaveCount(0);
+    await expect(
+      dimensionRow(page, "Liquidity").getByRole("button", {
+        name: /Move down/,
+      }),
+    ).toHaveCount(1);
+    await expect(
+      dimensionRow(page, "Region").getByRole("button", { name: /Move down/ }),
+    ).toHaveCount(0);
+    await expect(
+      dimensionRow(page, "Region").getByRole("button", { name: /Move up/ }),
+    ).toHaveCount(1);
+  });
+
+  test("dimensions / Order of dimensions and categories / New ones at the end", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await openDimensions(page);
+    await addDimension(page, "Liquidity", ["Cash"]);
+    await addDimension(page, "Region");
+    await moveDimension(page, "Region", "up");
+    await expect
+      .poll(() => dimensionOrder(page))
+      .toEqual(["Region", "Liquidity"]);
+    await addDimension(page, "Currency");
+    await addCategory(page, "Liquidity", "Locked");
+    await expect
+      .poll(() => dimensionOrder(page))
+      .toEqual(["Region", "Liquidity", "Currency"]);
+    await expect
+      .poll(() => categoryOrder(page, "Liquidity"))
+      .toEqual(["Cash", "Locked"]);
+  });
+
+  test("dimensions / Order of dimensions and categories / Saving fails", async ({
+    page,
+  }) => {
+    await createVault(page);
+    const section = await openDimensions(page);
+    await addDimension(page, "Liquidity");
+    await addDimension(page, "Region");
+    await page.route(/\/api\/records/, (route) => route.abort());
+    await moveDimension(page, "Region", "up");
+    await expect(section.getByRole("alert").first()).toContainText(
+      /not saved/i,
+    );
+    await expect
+      .poll(() => dimensionOrder(page))
+      .toEqual(["Liquidity", "Region"]);
   });
 });
