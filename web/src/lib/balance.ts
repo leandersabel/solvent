@@ -4,6 +4,7 @@ import {
   lastValue,
   type Dimension,
   type Holding,
+  type HoldingSort,
   type Vault,
 } from "./vault";
 
@@ -57,10 +58,43 @@ export interface Sheet {
   net: bigint;
 }
 
-/** Splits active holdings into assets and debts, with totals in the main currency. */
+/**
+ * Sorts holdings by the chosen sort. The own order is that of the vault's list.
+ * Worth puts the largest amount first, so the biggest debt leads the debts, and holdings without a worth last.
+ */
+export function sortHoldings(
+  vault: Vault,
+  list: Holding[],
+  sort: HoldingSort = vault.holdingSort,
+): Holding[] {
+  const own = (h: Holding) => vault.holdings.indexOf(h);
+  if (sort === "name")
+    return [...list].sort(
+      (a, b) =>
+        a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) ||
+        own(a) - own(b),
+    );
+  if (sort === "worth") {
+    const size = (h: Holding) => {
+      const w = worth(vault, h);
+      return w === null ? null : w < 0n ? -w : w;
+    };
+    return [...list].sort((a, b) => {
+      const x = size(a);
+      const y = size(b);
+      if (x === null || y === null)
+        return x === y ? own(a) - own(b) : x === null ? 1 : -1;
+      return x === y ? own(a) - own(b) : x > y ? -1 : 1;
+    });
+  }
+  return [...list].sort((a, b) => own(a) - own(b));
+}
+
+/** Splits active holdings into assets and debts, sorted, with totals in the main currency. */
 export function sheet(vault: Vault, active: Holding[]): Sheet {
-  const debts = active.filter((h) => isDebt(vault, h));
-  const assets = active.filter((h) => !debts.includes(h));
+  const sorted = sortHoldings(vault, active);
+  const debts = sorted.filter((h) => isDebt(vault, h));
+  const assets = sorted.filter((h) => !debts.includes(h));
   const assetsTotal = sum(vault, assets);
   const debtsTotal = sum(vault, debts);
   return {

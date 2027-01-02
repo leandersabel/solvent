@@ -6,6 +6,7 @@ import {
   groupAssets,
   shareLabel,
   sheet,
+  sortHoldings,
 } from "./balance";
 import type { Dimension, Holding, Vault } from "./vault";
 
@@ -73,5 +74,20 @@ describe("shareLabel", () => {
   });
   it("shows nothing without assets", () => {
     expect(shareLabel(0n, 0n)).toBeNull();
+  });
+  it("sorts by own order, name and worth, biggest amount first", () => {
+    const list = [holding("b", "50"), holding("A", "-900"), holding("c", "70")];
+    const v = { ...vault, holdings: list } as Vault;
+    const names = (sort: "own" | "name" | "worth") =>
+      sortHoldings(v, list, sort).map((h) => h.id);
+    expect(names("own")).toEqual(["b", "A", "c"]);
+    expect(names("name")).toEqual(["A", "b", "c"]);
+    expect(names("worth")).toEqual(["A", "c", "b"]);
+  });
+  it("puts holdings without a value last when sorting by worth", () => {
+    const empty = { ...holding("e", "1"), values: [] } as Holding;
+    const list = [empty, holding("f", "5")];
+    const v = { ...vault, holdings: list } as Vault;
+    expect(sortHoldings(v, list, "worth").map((h) => h.id)).toEqual(["f", "e"]);
   });
 });

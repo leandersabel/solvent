@@ -54,10 +54,15 @@ export interface Holding {
   archived?: string;
   /** The category the holding is filed in, by dimension id. */
   filed?: Record<string, string>;
+  /** Place among the holdings in the user's own order. Records saved before it existed have none. */
+  position?: number;
   version: number;
   /** Newest date first. */
   values: Value[];
 }
+
+/** How the holdings are sorted: the user's own order, by name, or by worth, largest first. */
+export type HoldingSort = "own" | "name" | "worth";
 
 export interface Category {
   id: string;
@@ -114,6 +119,7 @@ export interface Vault {
   rates: Rate[];
   dimensions: Dimension[];
   formats: Formats;
+  holdingSort: HoldingSort;
   settingsVersion: number;
   /** How many records could not be read. */
   damaged: number;
@@ -249,6 +255,7 @@ export function inMain(vault: Vault, h: Holding, v: Value): bigint | null {
 
 interface HoldingData {
   name: string;
+  position?: number;
   unit?: string;
   archived?: string;
   filed?: Record<string, string>;
@@ -272,6 +279,7 @@ interface SettingsData {
   currency: string;
   dateOrder?: DateOrder;
   thousands?: Thousands;
+  holdingSort?: HoldingSort;
 }
 
 const SETTINGS_ID = "settings000";
@@ -313,6 +321,7 @@ export async function createVault(
     rates: [],
     dimensions: [],
     formats: DEFAULT_FORMATS,
+    holdingSort: "own",
     settingsVersion: 1,
     damaged: 0,
     integrity: NOTHING_DIFFERS,
@@ -415,6 +424,7 @@ export async function loadVault(
   );
   let currency = "";
   let formats = DEFAULT_FORMATS;
+  let holdingSort: HoldingSort = "own";
   let settingsVersion = 1;
   const found = new Map<string, { data: HoldingData; version: number }>();
   const rates: Rate[] = [];
@@ -436,6 +446,7 @@ export async function loadVault(
           dateOrder: data.dateOrder ?? DEFAULT_FORMATS.dateOrder,
           thousands: data.thousands ?? DEFAULT_FORMATS.thousands,
         };
+        holdingSort = data.holdingSort ?? "own";
         settingsVersion = rec.version;
       } else if (rec.type === "holding")
         found.set(rec.id, {
@@ -470,9 +481,14 @@ export async function loadVault(
     archived: h.data.archived,
     unit: h.data.unit,
     filed: h.data.filed,
+    position: h.data.position,
     version: h.version,
     values: [],
   }));
+  holdings.sort(
+    (a, b) =>
+      (a.position ?? -1) - (b.position ?? -1) || a.name.localeCompare(b.name),
+  );
   const byId = new Map(holdings.map((h) => [h.id, h]));
   for (const v of values) {
     byId.get(v.holding_id)?.values.push({
@@ -491,6 +507,7 @@ export async function loadVault(
     rates,
     dimensions: byPosition(dimensions),
     formats,
+    holdingSort,
     settingsVersion,
     damaged,
     integrity,
@@ -570,6 +587,7 @@ async function putValue(
 
 async function putHolding(vault: Vault, h: Holding): Promise<void> {
   const data: HoldingData = { name: h.name };
+  if (h.position !== undefined) data.position = h.position;
   if (h.unit) data.unit = h.unit;
   if (h.archived) data.archived = h.archived;
   if (h.filed && Object.keys(h.filed).length) data.filed = h.filed;
@@ -621,6 +639,8 @@ export async function addHolding(
     id: newId(),
     name,
     unit: unit && unit !== vault.currency ? unit : undefined,
+    position:
+      Math.max(-1, ...vault.holdings.map((x, i) => x.position ?? i)) + 1,
     version: 1,
     values: [{ id: newId(), date, value, version: 1 }],
     ...(Object.keys(kept).length ? { filed: kept } : {}),
@@ -1004,10 +1024,51 @@ export async function saveFormats(
     await sealRecord(vault.key, meta(vault, "settings", SETTINGS_ID, version), {
       currency: vault.currency,
       ...formats,
+      holdingSort: vault.holdingSort,
     } satisfies SettingsData),
   );
   vault.formats = formats;
   vault.settingsVersion = version;
+}
+
+/** Saves how the holdings are sorted. */
+export async function saveHoldingSort(
+  vault: Vault,
+  holdingSort: HoldingSort,
+): Promise<void> {
+  const version = vault.settingsVersion + 1;
+  await save(
+    vault,
+    await sealRecord(vault.key, meta(vault, "settings", SETTINGS_ID, version), {
+      currency: vault.currency,
+      ...vault.formats,
+      holdingSort,
+    } satisfies SettingsData),
+  );
+  vault.holdingSort = holdingSort;
+  vault.settingsVersion = version;
+}
+
+/**
+ * Swaps a holding with the one beside it in the list shown and keeps the new order of all holdings.
+ * The list shown is a part of the holdings in the user's own order: assets, debts or a group.
+ */
+export async function moveHolding(
+  vault: Vault,
+  h: Holding,
+  neighbour: Holding,
+): Promise<void> {
+  const order = [...vault.holdings];
+  const a = order.findIndex((x) => x.id === h.id);
+  const b = order.findIndex((x) => x.id === neighbour.id);
+  if (a < 0 || b < 0) return;
+  [order[a], order[b]] = [order[b], order[a]];
+  const next = order.map((x, i) =>
+    x.position === i ? x : { ...x, position: i, version: x.version + 1 },
+  );
+  for (const [i, x] of next.entries())
+    if (x !== order[i]) await putHolding(vault, x);
+  vault.holdings = next;
 }
 
 /** Ends one open sign-in of the account, or all of them, after proving the password. */

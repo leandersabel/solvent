@@ -65,6 +65,9 @@
     type Vault,
     type Draft,
     saveFormats,
+    saveHoldingSort,
+    moveHolding,
+    type HoldingSort,
     type Formats,
   } from "./lib/vault";
 
@@ -1219,6 +1222,24 @@
     });
   }
 
+  let changingOrder = $state(false);
+  async function chooseSort(select: HTMLSelectElement) {
+    problemsIn = "other";
+    const current = vault;
+    if (!current) return;
+    const chosen = select.value as HoldingSort;
+    if (chosen !== "own") changingOrder = false;
+    await mutate(() => saveHoldingSort(current, chosen));
+    select.value = current.holdingSort;
+  }
+  async function moveHold(h: Holding, list: Holding[], step: -1 | 1) {
+    problemsIn = "other";
+    const current = vault;
+    const next = list[list.findIndex((x) => x.id === h.id) + step];
+    if (!current || !next) return;
+    await mutate(() => moveHolding(current, h, next));
+  }
+
   async function moveDim(d: Dimension, step: -1 | 1) {
     problemsIn = "dimensions";
     const current = vault;
@@ -1562,11 +1583,19 @@
     {#snippet when(date: string)}
       <span class="when"><span>{formatDate(date, vault?.formats.dateOrder ?? "ymd")}</span> <span data-testid="age">{age(date, today())}</span></span>
     {/snippet}
-    {#snippet row(h: Holding)}
+    {#snippet row(h: Holding, list: Holding[])}
       {@const last = lastValue(h)}
       {@const w = worth(vault!, h)}
       <tr data-testid="holding" class="hrow" onclick={() => openHistory(h)}>
-        <th scope="row" class="ind"><button class="plain name" onclick={(e) => { e.stopPropagation(); openHistory(h); }}>{h.name}</button></th>
+        <th scope="row" class="ind"><button class="plain name" onclick={(e) => { e.stopPropagation(); openHistory(h); }}>{h.name}</button>
+          {#if changingOrder && vault!.holdingSort === "own"}
+            {@const at = list.findIndex((x) => x.id === h.id)}
+            <span class="acts">
+              {#if at > 0}<button class="plain" onclick={(e) => { e.stopPropagation(); void moveHold(h, list, -1); }} disabled={busy}>Move up</button>{/if}
+              {#if at < list.length - 1}<button class="plain" onclick={(e) => { e.stopPropagation(); void moveHold(h, list, 1); }} disabled={busy}>Move down</button>{/if}
+            </span>
+          {/if}
+        </th>
         <td class="r muted">
           {#if last && unitOf(vault!, h) !== vault!.currency}<span data-testid="holding-unit-value">{amount(h, last.value)}&nbsp;{unitLabel(unitOf(vault!, h))}</span>{/if}
         </td>
@@ -2269,12 +2298,25 @@
               </select>
             </label>
           {/if}
+          <label class="inline"><span aria-hidden="true">Sort by</span>
+            <select aria-label="Sort by" value={vault.holdingSort} onchange={(e) => void chooseSort(e.currentTarget)} disabled={busy}>
+              <option value="own">Own order</option>
+              <option value="name">Name</option>
+              <option value="worth">Worth</option>
+            </select>
+          </label>
+          {#if vault.holdingSort === "own"}
+            <button class="quiet" aria-pressed={changingOrder} onclick={() => (changingOrder = !changingOrder)}>Change order</button>
+          {/if}
           <button class="quiet" onclick={() => go("add")}>Add holding</button>
           {#if active.length}
             <button class="main" onclick={startRecording}>Record values</button>
           {/if}
         </div>
       </div>
+      {#if problemsIn === "other" && problems.length}
+        <p role="alert">{problems.join(" ")}</p>
+      {/if}
       <div class="sheet">
         <section class="card" data-testid="assets">
           <div class="total"><h2>Assets</h2><span data-testid="assets-total" class="fig">{formatUnits(balance.assetsTotal, vault.formats.thousands)}</span></div>
@@ -2289,10 +2331,10 @@
                     <td class="r"><span class="fig">{formatUnits(g.total, vault.formats.thousands)}</span></td>
                     <td class="share" data-testid="group-share">{shareLabel(g.total, balance.assetsTotal) ?? ""}</td>
                   </tr>
-                  {#each g.holdings as h (h.id)}{@render row(h)}{/each}
+                  {#each g.holdings as h (h.id)}{@render row(h, g.holdings)}{/each}
                 {/each}
               {:else}
-                {#each balance.assets as h (h.id)}{@render row(h)}{/each}
+                {#each balance.assets as h (h.id)}{@render row(h, balance.assets)}{/each}
               {/if}
             </tbody>
           </table></div>
@@ -2302,7 +2344,7 @@
             <div class="total"><h2>Debts</h2><span data-testid="debts-total" class="fig">{formatUnits(balance.debtsTotal, vault.formats.thousands)}</span></div>
             <div class="tw"><table class="t">
               {@render holdingHead()}
-              <tbody>{#each balance.debts as h (h.id)}{@render row(h)}{/each}</tbody>
+              <tbody>{#each balance.debts as h (h.id)}{@render row(h, balance.debts)}{/each}</tbody>
             </table></div>
           </section>
           <section class="card" data-testid="sum">
