@@ -24,37 +24,7 @@ Every action that destroys something SHALL stand apart from the actions the user
 - **WHEN** the user chooses "Cancel"
 - **THEN** the question is gone and "Savings" remains
 
-## MODIFIED Requirements
-
-### Requirement: Settings
-Settings SHALL hold dimensions, the way dates and numbers are written, the password, sign-ins, backups and deleting the account in one panel, one section below the other, each with its name on the left and its fields on the right. Dimensions and their categories SHALL form one table with "Edit" in each row and "Add category" in the row of a dimension. A field for a name SHALL appear only on "Add dimension", "Add category" or "Edit".
-
-#### Scenario: Content of Settings
-- **GIVEN** an open vault
-- **WHEN** the user opens Settings
-- **THEN** it offers dimensions, the date format, the thousands mark, changing the password, backups and deleting the account
-
-#### Scenario: One panel
-- **GIVEN** a screen of 1280 by 900 pixels and an open vault
-- **WHEN** Settings is shown
-- **THEN** all sections stand in one panel, one below the other, each with its name left of its fields
-
-#### Scenario: Dimensions as a table
-- **GIVEN** a vault with the dimension "Liquidity" with the categories "Cash" and "Investments"
-- **WHEN** Settings is shown
-- **THEN** one table lists "Liquidity" followed by "Cash" and "Investments", each row offers "Edit" and no "Rename" or "Delete", and the row of "Liquidity" also offers "Add category"
-
-#### Scenario: Field for a name on request
-- **GIVEN** a vault with the dimension "Liquidity"
-- **WHEN** Settings is shown, and the user then chooses "Add dimension"
-- **THEN** no field for a name is shown at first, and after the choice one appears
-
-#### Scenario: Settings on a phone
-- **GIVEN** a screen 390 pixels wide and an open vault
-- **WHEN** Holdings is shown
-- **THEN** the content is at most 1600 pixels wide
-
-### Requirement: Recording on a computer
+### Requirement: Recording screen on a computer
 On a computer, the recording screen SHALL show the list of recordings left of the title, date and rates on one line above the form. The form SHALL give each holding one line with its name, the date and age of its last value, its field with unit, "Unchanged" if it applies and the change in the main currency. "Change date" SHALL stand on the title line and "Delete recording" at the end of the form. The page SHALL fit 1280 pixels and stack on a phone, and rates that do not fit SHALL wrap.
 
 #### Scenario: Side by side
@@ -91,3 +61,39 @@ On a computer, the recording screen SHALL show the list of recordings left of th
 - **GIVEN** a screen 390 pixels wide and a vault with recordings of holdings in CHF, EUR and gold and a debt
 - **WHEN** the user opens a recording
 - **THEN** the form, the resulting net worth and the rates can be used, the result bar's Cancel and Save and the name of each holding are fully visible, and the page is not wider than the display
+
+## MODIFIED Requirements
+
+### Requirement: Settings
+Settings SHALL hold dimensions, the way dates and numbers are written, the password, sign-ins, backups and deleting the account in one panel, one section below the other, each with its name on the left and its fields on the right. Dimensions and their categories SHALL form one table with "Edit" in each row and "Add category" in the row of a dimension. A field for a name SHALL appear only on "Add dimension", "Add category" or "Edit".
+
+#### Scenario: Content of Settings
+- **GIVEN** an open vault
+- **WHEN** the user opens Settings
+- **THEN** it offers dimensions, the date format, the thousands mark, changing the password, backups and deleting the account
+
+#### Scenario: One panel
+- **GIVEN** a screen of 1280 by 900 pixels and an open vault
+- **WHEN** Settings is shown
+- **THEN** all sections stand in one panel, one below the other, each with its name left of its fields
+
+#### Scenario: Dimensions as a table
+- **GIVEN** a vault with the dimension "Liquidity" with the categories "Cash" and "Investments"
+- **WHEN** Settings is shown
+- **THEN** one table lists "Liquidity" followed by "Cash" and "Investments", each row offers "Edit" and no "Rename" or "Delete", and the row of "Liquidity" also offers "Add category"
+
+#### Scenario: Field for a name on request
+- **GIVEN** a vault with the dimension "Liquidity"
+- **WHEN** Settings is shown, and the user then chooses "Add dimension"
+- **THEN** no field for a name is shown at first, and after the choice one appears
+
+#### Scenario: Settings on a phone
+- **GIVEN** a screen 390 pixels wide and an open vault
+- **WHEN** Holdings is shown
+- **THEN** the content is at most 1600 pixels wide
+
+## REMOVED Requirements
+
+### Requirement: Recording on a computer
+**Reason**: Replaced by "Recording screen on a computer", which puts "Delete recording" at the end of the form.
+**Migration**: None.
