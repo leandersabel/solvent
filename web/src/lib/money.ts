@@ -50,6 +50,15 @@ export function format(value: string, mark: string = ""): string {
   return formatUnits(toUnits(value), mark);
 }
 
+/** An amount of a metal or named unit with the decimals as typed. The decimal mark is a point, or a comma when the thousands mark is a point. */
+export function formatAmount(value: string, mark: string = ""): string {
+  const neg = value.startsWith("-");
+  const [whole = "0", frac = ""] = value.replace("-", "").split(".");
+  const digits = whole.replace(/\B(?=(\d{3})+$)/g, mark);
+  const point = mark === "." ? "," : ".";
+  return `${neg ? "-" : ""}${digits}${frac ? point + frac : ""}`;
+}
+
 /** Digits after the point that a rate keeps. */
 export const RATE_DECIMALS = 12;
 

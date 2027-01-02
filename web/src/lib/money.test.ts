@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { format, formatUnits as fu, parseValue } from "./money";
+import { format, formatAmount, formatUnits as fu, parseValue } from "./money";
 
 describe("money", () => {
   test("parses and cleans numbers", () => {
@@ -23,5 +23,14 @@ describe("thousands mark", () => {
     expect(fu(123456700000000n, "'")).toBe("1'234'567");
     expect(fu(-150000000000n, ",")).toBe("-1,500");
     expect(fu(500000000n, ",")).toBe("5");
+  });
+});
+describe("formatAmount", () => {
+  test("keeps the typed decimals", () => {
+    expect(formatAmount("0.4")).toBe("0.4");
+    expect(formatAmount("-1234.50", "'")).toBe("-1'234.50");
+  });
+  test("uses a comma when the point groups thousands", () => {
+    expect(formatAmount("1234.5", ".")).toBe("1.234,5");
   });
 });
