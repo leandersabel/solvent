@@ -160,7 +160,7 @@ test.describe("holdings", () => {
     await expect(rate).toHaveValue("0.9");
     await rate.fill("0.85");
     await valueField(page, "Dollars").fill("100");
-    await page.getByRole("button", { name: "Save values" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await goTo(page, "Overview");
     await expect(page.getByTestId("net-worth")).toContainText(/\b85\b/);
     const history = await openHistory(page, "Dollars");
@@ -208,7 +208,7 @@ test.describe("holdings", () => {
     await openUpdate(page);
     await valueField(page, "Dollars").fill("100");
     await rateField(page, "USD").fill("0.9");
-    await page.getByRole("button", { name: "Save values" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByRole("alert")).toContainText(
       /could not be looked up/i,
     );
@@ -395,7 +395,7 @@ test.describe("holdings", () => {
     mock.requests.length = 0;
     await openUpdate(page);
     await valueField(page, "Dollars").fill("120");
-    await page.getByRole("button", { name: "Save values" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await goTo(page, "Holdings");
     await expect(withCell(holdingRow(page, "Dollars"), 120)).toHaveCount(1);
     expect(mock.requests.length).toBeGreaterThan(0);

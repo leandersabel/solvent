@@ -1062,4 +1062,33 @@ c.commit()`,
       await adminPage.context().close();
     });
   });
+
+  test("screens / Screens before the vault is open / Administration as tables", async ({
+    page,
+    browser,
+  }) => {
+    await withServer(async (s) => {
+      const admin = await createAdmin(s, page);
+      await createInvite(page);
+      const other = await freshPage(browser, s.base);
+      await createVault(other, { username: "anna", link: userLink(s) });
+      await other.context().close();
+      await lock(page);
+      await signIn(page, admin.username, admin.password);
+      const screen = page.getByTestId("admin-screen");
+      await expect(screen).toBeVisible();
+      await expect(page.getByRole("navigation")).toHaveCount(0);
+      const invites = screen.getByRole("table").filter({
+        has: page.getByTestId("invite-row"),
+      });
+      const accounts = screen.getByRole("table").filter({
+        has: page.getByTestId("account-row"),
+      });
+      await expect(invites).toHaveCount(1);
+      await expect(accounts).toHaveCount(1);
+      await expect(invites.getByTestId("invite-row")).toHaveCount(1);
+      await expect(accounts.getByTestId("account-row")).toHaveCount(2);
+      await expect(accounts).toContainText("anna");
+    });
+  });
 });

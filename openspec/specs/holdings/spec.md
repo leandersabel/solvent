@@ -394,7 +394,7 @@ Solvent SHALL let the user move from one field for a value to the next with the 
 - **THEN** the cursor is in the field of "Mortgage" after having been in the field of "Gold"
 
 ### Requirement: Resulting net worth
-While a recording is open, Solvent SHALL show beside the form the net worth on its date as it will be once saved, and its change from the recording before, or no change when none lies before. It SHALL follow every entry. An entry SHALL count only once it is a valid number and has the rate it needs. Nothing SHALL be recorded before the user saves.
+While a recording is open, Solvent SHALL show in a bar at the bottom of the screen the net worth on its date as it will be once saved, and its change from the recording before, or no change when none lies before. The net worth SHALL NOT break onto a second line. It SHALL follow every entry. An entry SHALL count only once it is a valid number and has the rate it needs. Nothing SHALL be recorded before the user saves.
 
 #### Scenario: Follows the entries
 - **GIVEN** an open vault with the holdings "Savings" worth 1000 and "Mortgage" worth -500000 for a date a month ago
@@ -442,16 +442,21 @@ While a recording is open, Solvent SHALL show beside the form the net worth on i
 
 #### Scenario: After saving
 - **GIVEN** an open vault with the holding "Savings" worth 1000
-- **WHEN** the user types 1200 for "Savings" in a new recording and chooses "Save values"
+- **WHEN** the user types 1200 for "Savings" in a new recording and chooses "Save"
 - **THEN** Overview opens and shows the net worth 1200
 
+#### Scenario: Net worth on one line
+- **GIVEN** a screen of 1280 by 900 pixels and a vault with a holding "Savings" worth 1234567
+- **WHEN** the user opens a new recording
+- **THEN** the words "Net worth with these values", the figure and the change stand on one line in the bar, with "Cancel" and "Save" right of them
+
 ### Requirement: Always in reach
-On a computer, Solvent SHALL keep the resulting net worth, "Save values" and "Cancel" visible while the user scrolls through a long list of holdings.
+Solvent SHALL keep the resulting net worth, "Save" and "Cancel" visible at the bottom of the screen while the user scrolls through a long list of holdings, on a computer and on a phone.
 
 #### Scenario: Scrolling a long list
 - **GIVEN** an open vault with 40 holdings and a window of 1280 by 720 pixels
 - **WHEN** the user opens a new recording and scrolls to the last field for a value
-- **THEN** the resulting net worth, "Save values" and "Cancel" are still in view
+- **THEN** the resulting net worth, "Save" and "Cancel" are still in view
 
 ### Requirement: Recordings
 Solvent SHALL treat all values recorded for one date, with their rates, as one recording, including a holding added with its own date. Recordings SHALL stand in a list left of the form, newest first, with "New recording" on top. Each entry SHALL show the date, the net worth on that date and the change from the recording before, and the open one SHALL be marked by more than colour. On a phone the list SHALL be folded away above the form.

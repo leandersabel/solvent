@@ -40,15 +40,6 @@ body {
   margin: 0.25rem 0 0;
 }
 
-.chart {
-  margin-top: 0.5rem;
-}
-.chart svg[role="img"] {
-  width: 100%;
-  max-width: 100%;
-  height: auto;
-  max-height: 200px;
-}
 .chart svg[role="img"]:focus-visible {
   outline: 2px solid var(--ink);
 }

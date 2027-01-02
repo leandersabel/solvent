@@ -29,6 +29,8 @@ import {
   mockRates,
   rateField,
   recordValues,
+  updateRow,
+  recordingDate,
   showsDate,
   signIn,
   unionBox,
@@ -595,11 +597,11 @@ test.describe("screens", () => {
       "a recording",
       valueField(page, "Savings"),
       page.getByTestId("result-net-worth"),
-      page.getByRole("button", { name: "Save values" }),
+      page.getByRole("button", { name: "Save", exact: true }),
       page.getByRole("button", { name: "Cancel", exact: true }),
     );
     await valueField(page, "Savings").fill("1200");
-    await page.getByRole("button", { name: "Save values" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(form).toHaveCount(0);
     await goTo(page, "Holdings");
     await expect(holdingRow(page, "Savings")).toContainText(/1\D?200/);
@@ -1079,5 +1081,339 @@ test.describe("screens", () => {
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("history")).toBeVisible();
     await expect(page).toHaveURL(/#\/holding$/);
+  });
+
+  /*
+   * Conventions for the tests below: the title of a recording is the element
+   * with testid "recording-title"; the rates stand in an element with testid
+   * "rates" holding the fields "Rate <code>"; the change of a holding in the
+   * form stands in an element with testid "row-change" inside its "update-row";
+   * the bar at the bottom holds the testid "result-bar". Sections of Settings
+   * are elements with testid "settings-section" that hold a name and the
+   * fields; dimensions and categories are rows of one table.
+   */
+  const midY = (b: { y: number; height: number }) => b.y + b.height / 2;
+  const onOneLine = (...boxes: { y: number; height: number }[]) => {
+    for (const b of boxes)
+      expect(Math.abs(midY(b) - midY(boxes[0]))).toBeLessThanOrEqual(12);
+  };
+  const box = async (l: Locator) => {
+    await expect(l.first()).toBeVisible();
+    return (await unionBox(l))!;
+  };
+
+  test("screens / Over time / Figures on one line", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await savingsVault(page);
+    await defineDimensions(page, { Liquidity: ["Cash"] });
+    await openOverTime(page);
+    const start = await box(page.getByTestId("start-net-worth"));
+    const end = await box(page.getByTestId("end-net-worth"));
+    const change = await box(page.getByTestId("change"));
+    onOneLine(start, end, change);
+    const lineBottom = Math.max(start.y + start.height, end.y + end.height);
+    for (const name of ["12 months", "Assets and debts", "Net worth only"]) {
+      const choice = await box(page.getByRole("button", { name, exact: true }));
+      expect(choice.y, name).toBeGreaterThanOrEqual(lineBottom - 1);
+    }
+    const split = await box(page.getByLabel("Split by", { exact: true }));
+    expect(split.y).toBeGreaterThanOrEqual(lineBottom - 1);
+  });
+
+  test("screens / Over time / Chart takes the height that is left", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await savingsVault(page);
+    await openOverTime(page);
+    const fits = () =>
+      page.evaluate(
+        () =>
+          document.documentElement.scrollHeight <= window.innerHeight &&
+          document.documentElement.scrollWidth <= window.innerWidth,
+      );
+    const first = (await box(page.getByTestId("chart"))).height;
+    expect(await fits()).toBe(true);
+    await page.setViewportSize({ width: 1280, height: 1100 });
+    await expect
+      .poll(async () => (await unionBox(page.getByTestId("chart")))!.height)
+      .toBeGreaterThan(first + 50);
+    expect(await fits()).toBe(true);
+  });
+
+  test("screens / Settings / One panel", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await createVault(page);
+    const settings = await openAccount(page);
+    const sections = settings.getByTestId("settings-section");
+    expect(await sections.count()).toBeGreaterThanOrEqual(5);
+    const panel = await box(settings);
+    let below = -Infinity;
+    for (let i = 0; i < (await sections.count()); i++) {
+      const sec = sections.nth(i);
+      const b = await box(sec);
+      expect(b.y).toBeGreaterThanOrEqual(below - 1);
+      below = b.y + b.height;
+      expect(b.x).toBeGreaterThanOrEqual(panel.x - 1);
+      expect(b.x + b.width).toBeLessThanOrEqual(panel.x + panel.width + 1);
+      const name = await box(sec.getByRole("heading").first());
+      const fields = await box(
+        sec.locator("input, select, button, table").first(),
+      );
+      expect(name.x + name.width).toBeLessThanOrEqual(fields.x + 1);
+    }
+  });
+
+  test("screens / Settings / Dimensions as a table", async ({ page }) => {
+    await createVault(page);
+    await defineDimensions(page, { Liquidity: ["Cash", "Investments"] });
+    const settings = await openAccount(page);
+    const table = settings.getByTestId("dimensions").getByRole("table");
+    await expect(table).toHaveCount(1);
+    const rows = table.getByRole("row");
+    await expect(rows).toHaveCount(3);
+    for (const [i, name] of ["Liquidity", "Cash", "Investments"].entries()) {
+      const row = rows.nth(i);
+      await expect(row).toContainText(name);
+      await expect(
+        row.getByRole("button", { name: "Rename", exact: true }),
+      ).toBeVisible();
+      await expect(
+        row.getByRole("button", { name: "Delete", exact: true }),
+      ).toBeVisible();
+    }
+    await expect(
+      rows.nth(0).getByRole("button", { name: "Add category", exact: true }),
+    ).toBeVisible();
+    await expect(
+      rows.nth(1).getByRole("button", { name: "Add category", exact: true }),
+    ).toHaveCount(0);
+  });
+
+  test("screens / Settings / Field for a name on request", async ({ page }) => {
+    await createVault(page);
+    await defineDimensions(page, { Liquidity: [] });
+    const settings = await openAccount(page);
+    const dims = settings.getByTestId("dimensions");
+    await expect(dims.getByLabel("Name", { exact: true })).toHaveCount(0);
+    await expect(dims.getByLabel("Category name", { exact: true })).toHaveCount(
+      0,
+    );
+    await dims
+      .getByRole("button", { name: "Add dimension", exact: true })
+      .click();
+    await expect(dims.getByLabel("Name", { exact: true })).toBeVisible();
+  });
+
+  test("screens / Settings / Settings on a phone", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await createVault(page);
+    await defineDimensions(page, { Liquidity: ["Cash"] });
+    const settings = await openAccount(page);
+    expect(await hasNoHorizontalOverflow(page)).toBe(true);
+    const sections = settings.getByTestId("settings-section");
+    for (let i = 0; i < (await sections.count()); i++) {
+      const sec = sections.nth(i);
+      const name = await box(sec.getByRole("heading").first());
+      const fields = await box(
+        sec.locator("input, select, button, table").first(),
+      );
+      expect(name.y + name.height).toBeLessThanOrEqual(fields.y + 1);
+    }
+    for (const part of [
+      settings.getByRole("button", { name: "Change password" }),
+      settings.getByRole("button", { name: "Download backup" }),
+      settings.getByRole("button", { name: "Delete account" }),
+      settings.getByRole("button", { name: "Add dimension", exact: true }),
+    ]) {
+      await part.scrollIntoViewIfNeeded();
+      await expect(part).toBeVisible();
+      const b = (await part.boundingBox())!;
+      expect(b.x + b.width).toBeLessThanOrEqual(390.5);
+    }
+  });
+
+  test("screens / Screens before the vault is open / Sign-in sizes", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await lock(page);
+    await expect(
+      page.getByRole("button", { name: "Open vault" }),
+    ).toBeVisible();
+    const heights = await page.evaluate(() =>
+      Array.from(
+        document.querySelectorAll(
+          "button, input:not([type=checkbox]):not([type=hidden])",
+        ),
+      )
+        .filter((el) => el.getBoundingClientRect().height > 0)
+        .map((el) => el.getBoundingClientRect().height),
+    );
+    expect(heights.length).toBeGreaterThan(2);
+    for (const h of heights) expect(Math.abs(h - 32)).toBeLessThanOrEqual(0.5);
+  });
+
+  test("screens / Work on a phone / Result bar on a phone", async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await createVault(page);
+    for (let i = 1; i <= 40; i++) {
+      await addHolding(page, `Holding ${String(i).padStart(2, "0")}`, "100");
+      await expect(page.getByTestId("holding")).toHaveCount(i);
+    }
+    const form = await openUpdate(page);
+    const rows = form.getByTestId("update-row");
+    await expect(rows).toHaveCount(40);
+    await rows.last().locator("input").scrollIntoViewIfNeeded();
+    for (const part of [
+      page.getByTestId("result-net-worth"),
+      page.getByRole("button", { name: "Cancel", exact: true }),
+      page.getByRole("button", { name: "Save", exact: true }),
+    ]) {
+      await expect(part).toBeVisible();
+      await expect(part).toBeInViewport({ ratio: 1 });
+      const b = (await part.boundingBox())!;
+      expect(b.y + b.height).toBeGreaterThan(844 - 120);
+    }
+  });
+
+  test("screens / Recording on a computer / Title, date and rates on one line", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await mockRates(page, { CHF: "0.9", USD: "1" });
+    await createVault(page, { currency: "CHF" });
+    await addHoldingIn(page, "Brokerage", "100", "USD", "0.9", isoMonthsAgo(1));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    const form = await openUpdate(page);
+    const title = await box(page.getByTestId("recording-title"));
+    const date = await box(recordingDate(page));
+    const rate = await box(rateField(page, "USD"));
+    onOneLine(title, date, rate);
+    const firstRow = await box(form.getByTestId("update-row").first());
+    for (const b of [title, date, rate])
+      expect(b.y + b.height).toBeLessThanOrEqual(firstRow.y + 1);
+  });
+
+  test("screens / Recording on a computer / Many rates wrap", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const units = ["USD", "EUR", "GBP", "JPY", "SEK", "NOK"];
+    await mockRates(page, {
+      CHF: "1",
+      USD: "0.9",
+      EUR: "1.05",
+      GBP: "1.2",
+      JPY: "0.006",
+      SEK: "0.09",
+      NOK: "0.08",
+    });
+    await createVault(page, { currency: "CHF" });
+    const past = isoMonthsAgo(1);
+    for (const [i, code] of units.entries()) {
+      await addHoldingIn(page, `Held in ${code}`, "100", code, "1", past);
+      await expect(page.getByTestId("holding")).toHaveCount(i + 1);
+    }
+    await addHoldingIn(page, "Bullion", "5", { named: "Gold" }, "1800", past);
+    await expect(page.getByTestId("holding")).toHaveCount(units.length + 1);
+    const form = await openUpdate(page);
+    const title = await box(page.getByTestId("recording-title"));
+    const firstRow = await box(form.getByTestId("update-row").first());
+    const rates = page.getByTestId("rates");
+    const fields = rates.locator("input");
+    expect(await fields.count()).toBeGreaterThanOrEqual(7);
+    let wrapped = 0;
+    for (let i = 0; i < (await fields.count()); i++) {
+      const b = (await fields.nth(i).boundingBox())!;
+      expect(b.y + b.height).toBeLessThanOrEqual(firstRow.y + 1);
+      if (b.y >= title.y + title.height - 1) wrapped++;
+    }
+    expect(wrapped).toBeGreaterThan(0);
+    expect(await hasNoHorizontalOverflow(page)).toBe(true);
+  });
+
+  test("screens / Recording on a computer / One line per holding", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await mockRates(page, { CHF: "0.9", USD: "1" });
+    await createVault(page, { currency: "CHF" });
+    const past = isoMonthsAgo(1);
+    await addHoldingIn(page, "Brokerage", "100", "USD", "0.9", past);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await openUpdate(page);
+    const row = updateRow(page, "Brokerage");
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText("USD");
+    await expect(row).toContainText("Unchanged");
+    expect(showsDate(await row.innerText(), past)).toBe(true);
+    const rowBox = await box(row);
+    const cell = (l: Locator) => box(l);
+    const parts = [
+      await cell(row.getByText("Brokerage").first()),
+      await cell(valueField(page, "Brokerage")),
+      await cell(row.getByText("USD").first()),
+      await cell(row.getByText("Unchanged").first()),
+      await cell(row.getByTestId("row-change")),
+    ];
+    onOneLine(...parts);
+    expect(rowBox.height).toBeLessThanOrEqual(48);
+  });
+
+  test("screens / Recording on a computer / Change per holding", async ({
+    page,
+  }) => {
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "Savings", "1000", isoMonthsAgo(1));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await openUpdate(page);
+    await valueField(page, "Savings").fill("1200");
+    await expect
+      .poll(async () =>
+        norm(
+          await updateRow(page, "Savings")
+            .getByTestId("row-change")
+            .innerText(),
+        ),
+      )
+      .toContain("+200");
+  });
+
+  test("screens / Recording on a computer / Change date and Delete recording beside the title", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await savingsVault(page);
+    await openRecording(page, isoDate());
+    const title = await box(page.getByTestId("recording-title"));
+    const change = await box(
+      page.getByRole("button", { name: "Change date", exact: true }),
+    );
+    const del = await box(
+      page.getByRole("button", { name: "Delete recording", exact: true }),
+    );
+    onOneLine(title, change, del);
+  });
+
+  test("screens / Adding a holding on a computer / One panel", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await createVault(page);
+    await openAdd(page);
+    const panel = await box(page.getByTestId("add-panel"));
+    const content = await box(page.getByRole("main"));
+    expect(panel.width).toBeLessThan(content.width - 40);
+    const unit = await box(page.getByLabel("Unit", { exact: true }));
+    const value = await box(page.getByLabel("Value", { exact: true }));
+    onOneLine(unit, value);
+    for (const b of [unit, value]) {
+      expect(b.x).toBeGreaterThanOrEqual(panel.x - 1);
+      expect(b.x + b.width).toBeLessThanOrEqual(panel.x + panel.width + 1);
+    }
   });
 });
