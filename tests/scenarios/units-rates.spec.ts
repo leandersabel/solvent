@@ -203,7 +203,7 @@ test.describe("holdings", () => {
     page,
   }) => {
     const old = "2024-01-05";
-    await mockRates(page, (date) =>
+    await mockRates(page, (date): Record<string, string> =>
       date === old ? { CHF: "0.9", XAU: "0.0005" } : {},
     );
     await createVault(page);
