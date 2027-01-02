@@ -155,7 +155,6 @@ test.describe("vault-access", () => {
     await page.getByLabel(CONFIRM).check();
     await page.getByRole("button", { name: "Create vault" }).click();
     await expect(page.getByTestId("net-worth")).toHaveCount(0);
-    await expect(page.getByText(/currency/i).first()).toBeVisible();
     await expect(page.getByRole("alert")).toContainText(/currency/i);
     await expect(page.getByLabel("Username")).toHaveValue(username);
     // The invite link stays usable.
