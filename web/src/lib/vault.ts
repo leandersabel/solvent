@@ -599,6 +599,7 @@ export async function addHolding(
   date: string,
   unit?: string,
   rate?: string,
+  filed?: Record<string, string>,
 ): Promise<Holding> {
   if (unit && unit !== vault.currency && rate)
     await saveRates(vault, [{ unit, date, rate }]);
@@ -608,6 +609,7 @@ export async function addHolding(
     unit: unit && unit !== vault.currency ? unit : undefined,
     version: 1,
     values: [{ id: newId(), date, value, version: 1 }],
+    ...(filed && Object.keys(filed).length ? { filed } : {}),
   };
   // The value goes first: a value without its holding is ignored, a holding without a value is not.
   await putValue(vault, holding.id, holding.values[0]!);

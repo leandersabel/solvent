@@ -22,6 +22,7 @@ vi.mock("./crypto", async (orig) => ({
 }));
 
 import {
+  addHolding,
   deleteRecording,
   moveRecording,
   saveRecording,
@@ -149,5 +150,31 @@ describe("sharingRate", () => {
     expect(
       sharingRate(vault, "USD", "2026-12-31", "0.90", vault.holdings[0]),
     ).toEqual([]);
+  });
+});
+
+describe("adding a holding with its filing", () => {
+  it("keeps the filing on the new holding", async () => {
+    const { vault } = make();
+    const h = await addHolding(
+      vault,
+      "n",
+      "5",
+      "2026-03-02",
+      undefined,
+      undefined,
+      { d1: "c1" },
+    );
+    expect(h.filed).toEqual({ d1: "c1" });
+    const plain = await addHolding(
+      vault,
+      "m",
+      "5",
+      "2026-03-02",
+      undefined,
+      undefined,
+      {},
+    );
+    expect(plain.filed).toBeUndefined();
   });
 });

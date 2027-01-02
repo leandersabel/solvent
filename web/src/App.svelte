@@ -144,6 +144,7 @@
   let correction = $state("");
   let renaming = $state(false);
   let newName = $state("");
+  let addFiled = $state<Record<string, string>>({});
   let confirmDelete = $state(false);
   let dimName = $state("");
   let catNames = $state<Record<string, string>>({});
@@ -773,6 +774,7 @@
     forgetMarkets();
     password = "";
     name = value = "";
+    addFiled = {};
     date = today();
     // The engine keeps the text of the last regular expression match, such as a typed value.
     /^/.test("");
@@ -800,9 +802,10 @@
     const unit = addUnit;
     await guarded(async () => {
       try {
-        const holding = await addHolding(current, name.trim(), clean, date, unit, rate ?? undefined);
+        const holding = await addHolding(current, name.trim(), clean, date, unit, rate ?? undefined, { ...addFiled });
         current.holdings = [...current.holdings, holding];
         name = value = "";
+        addFiled = {};
         date = today();
         unitPick = current.currency;
         unitName = "";
@@ -2146,6 +2149,18 @@
               {:else if noRate(addUnit, date)}
                 <p role="status">No market rate exists for that date.</p>
               {/if}
+            {/if}
+            {#if vault.dimensions.length}
+              <div class="filing" data-testid="add-filing">
+                {#each vault.dimensions as d (d.id)}
+                  <label class="inline"><span>{d.name}</span>
+                    <select aria-label={d.name} value={addFiled[d.id] ?? ""} onchange={(e) => (addFiled[d.id] = e.currentTarget.value)}>
+                      <option value="">Not filed</option>
+                      {#each d.categories as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
+                    </select>
+                  </label>
+                {/each}
+              </div>
             {/if}
             {#if problems.length}
               <p role="alert">{problems.join(" ")}</p>
