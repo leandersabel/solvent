@@ -42,3 +42,28 @@ The list of holdings SHALL group the assets by a dimension the user chooses, or 
 - **GIVEN** a dimension "Liquidity" with "Cash" and "Locked", and the assets "Savings" worth 1 filed in "Cash" and "Pension" worth 1000 filed in "Locked"
 - **WHEN** the user opens Holdings
 - **THEN** the heading "Cash" shows "<1%"
+
+#### Scenario: Empty categories left out
+- **GIVEN** a dimension "Liquidity" with "Cash" and "Locked", and only "Savings" filed in "Cash"
+- **WHEN** the user opens Holdings
+- **THEN** there is no heading "Locked"
+
+#### Scenario: Not filed last
+- **GIVEN** a dimension "Liquidity" with "Cash", the asset "Savings" filed in "Cash" and the asset "Car" not filed
+- **WHEN** the user opens Holdings
+- **THEN** "Car" stands under the last heading "Not filed" with its total, and nothing flags it as missing anything
+
+#### Scenario: Without dimensions
+- **GIVEN** a vault without dimensions and with the asset "Savings"
+- **WHEN** the user opens Holdings
+- **THEN** the assets are one plain list and no choice of grouping appears
+
+#### Scenario: Category colours
+- **GIVEN** a dimension with five categories, each holding an asset
+- **WHEN** the user opens Holdings
+- **THEN** the headings of the first four categories show #0b3b47, #2b6b7a, #5fa3b0 and #a5d0d8 in the order of the categories, and the fifth shows one of these colours with a pattern that tells it apart from the first
+
+#### Scenario: Not filed colour
+- **GIVEN** a dimension with a category and an asset that is not filed
+- **WHEN** the user opens Holdings
+- **THEN** the heading "Not filed" shows #d9e3e6

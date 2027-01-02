@@ -103,3 +103,10 @@ export function groupAssets(
     });
   return groups;
 }
+
+/** A category's share of all assets in whole percent, "<1%" below half a percent, or null without assets. */
+export function shareLabel(total: bigint, assetsTotal: bigint): string | null {
+  if (assetsTotal <= 0n) return null;
+  const pct = (total * 200n + assetsTotal) / (assetsTotal * 2n);
+  return pct === 0n && total > 0n ? "<1%" : `${pct}%`;
+}

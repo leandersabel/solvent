@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
   import { ApiError, api, onSignInEnded, onWrongAccount, type OpenInvite, type AccountRow, type SignIn } from "./lib/api";
-  import { groupAssets, sheet, worth } from "./lib/balance";
+  import { groupAssets, shareLabel, sheet, worth } from "./lib/balance";
   import { integrityText } from "./lib/manifest";
   import { chartData, hasValues, overviewData } from "./lib/chart";
   import OverviewChart from "./lib/OverviewChart.svelte";
@@ -2267,7 +2267,7 @@
                     <th scope="row"><span class="swatch" data-testid="group-colour" aria-hidden="true" style:background-color={g.colour} style:background-image={g.pattern}></span><h3>{g.name ?? "Not filed"}</h3></th>
                     <td></td>
                     <td class="r"><span class="fig">{formatUnits(g.total, vault.formats.thousands)}</span></td>
-                    <td></td>
+                    <td class="share" data-testid="group-share">{shareLabel(g.total, balance.assetsTotal) ?? ""}</td>
                   </tr>
                   {#each g.holdings as h (h.id)}{@render row(h)}{/each}
                 {/each}
