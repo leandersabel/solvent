@@ -331,12 +331,12 @@ test.describe("screens", () => {
     await createVault(page, { currency: "CHF" });
     const past = isoMonthsAgo(1);
     await addHoldingIn(page, "Euros", "100", "EUR", "0.95", past);
-    await addHoldingIn(page, "Bullion", "5", { named: "Gold" }, "1800", past);
+    await addHoldingIn(page, "Bullion", "5", "Gold (g)", "60", past);
     await addHolding(page, "Savings", "1000", past);
     await addHolding(page, "Mortgage", "-500000", past);
     await expect(page.getByTestId("holding")).toHaveCount(4);
     await page.setViewportSize({ width: 390, height: 844 });
-    await openRecording(page, past);
+    await openUpdate(page, "Holdings");
     const parts = [
       recordingForm(page),
       page.getByTestId("result-bar"),
@@ -344,7 +344,7 @@ test.describe("screens", () => {
       page.getByRole("button", { name: "Save", exact: true }),
       page.getByRole("button", { name: "Cancel", exact: true }),
       rateField(page, "EUR"),
-      rateField(page, "Gold"),
+      rateField(page, "XAU-g"),
     ];
     for (const name of ["Euros", "Bullion", "Savings", "Mortgage"]) {
       parts.push(valueField(page, name));
@@ -1346,7 +1346,7 @@ test.describe("screens", () => {
       await addHoldingIn(page, `Held in ${code}`, "100", code, "1", past);
       await expect(page.getByTestId("holding")).toHaveCount(i + 1);
     }
-    await addHoldingIn(page, "Bullion", "5", { named: "Gold" }, "1800", past);
+    await addHoldingIn(page, "Bullion", "5", "Gold (g)", "60", past);
     await expect(page.getByTestId("holding")).toHaveCount(units.length + 1);
     const form = await openUpdate(page);
     const title = await box(page.getByTestId("recording-title"));

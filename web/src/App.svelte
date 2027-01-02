@@ -2904,6 +2904,60 @@
     .rates {
       justify-content: flex-start;
     }
+    .rec-form .tw {
+      overflow-x: visible;
+    }
+    .rec-form .t,
+    .rec-form .t tbody {
+      display: block;
+    }
+    .rec-form .t thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    .rec-form .t tr {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      column-gap: 12px;
+      padding: 6px 12px;
+      border-top: 1px solid var(--line);
+    }
+    .rec-form .t td,
+    .rec-form .t th {
+      border-top: 0;
+      height: auto;
+      min-height: 28px;
+      padding: 2px 0;
+    }
+    .rec-form .t th[scope="row"] {
+      grid-column: 1 / 3;
+      grid-row: 1;
+      overflow-wrap: anywhere;
+    }
+    .rec-form .t td:nth-child(2) {
+      grid-column: 1;
+      grid-row: 2;
+    }
+    .rec-form .t td:nth-child(3) {
+      grid-column: 1;
+      grid-row: 3;
+      text-align: left;
+    }
+    .rec-form .t td:nth-child(4) {
+      grid-column: 2;
+      grid-row: 3;
+    }
+    .rec-form .t td:nth-child(5) {
+      grid-column: 2;
+      grid-row: 2;
+    }
+    .rec-form .t .vcell {
+      justify-content: flex-start;
+    }
   }
   .add-panel {
     max-width: 480px;
