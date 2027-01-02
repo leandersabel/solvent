@@ -46,4 +46,4 @@ The main screen and Over time SHALL show the change of the net worth over the ch
 #### Scenario: Recordings keep the amount only
 - **GIVEN** a vault in CHF with a holding "Savings" worth 1000 since 13 months ago and 1200 since today
 - **WHEN** the user opens the recording of today
-- **THEN** the change of "Savings" reads +200 with no percentage
+- **THEN** the change of the recording reads +200 with no percentage
