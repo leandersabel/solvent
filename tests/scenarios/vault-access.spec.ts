@@ -793,7 +793,7 @@ test.describe("vault-access", () => {
     expect(first.username).not.toBe(second.username);
   });
 
-  test("vault-access / Unsaved input survives a lock / Screen returned", async ({
+  test("vault-access / The screen survives a lock / Screen returned", async ({
     page,
   }) => {
     const { username, password } = await createVault(page);
@@ -804,7 +804,7 @@ test.describe("vault-access", () => {
     await expect(page).toHaveURL(/#\/settings$/);
   });
 
-  test("vault-access / Unsaved input survives a lock / Holding returned", async ({
+  test("vault-access / The screen survives a lock / Holding returned", async ({
     page,
   }) => {
     const { username, password } = await createVault(page);
@@ -820,7 +820,7 @@ test.describe("vault-access", () => {
     );
   });
 
-  test("vault-access / Unsaved input survives a lock / Recording returned without input", async ({
+  test("vault-access / The screen survives a lock / Recording returned without input", async ({
     page,
   }) => {
     const { username, password } = await createVault(page);
@@ -837,7 +837,7 @@ test.describe("vault-access", () => {
     await expect(valueField(page, "Zurich savings")).toHaveValue("1100");
   });
 
-  test("vault-access / Unsaved input survives a lock / Locked by the user", async ({
+  test("vault-access / The screen survives a lock / Locked by the user", async ({
     page,
   }) => {
     const { username, password } = await createVault(page);
@@ -849,7 +849,7 @@ test.describe("vault-access", () => {
     await expect(page).toHaveURL(/#\/over-time$/);
   });
 
-  test("vault-access / Unsaved input survives a lock / Page reloaded", async ({
+  test("vault-access / The screen survives a lock / Page reloaded", async ({
     page,
   }) => {
     const { username, password } = await createVault(page);
@@ -863,7 +863,7 @@ test.describe("vault-access", () => {
     await expect(page).toHaveURL(/#\/overview$/);
   });
 
-  test("vault-access / Unsaved input survives a lock / Holding gone", async ({
+  test("vault-access / The screen survives a lock / Holding gone", async ({
     page,
     browser,
     baseURL,
@@ -886,7 +886,7 @@ test.describe("vault-access", () => {
     await expect(page.getByTestId("history")).toHaveCount(0);
   });
 
-  test("vault-access / Unsaved input survives a lock / Recording gone", async ({
+  test("vault-access / The screen survives a lock / Recording gone", async ({
     page,
     browser,
     baseURL,
@@ -907,7 +907,7 @@ test.describe("vault-access", () => {
     await expect(recordingForm(page)).toHaveAccessibleName(/new recording/i);
   });
 
-  test("vault-access / Unsaved input survives a lock / Holding unreadable while locked", async ({
+  test("vault-access / The screen survives a lock / Holding unreadable while locked", async ({
     page,
   }) => {
     await createVault(page);
@@ -927,7 +927,7 @@ test.describe("vault-access", () => {
     }
   });
 
-  test("vault-access / Unsaved input survives a lock / Password not kept", async ({
+  test("vault-access / The screen survives a lock / Password not kept", async ({
     page,
   }) => {
     const { username, password } = await createVault(page);
