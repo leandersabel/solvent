@@ -327,20 +327,29 @@ test.describe("screens", () => {
   test("screens / Recording on a computer / Stacked on a phone", async ({
     page,
   }) => {
-    await mockRates(page, { CHF: "0.9", USD: "1" });
+    await mockRates(page, { CHF: "0.9", USD: "1", EUR: "0.95" });
     await createVault(page, { currency: "CHF" });
     const past = isoMonthsAgo(1);
-    await addHoldingIn(page, "Dollars", "100", "USD", "0.9", past);
-    await expect(page.getByTestId("holding")).toHaveCount(1);
-    await addHolding(page, "Savings", "1000");
-    await expect(page.getByTestId("holding")).toHaveCount(2);
+    await addHoldingIn(page, "Euros", "100", "EUR", "0.95", past);
+    await addHoldingIn(page, "Bullion", "5", { named: "Gold" }, "1800", past);
+    await addHolding(page, "Savings", "1000", past);
+    await addHolding(page, "Mortgage", "-500000", past);
+    await expect(page.getByTestId("holding")).toHaveCount(4);
     await page.setViewportSize({ width: 390, height: 844 });
     await openRecording(page, past);
     const parts = [
-      valueField(page, "Dollars"),
+      recordingForm(page),
+      page.getByTestId("result-bar"),
       page.getByTestId("result-net-worth"),
-      rateField(page, "USD"),
+      page.getByRole("button", { name: "Save", exact: true }),
+      page.getByRole("button", { name: "Cancel", exact: true }),
+      rateField(page, "EUR"),
+      rateField(page, "Gold"),
     ];
+    for (const name of ["Euros", "Bullion", "Savings", "Mortgage"]) {
+      parts.push(valueField(page, name));
+    }
+    expect(await hasNoHorizontalOverflow(page)).toBe(true);
     for (const part of parts) {
       await part.scrollIntoViewIfNeeded();
       await expect(part).toBeVisible();
@@ -349,7 +358,26 @@ test.describe("screens", () => {
       expect(box!.x).toBeGreaterThanOrEqual(0);
       expect(box!.x + box!.width).toBeLessThanOrEqual(390.5);
     }
-    expect(await hasNoHorizontalOverflow(page)).toBe(true);
+    for (const name of ["Euros", "Bullion", "Savings", "Mortgage"]) {
+      // The name stands whole on one line, not broken inside the word.
+      const label = await updateRow(page, name).evaluate((row, n) => {
+        const el = [...row.querySelectorAll("*")].find(
+          (e) => e.children.length === 0 && e.textContent?.trim() === n,
+        ) as HTMLElement | undefined;
+        if (!el) return null;
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return {
+          lines: new Set(
+            [...range.getClientRects()].map((r) => Math.round(r.top)),
+          ).size,
+          clipped: el.scrollWidth > el.clientWidth + 1,
+        };
+      }, name);
+      expect(label, `name of ${name}`).not.toBeNull();
+      expect(label!.lines, `${name} on one line`).toBe(1);
+      expect(label!.clipped, `${name} clipped`).toBe(false);
+    }
   });
 
   test("screens / Screens without a menu entry / Adding a holding", async ({
