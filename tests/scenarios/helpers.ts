@@ -542,6 +542,25 @@ export async function addHolding(
   await settledAfterAdding(page);
 }
 
+/** Adds a holding with its categories chosen in the form, and waits for the list of Holdings. */
+export async function addFiledHolding(
+  page: Page,
+  name: string,
+  value: string,
+  filing: Record<string, string>,
+): Promise<void> {
+  await openAdd(page);
+  await page.getByLabel("Name", { exact: true }).fill(name);
+  await page.getByLabel("Value", { exact: true }).fill(value);
+  for (const [dimension, category] of Object.entries(filing)) {
+    await page
+      .getByLabel(dimension, { exact: true })
+      .selectOption({ label: category });
+  }
+  await page.getByRole("button", { name: "Add holding" }).click();
+  await settledAfterAdding(page);
+}
+
 export async function signIn(
   page: Page,
   username: string,
