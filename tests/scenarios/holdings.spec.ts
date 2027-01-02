@@ -1,4 +1,4 @@
-import type { Locator } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import {
   addHolding,
@@ -24,6 +24,7 @@ import {
   norm,
   openHistory,
   openUpdate,
+  openAdd,
   resultChange,
   resultNetWorth,
   showsDate,
@@ -1887,5 +1888,85 @@ test.describe("holdings", () => {
     const older = recordingEntry(page, past);
     expect(await figure(today.getByTestId("recording-net-worth"))).toBe("1200");
     expect(await figure(older.getByTestId("recording-net-worth"))).toBe("1000");
+  });
+
+  const alsoChanges = (page: Page) => page.getByText(/Also changes/);
+
+  test("holdings / Rate shared by holdings / Other holdings named when correcting", async ({
+    page,
+  }) => {
+    await mockRates(page, { CHF: "0.88", USD: "1" });
+    await createVault(page, { currency: "CHF" });
+    const day = isoDate(-10);
+    await addHoldingIn(page, "Savings USD", "100", "USD", "0.9", day);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await addHoldingIn(page, "Broker", "200", "USD", "0.9", day);
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    await openRecording(page, day);
+    await expect(rateField(page, "USD")).toHaveValue("0.9");
+    await valueField(page, "Savings USD").fill("110");
+    await rateField(page, "USD").fill("0.85");
+    await expect(alsoChanges(page)).toContainText("Broker");
+    await expect(alsoChanges(page)).not.toContainText("Savings USD");
+    await rateField(page, "USD").fill("0.9");
+    await expect(alsoChanges(page)).toHaveCount(0);
+  });
+
+  test("holdings / Rate shared by holdings / Other holdings named when adding", async ({
+    page,
+  }) => {
+    await mockRates(page, { CHF: "0.88", USD: "1" });
+    await createVault(page, { currency: "CHF" });
+    const day = isoDate(-10);
+    await addHoldingIn(page, "Savings USD", "100", "USD", "0.9", day);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await openAdd(page);
+    await page.getByLabel("Name", { exact: true }).fill("Broker");
+    await page.getByLabel("Value", { exact: true }).fill("200");
+    await page.getByLabel("Date").fill(day);
+    await page
+      .getByLabel("Unit", { exact: true })
+      .selectOption({ label: "USD" });
+    const rate = page.getByLabel("Rate", { exact: true });
+    await expect(async () => {
+      await rate.fill("0.85");
+      await expect(rate).toHaveValue("0.85", { timeout: 300 });
+      await expect(alsoChanges(page)).toContainText("Savings USD", {
+        timeout: 300,
+      });
+    }).toPass({ timeout: 5000 });
+  });
+
+  test("holdings / Rate shared by holdings / Archived holding named", async ({
+    page,
+  }) => {
+    await mockRates(page, { CHF: "0.88", USD: "1" });
+    await createVault(page, { currency: "CHF" });
+    const day = isoDate(-10);
+    await addHoldingIn(page, "Old USD", "50", "USD", "0.9", day);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await addHoldingIn(page, "Savings USD", "100", "USD", "0.9", day);
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    await archiveOn(page, "Old USD", isoDate(-5));
+    await openRecording(page, day);
+    await valueField(page, "Savings USD").fill("110");
+    await rateField(page, "USD").fill("0.85");
+    await expect(alsoChanges(page)).toContainText("Old USD");
+  });
+
+  test("holdings / Rate shared by holdings / No other holding", async ({
+    page,
+  }) => {
+    await mockRates(page, { CHF: "0.88", USD: "1" });
+    await createVault(page, { currency: "CHF" });
+    const day = isoDate(-10);
+    await addHoldingIn(page, "Savings USD", "100", "USD", "0.9", day);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await openRecording(page, day);
+    await valueField(page, "Savings USD").fill("110");
+    await rateField(page, "USD").fill("0.85");
+    await expect(rateField(page, "USD")).toHaveValue("0.85");
+    await page.waitForTimeout(500);
+    await expect(alsoChanges(page)).toHaveCount(0);
   });
 });
