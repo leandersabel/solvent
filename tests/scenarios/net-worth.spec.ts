@@ -36,6 +36,8 @@ import {
   valueRightEdge,
   goTo,
   openOverTime,
+  openRecording,
+  updateRow,
   markDates,
   menu,
   norm,
@@ -175,6 +177,93 @@ test.describe("net-worth", () => {
     expect(await figure(page.getByTestId("end-net-worth"))).toBe("1");
     expect(await changeFigure(page)).toBe("+1");
   });
+  const changeText = async (page: Page) =>
+    norm(await page.getByTestId("change").innerText());
+
+  test("net-worth / Change over a period / Change in percent", async ({
+    page,
+  }) => {
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "Savings", "1000", isoMonthsAgo(13));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await recordValues(page, { Savings: "1031" });
+    await expect.poll(() => changeText(page)).toMatch(/^\+31 CHF \(\+3\.1%\)$/);
+  });
+
+  test("net-worth / Change over a period / Fall in percent", async ({
+    page,
+  }) => {
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "Savings", "1000", isoMonthsAgo(13));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await recordValues(page, { Savings: "400" });
+    await expect.poll(() => changeText(page)).toMatch(/^-600 CHF \(-60\.0%\)$/);
+  });
+
+  test("net-worth / Change over a period / Percent over the whole period", async ({
+    page,
+  }) => {
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "Savings", "500", isoMonthsAgo(36));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await recordValues(page, { Savings: "1000" });
+    await choosePeriod(page, "5 years");
+    await expect
+      .poll(() => changeText(page))
+      .toMatch(/^\+500 CHF \(\+100\.0%\)$/);
+  });
+
+  test("net-worth / Change over a period / Percent on Over time", async ({
+    page,
+  }) => {
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "Savings", "1000", isoMonthsAgo(13));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await recordValues(page, { Savings: "1031" });
+    await openOverTime(page);
+    await expect.poll(() => changeText(page)).toMatch(/^\+31 CHF \(\+3\.1%\)$/);
+  });
+
+  test("net-worth / Change over a period / No percent from zero", async ({
+    page,
+  }) => {
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "Savings", "0", isoMonthsAgo(13));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await recordValues(page, { Savings: "500" });
+    await expect.poll(() => changeText(page)).toMatch(/^\+500 CHF$/);
+    expect(await changeText(page)).not.toContain("%");
+  });
+
+  test("net-worth / Change over a period / No percent from a negative start", async ({
+    page,
+  }) => {
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "Loan", "-1000", isoMonthsAgo(13));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await recordValues(page, { Loan: "-400" });
+    await expect.poll(() => changeText(page)).toMatch(/^\+600 CHF$/);
+    expect(await changeText(page)).not.toContain("%");
+  });
+
+  test("net-worth / Change over a period / Recordings keep the amount only", async ({
+    page,
+  }) => {
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "Savings", "1000", isoMonthsAgo(13));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await recordValues(page, { Savings: "1200" });
+    await openRecording(page, isoDate());
+    const change = updateRow(page, "Savings").getByTestId("row-change");
+    await expect
+      .poll(async () => norm(await change.innerText()))
+      .toContain("+200");
+    expect(norm(await change.innerText())).not.toContain("%");
+    expect(
+      norm(await page.getByTestId("result-change").innerText()),
+    ).not.toContain("%");
+  });
+
   test("net-worth / Net worth on the main screen / Assets and debts", async ({
     page,
   }) => {
