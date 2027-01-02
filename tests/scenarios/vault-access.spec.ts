@@ -7,6 +7,7 @@ import {
   fillCreateForm,
   freshPage,
   lock,
+  lockOnOverview,
   signIn,
   uniqueName,
   goTo,
@@ -236,7 +237,7 @@ test.describe("vault-access", () => {
     const { username, password } = await createVault(page);
     await addHolding(page, "Savings", "1000");
     await expect(page.getByTestId("holding")).toHaveCount(1);
-    await lock(page);
+    await lockOnOverview(page);
     await signIn(page, username, password);
     await expect(page.getByTestId("net-worth")).toBeVisible();
     await goTo(page, "Holdings");
@@ -873,9 +874,11 @@ test.describe("vault-access", () => {
     await openHistory(page, "Brokerage");
     await lock(page);
     const other = await freshPage(browser, baseURL);
+    await other.goto("/");
     await signIn(other, username, password);
     await openHistory(other, "Brokerage");
     await deleteOpenHolding(other);
+    await expect(other).toHaveURL(/#\/holdings$/);
     await expect(other.getByTestId("holding")).toHaveCount(0);
     await other.context().close();
     await signIn(page, username, password);
@@ -897,6 +900,7 @@ test.describe("vault-access", () => {
     await openRecording(page, isoDate(-10));
     await lock(page);
     const other = await freshPage(browser, baseURL);
+    await other.goto("/");
     await signIn(other, username, password);
     await openRecording(other, isoDate(-10));
     await other.getByRole("button", { name: "Delete recording" }).click();
@@ -1176,7 +1180,7 @@ test.describe("vault-access", () => {
       await expect(page.getByTestId("holding")).toHaveCount(before + 1);
     }
     await damageRecords(page, damaged);
-    await lock(page);
+    await lockOnOverview(page);
     await signIn(page, username, password);
     await expect(page.getByTestId("net-worth")).toBeVisible();
   }
@@ -1224,7 +1228,7 @@ test.describe("vault-access", () => {
   });
 
   async function reopen(page: Page, username: string, password: string) {
-    await lock(page);
+    await lockOnOverview(page);
     await signIn(page, username, password);
     await expect(page.getByTestId("net-worth")).toBeVisible();
   }
@@ -1255,7 +1259,7 @@ test.describe("vault-access", () => {
     page,
   }) => {
     const { username, password } = await addTwo(page);
-    await lock(page);
+    await lockOnOverview(page);
     removeStoredRecord(username, "holding");
     await signIn(page, username, password);
     await expect(page.getByTestId("net-worth")).toBeVisible();
@@ -1283,12 +1287,12 @@ test.describe("vault-access", () => {
     const { username, password } = await createVault(page);
     await addHolding(page, "Savings", "1000");
     await expect(page.getByTestId("holding")).toHaveCount(1);
-    await lock(page);
+    await lockOnOverview(page);
     const before = copyStorage(username);
     await signIn(page, username, password);
     await expect(page.getByTestId("net-worth")).toBeVisible();
     await correctValue(page, "Savings", "1100");
-    await lock(page);
+    await lockOnOverview(page);
     const after = copyStorage(username);
     const earlier = after.records
       .map((r) => ({
@@ -1337,13 +1341,13 @@ test.describe("vault-access", () => {
     const { username, password } = await createVault(page);
     await addHolding(page, "Savings", "1000");
     await expect(page.getByTestId("holding")).toHaveCount(1);
-    await lock(page);
+    await lockOnOverview(page);
     const copy = copyStorage(username);
     await signIn(page, username, password);
     await expect(page.getByTestId("net-worth")).toBeVisible();
     await addHolding(page, "Car", "500");
     await expect(page.getByTestId("holding")).toHaveCount(2);
-    await lock(page);
+    await lockOnOverview(page);
     putBackStorage(username, copy);
     await signIn(page, username, password);
     await expect(page.getByTestId("net-worth")).toBeVisible();
@@ -1437,7 +1441,7 @@ test.describe("vault-access", () => {
     const { username, password } = await createVault(page);
     await addHolding(page, "Savings", "100");
     await expect(page.getByTestId("holding")).toHaveCount(1);
-    await lock(page);
+    await lockOnOverview(page);
     removeStoredList(username);
     await signIn(page, username, password);
     await expect(page.getByTestId("net-worth")).toBeVisible();
@@ -1446,7 +1450,7 @@ test.describe("vault-access", () => {
       page.getByTestId("holding").filter({ hasText: "Savings" }),
     ).toHaveCount(1);
     await expect(page.getByText(INTEGRITY_NOTICE)).toHaveCount(0);
-    await lock(page);
+    await lockOnOverview(page);
     removeStoredRecord(username, "holding");
     await signIn(page, username, password);
     await expect(page.getByTestId("net-worth")).toBeVisible();

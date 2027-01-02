@@ -22,6 +22,7 @@ import {
   figure,
   freshPage,
   lock,
+  lockOnOverview,
   makeBackup,
   openAccount,
   openDimensions,
@@ -179,7 +180,7 @@ test.describe("backups", () => {
     await closeAccount(page);
     await expectHoldings(page, ["Savings"]);
 
-    await lock(page);
+    await lockOnOverview(page);
     await signIn(page, ben.username, ben.password);
     await expect(page.getByTestId("net-worth")).toBeVisible();
     expect(await figure(page.getByTestId("net-worth"))).toBe("1250");
@@ -569,7 +570,7 @@ test.describe("backups", () => {
     await addHolding(page, "Car", "9000");
     await expect(page.getByTestId("holding")).toHaveCount(1);
     await damageRecords(page, 1);
-    await lock(page);
+    await lockOnOverview(page);
     await signIn(page, username, password);
     await expect(page.getByTestId("net-worth")).toBeVisible();
     await expect(page.getByText("1 record is damaged")).toBeVisible();
@@ -590,7 +591,7 @@ test.describe("backups", () => {
     const { username, password } = await createVault(page);
     await addHolding(page, "Car", "9000");
     await expect(page.getByTestId("holding")).toHaveCount(1);
-    await lock(page);
+    await lockOnOverview(page);
     removeStoredRecord(username, "holding");
     await signIn(page, username, password);
     await expect(page.getByTestId("net-worth")).toBeVisible();

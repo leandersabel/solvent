@@ -31,6 +31,7 @@ import {
   fillCreateForm,
   hasNoHorizontalOverflow,
   lock,
+  lockOnOverview,
   shownValues,
   signIn,
   valueRightEdge,
@@ -396,7 +397,7 @@ test.describe("net-worth", () => {
     await expect(page.getByTestId("holding")).toHaveCount(1);
     expect(await hasNoHorizontalOverflow(page)).toBe(true);
 
-    await lock(page);
+    await lockOnOverview(page);
     expect(await hasNoHorizontalOverflow(page)).toBe(true);
 
     await signIn(page, username, STRONG);

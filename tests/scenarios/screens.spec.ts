@@ -122,6 +122,7 @@ test.describe("screens", () => {
     const { username, password } = await createVault(page);
     await addHolding(page, "Savings", "1000");
     await lock(page);
+    await page.reload();
     await signIn(page, username, password);
     await expect(page.getByTestId("net-worth")).toBeVisible();
     await expect(page).toHaveURL(/#\/overview$/);
