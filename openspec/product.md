@@ -43,7 +43,7 @@ Solvent records what things are worth, not what happened. It has no transactions
 **Backups**
 
 17. The user can download the vault as one file locked with their password, and restore it into the same or a newer version.
-18. Restoring replaces the whole vault or changes nothing at all.
+18. Before restoring, the user sees what the backup holds compared with the vault. Restoring replaces the whole vault or changes nothing at all.
 
 **Administration**
 
