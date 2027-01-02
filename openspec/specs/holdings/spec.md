@@ -955,7 +955,7 @@ On the screen of an archived holding, Solvent SHALL offer "Undo archive" where "
 - **THEN** neither step asks for a confirmation
 
 ### Requirement: Sorting holdings
-Solvent SHALL let the user sort the holdings by their own order, by name or by worth, largest first, with "Sort by" beside "Group by" on Holdings. The sort SHALL apply to Holdings and to the recording form and MUST be kept across locking and signing in from another browser. The assets, the debts and the groups SHALL stay as they are, and the sort SHALL apply within each of them. Sorting by worth SHALL use the saved values, so no row moves while the user types in a recording. The own order SHALL be the sort at the start, SHALL begin alphabetically, and a new holding SHALL join at its end.
+Solvent SHALL let the user sort the holdings by their own order, by name or by worth, largest first, with "Sort by" beside "Group by" on Holdings. The sort SHALL apply on Holdings and in the recording form, within the assets, the debts and each group, and MUST be kept across locking and signing in from another browser. Sorting by worth SHALL use the saved values. The own order SHALL be the sort at the start, SHALL begin alphabetically, and a new holding SHALL join at its end.
 
 #### Scenario: Own order at the start
 - **GIVEN** an open vault where the holdings "Savings", "Brokerage" and "Cash" were added in that order
