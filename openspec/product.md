@@ -16,7 +16,7 @@ Solvent records what things are worth, not what happened. It has no transactions
 
 1. Each person has their own vault, readable only with their password and only in their own browser. Solvent tells the user when records of the vault are missing, damaged, were added or were replaced by earlier versions, and says how many. The vault opens with every record that is readable. A backup can still be restored. Bringing back a complete earlier state of the whole vault stays unnoticed.
 2. Nobody can recover or reset a lost password.
-3. The user can lock the vault at any moment. It also locks when left idle and when the page is closed or reloaded.
+3. The user can lock the vault at any moment. It also locks when left idle and when the page is closed or reloaded. After unlocking, the user is back where they were, unless the page was closed or reloaded.
 4. The user can change their password and delete their account with everything in it. The user sees the sign-ins open on their account and ends any or all of them.
 
 **Holdings**
