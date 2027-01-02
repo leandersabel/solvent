@@ -1080,6 +1080,8 @@ export interface Draft {
   name: string;
   value: string;
   date: string;
+  /** Where the user was: the screen, the open holding and the open recording. */
+  where?: { screen: string; id: string | null; recording: string | null };
   /** What was typed into a recording: the open recording's date or null for a new one, values and rates by id or unit. */
   recording?: {
     open: string | null;
@@ -1095,7 +1097,13 @@ let sealedDraft: { accountId: string; data: string } | null = null;
 /** Keeps unsaved input through a lock: sealed with the data key, in page memory only. */
 export async function stashDraft(vault: Vault, draft: Draft): Promise<void> {
   sealedDraft = null;
-  if (!draft.name && !draft.value && !draft.recording) return;
+  if (
+    !draft.name &&
+    !draft.value &&
+    !draft.recording &&
+    (!draft.where || draft.where.screen === "overview")
+  )
+    return;
   const rec = await sealRecord(
     vault.key,
     { accountId: vault.accountId, type: "draft", id: DRAFT_ID, version: 1 },
