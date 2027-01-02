@@ -9,7 +9,7 @@
   import OverTimeChart from "./lib/OverTimeChart.svelte";
   import { entryChange, resultingNetWorth } from "./lib/update";
   import { holdingsOf, recordedValues, recordings, valueBefore, valueOn } from "./lib/recordings";
-  import { changeOver, monthsBack, netWorthOn, periodDates, type PeriodKind } from "./lib/period";
+  import { changeOver, changePercent, monthsBack, netWorthOn, periodDates, type PeriodKind } from "./lib/period";
   import { format, formatAmount, formatUnits, parseRate, parseValue } from "./lib/money";
   import { DATE_FORMATS, age, formatDate } from "./lib/display";
   import DateField from "./lib/DateField.svelte";
@@ -1389,6 +1389,7 @@
   const startNet = $derived(vault && period ? netWorthOn(vault, period.start) : 0n);
   const endNet = $derived(vault && period ? netWorthOn(vault, period.end) : 0n);
   const change = $derived(vault && period ? changeOver(vault, period) : 0n);
+  const percent = $derived(vault && period ? changePercent(vault, period) : null);
 
   let splitId = $state("");
   const split = $derived(
@@ -1423,7 +1424,7 @@
   // reads them once to let them recompute to empty and drop the vault's data.
   $effect(() => {
     if (vault) return;
-    void [active, archived, selected, recList, recDates, recRows, upUnits, upSheet, upResult, upSince, correctingValue, period, startNet, endNet, change, split, chart, balance, groups, totals];
+    void [active, archived, selected, recList, recDates, recRows, upUnits, upSheet, upResult, upSince, correctingValue, period, startNet, endNet, change, percent, split, chart, balance, groups, totals];
   });
 </script>
 
@@ -1601,6 +1602,7 @@
         <span class="label">Change</span>
         <span class="fig">{change < 0n ? "-" : "+"}{formatUnits(change < 0n ? -change : change, vault?.formats.thousands)}</span>
         <span class="cur">{vault?.currency}</span>
+        {#if percent}<span class="cur">({percent})</span>{/if}
       </p>
     {/snippet}
     {#snippet back_(label: string, to: Screen)}

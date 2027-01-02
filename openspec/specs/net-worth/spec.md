@@ -285,7 +285,7 @@ Solvent SHALL count the net worth at a date from each holding's latest value on 
 - **THEN** the change reads -300 CHF
 
 ### Requirement: Change over a period
-The main screen SHALL show the change of the net worth over the chosen period, as the net worth at its end minus the net worth at its start. It SHALL compute the change from the net worth figures as shown, in whole units.
+The main screen and Over time SHALL show the change of the net worth over the chosen period, as the net worth at its end minus the net worth at its start. They SHALL compute the change from the net worth figures as shown, in whole units. They SHALL also show the change in percent of the net worth at the start of the period, over the whole period, with one decimal. They SHALL show no percentage when the net worth at the start is zero or negative.
 
 #### Scenario: Fall in net worth
 - **GIVEN** a vault in CHF with a holding "Savings" worth 1000 since 13 months ago and 400 since today
@@ -296,6 +296,41 @@ The main screen SHALL show the change of the net worth over the chosen period, a
 - **GIVEN** a vault with a holding worth 0.40 since 13 months ago and 0.60 since today
 - **WHEN** the main screen is shown
 - **THEN** the net worth at the start shows as 0, the net worth now shows as 1 and the change reads +1
+
+#### Scenario: Change in percent
+- **GIVEN** a vault in CHF with a holding "Savings" worth 1000 since 13 months ago and 1031 since today
+- **WHEN** the main screen is shown
+- **THEN** the change reads +31 CHF (+3.1%)
+
+#### Scenario: Fall in percent
+- **GIVEN** a vault in CHF with a holding "Savings" worth 1000 since 13 months ago and 400 since today
+- **WHEN** the main screen is shown
+- **THEN** the change reads -600 CHF (-60.0%)
+
+#### Scenario: Percent over the whole period
+- **GIVEN** a vault in CHF with a holding "Savings" worth 500 since 3 years ago and 1000 since today
+- **WHEN** the user chooses 5 years
+- **THEN** the change reads +500 CHF (+100.0%)
+
+#### Scenario: Percent on Over time
+- **GIVEN** a vault in CHF with a holding "Savings" worth 1000 since 13 months ago and 1031 since today
+- **WHEN** the user opens Over time
+- **THEN** the change reads +31 CHF (+3.1%)
+
+#### Scenario: No percent from zero
+- **GIVEN** a vault in CHF with a holding "Savings" worth 0 since 13 months ago and 500 since today
+- **WHEN** the main screen is shown
+- **THEN** the change reads +500 CHF with no percentage
+
+#### Scenario: No percent from a negative start
+- **GIVEN** a vault in CHF with a holding "Loan" worth -1000 since 13 months ago and -400 since today
+- **WHEN** the main screen is shown
+- **THEN** the change reads +600 CHF with no percentage
+
+#### Scenario: Recordings keep the amount only
+- **GIVEN** a vault in CHF with a holding "Savings" worth 1000 since 13 months ago and 1200 since today
+- **WHEN** the user opens the recording of today
+- **THEN** the change of the recording reads +200 with no percentage
 
 ### Requirement: Chart of net worth
 The main screen SHALL chart the assets as one area above a zero line, the debts as one area below it and the net worth as a bold line ending in a dot, over the chosen period. A holding SHALL count as an asset or a debt by the sign of its value on each date. The chart SHALL have a point at the start, at the end and on every recorded or archiving date, SHALL mark every recorded date below the chart and SHALL write out the first and the last date.
