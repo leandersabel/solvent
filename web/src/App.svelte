@@ -10,7 +10,7 @@
   import { entryChange, resultingNetWorth } from "./lib/update";
   import { holdingsOf, recordedValues, recordings, valueBefore, valueOn } from "./lib/recordings";
   import { changeOver, monthsBack, netWorthOn, periodDates, type PeriodKind } from "./lib/period";
-  import { format, formatUnits, parseRate, parseValue } from "./lib/money";
+  import { format, formatAmount, formatUnits, parseRate, parseValue } from "./lib/money";
   import { DATE_FORMATS, age, formatDate } from "./lib/display";
   import DateField from "./lib/DateField.svelte";
   import { marketRate, type Market } from "./lib/rates";
@@ -195,6 +195,10 @@
   );
   const typedAny = $derived(Object.values(upValues).some((v) => (v ?? "").trim()));
   const upSince = $derived(recList.find((r) => r.date < rowsDate)?.date);
+  function amount(h: Holding, value: string): string {
+    const mark = vault?.formats.thousands ?? "";
+    return vault && unitOf(vault, h) !== vault.currency && !CURRENCIES.includes(unitOf(vault, h)) ? formatAmount(value, mark) : format(value, mark);
+  }
   function signed(units: bigint): string {
     const text = formatUnits(units, vault?.formats.thousands ?? "");
     return units < 0n ? text : `+${text}`;
@@ -1502,7 +1506,7 @@
       <tr data-testid="holding" class="hrow" onclick={() => openHistory(h)}>
         <th scope="row" class="ind"><button class="plain name" onclick={(e) => { e.stopPropagation(); openHistory(h); }}>{h.name}</button></th>
         <td class="r muted">
-          {#if last && unitOf(vault!, h) !== vault!.currency}<span data-testid="holding-unit-value">{format(last.value, vault!.formats.thousands)}&nbsp;{unitLabel(unitOf(vault!, h))}</span>{/if}
+          {#if last && unitOf(vault!, h) !== vault!.currency}<span data-testid="holding-unit-value">{amount(h, last.value)}&nbsp;{unitLabel(unitOf(vault!, h))}</span>{/if}
         </td>
         <td class="r">{#if last && w !== null}<span data-testid="holding-value">{formatUnits(w, vault!.formats.thousands)}</span>{/if}</td>
         <td class="muted">{#if last}{@render when(last.date)}{/if}</td>
@@ -1860,7 +1864,7 @@
           <div class="big" data-testid="holding-worth">{formatUnits(nowWorth, vault.formats.thousands)} <span class="cur">{vault.currency}</span></div>
         {/if}
         {#if other && lastValue(selected)}
-          <div class="muted">{format(lastValue(selected)?.value ?? "0", vault.formats.thousands)} {unitLabel(unitOf(vault, selected))}, {@render when(lastValue(selected)?.date ?? "")}</div>
+          <div class="muted">{amount(selected, lastValue(selected)?.value ?? "0")} {unitLabel(unitOf(vault, selected))}, {@render when(lastValue(selected)?.date ?? "")}</div>
         {/if}
         {#if vault.dimensions.length}
           <div data-testid="filing" class="filing">
@@ -1912,7 +1916,7 @@
                   </td>
                   <td class="r"><button class="quiet" onclick={() => saveCorrection(selected, v)} disabled={busy}>Save correction</button></td>
                 {:else}
-                  <td class="r">{format(v.value, vault.formats.thousands)}</td>
+                  <td class="r">{amount(selected, v.value)}</td>
                   {#if other}
                     <td class="r muted">{recordedRate(vault, unitOf(vault, selected), v.date)?.rate ?? ""}</td>
                     <td class="r">{mine === null ? "" : formatUnits(mine, vault.formats.thousands)}</td>
@@ -2036,14 +2040,14 @@
                                 data-field
                                 inputmode="decimal"
                                 autocomplete="off"
-                                placeholder={gray ? format(gray.value, vault.formats.thousands) : ""}
+                                placeholder={gray ? amount(h, gray.value) : ""}
                                 bind:value={upValues[h.id]}
                                 onkeydown={(e) => fieldKey(e, h)}
                               />
                               <span class="unit">{unitCode(unitOf(vault, h))}</span>
                             </span>
                             {#if recOpen === null && there && (upValues[h.id] ?? "").trim() && (parseValue(upValues[h.id] ?? "") ?? upValues[h.id]) !== there.value}
-                              <span class="date" data-testid="recorded-beside">Recorded: {format(there.value, vault.formats.thousands)}</span>
+                              <span class="date" data-testid="recorded-beside">Recorded: {amount(h, there.value)}</span>
                             {/if}
                           </td>
                           <td>
