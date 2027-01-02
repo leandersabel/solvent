@@ -537,6 +537,12 @@ test.describe("holdings", () => {
 
   async function saveRecording(page: import("@playwright/test").Page) {
     await page.getByRole("button", { name: "Save", exact: true }).click();
+    // Saving leads away from the form; a failure keeps it with an alert.
+    await page.waitForFunction(
+      () =>
+        document.querySelector('form[aria-label*="recording" i]') === null ||
+        document.querySelector('[role="alert"]') !== null,
+    );
   }
 
   test("holdings / Last price of a named unit / Price carried into a new recording", async ({
