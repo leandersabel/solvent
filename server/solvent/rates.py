@@ -15,7 +15,7 @@ CURRENCIES_URL = os.environ.get(
 )
 METALS_URL = os.environ.get(
     "SOLVENT_METALS_URL",
-    "https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@{date}/v1/currencies/eur.json",
+    "https://api.frankfurter.dev/v2/rates?date={date}&base=EUR&quotes=XAU,XAG,XPT,XPD",
 )
 METALS = ("XAU", "XAG", "XPT", "XPD")
 TIMEOUT = 8
@@ -65,13 +65,15 @@ def parse_currencies(data: Any) -> Rates:
 
 
 def parse_metals(data: Any) -> Rates:
-    """The dated currency files: troy ounces of each metal per 1 EUR."""
+    """Frankfurter v2: a list of quotes, troy ounces of each metal per 1 EUR, each with its day."""
     out: Rates = {}
-    day = data.get("date")
-    table = data.get("eur") or {}
-    for code in METALS:
-        plain = _plain(table.get(code.lower()))
-        if plain and isinstance(day, str):
+    if not isinstance(data, list):
+        raise ValueError("unexpected answer")
+    for item in data:
+        code = str(item.get("quote", "")).upper()
+        day = item.get("date")
+        plain = _plain(item.get("rate"))
+        if code in METALS and plain and isinstance(day, str):
             out[code] = {"per_eur": plain, "day": day}
     return out
 
@@ -81,13 +83,23 @@ def _reason(exc: BaseException) -> str:
     return type(reason).__name__ + ": " + str(reason) if reason else str(exc)
 
 
+class Unavailable(Exception):
+    """No source answered."""
+
+
 def lookup(date: str) -> Rates:
-    """Every rate the sources know for a date. A source that fails leaves its rates out."""
+    """Every rate the sources know for a date. A source that fails leaves its rates out.
+
+    Raises Unavailable when no source answered. An empty result then means no rate exists."""
     out: Rates = {}
+    answered = False
     for url, parse in ((CURRENCIES_URL, parse_currencies), (METALS_URL, parse_metals)):
         try:
             out.update(parse(_get(url.format(date=date))))
+            answered = True
         except (OSError, ValueError, AttributeError) as exc:
             event("rate lookup failed", type(exc).__name__, _reason(exc))
             continue
+    if not answered:
+        raise Unavailable
     return out
