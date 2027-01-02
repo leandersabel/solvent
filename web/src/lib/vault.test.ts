@@ -21,7 +21,9 @@ vi.mock("./crypto", async (orig) => ({
   })),
 }));
 
-import { deleteRecording, moveRecording, saveRecording } from "./vault";
+import { deleteRecording, moveRecording, saveRecording, sync } from "./vault";
+
+sync.refresh = async () => undefined;
 import type { Holding, Vault } from "./vault";
 
 function make(): { vault: Vault; s: Holding; c: Holding } {

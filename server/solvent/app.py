@@ -1017,14 +1017,12 @@ def create_app() -> Flask:
         if outdated(account):
             conn.execute("ROLLBACK")
             return error("stale", 409)
+        # The last save wins: a record replaces the stored one whatever its version.
         existing = conn.execute(
-            "SELECT version, LENGTH(CAST(data AS BLOB)) AS size FROM records "
+            "SELECT LENGTH(CAST(data AS BLOB)) AS size FROM records "
             "WHERE account_id = ? AND id = ?",
             (account, record_id),
         ).fetchone()
-        if existing is not None and rec["version"] <= existing["version"]:
-            conn.execute("ROLLBACK")
-            return error("stale", 409)
         count, size = conn.execute(
             "SELECT COUNT(*), COALESCE(SUM(LENGTH(CAST(data AS BLOB))), 0) FROM records WHERE account_id = ?",
             (account,),

@@ -522,7 +522,7 @@ async function putHolding(vault: Vault, h: Holding): Promise<void> {
 }
 
 /** Saves the rates of a date, new or changed. A rate that is already recorded is not written again. */
-export async function saveRates(
+async function saveRatesNow(
   vault: Vault,
   entries: { unit: string; date: string; rate: string }[],
 ): Promise<void> {
@@ -545,7 +545,7 @@ export async function saveRates(
 }
 
 /** Saves a holding with its first value. Nothing is kept in the vault when saving fails. */
-export async function addHolding(
+async function addHoldingNow(
   vault: Vault,
   name: string,
   value: string,
@@ -554,7 +554,7 @@ export async function addHolding(
   rate?: string,
 ): Promise<Holding> {
   if (unit && unit !== vault.currency && rate)
-    await saveRates(vault, [{ unit, date, rate }]);
+    await saveRatesNow(vault, [{ unit, date, rate }]);
   const holding: Holding = {
     id: newId(),
     name,
@@ -569,7 +569,7 @@ export async function addHolding(
 }
 
 /** Records values for one date. A holding with a value on that date gets it replaced. */
-export async function recordValues(
+async function recordValuesNow(
   vault: Vault,
   entries: { holding: Holding; value: string }[],
   date: string,
@@ -595,15 +595,15 @@ function setValue(holding: Holding, value: Value): void {
  * Saves a recording: its rates first, then the values that are new or differ from the recorded one,
  * then the removal of cleared values.
  */
-export async function saveRecording(
+async function saveRecordingNow(
   vault: Vault,
   date: string,
   entries: { holding: Holding; value: string }[],
   cleared: Holding[],
   rates: { unit: string; date: string; rate: string }[],
 ): Promise<void> {
-  await saveRates(vault, rates);
-  await recordValues(
+  await saveRatesNow(vault, rates);
+  await recordValuesNow(
     vault,
     entries.filter(
       (e) => e.holding.values.find((v) => v.date === date)?.value !== e.value,
@@ -612,7 +612,7 @@ export async function saveRecording(
   );
   for (const holding of cleared) {
     const old = holding.values.find((v) => v.date === date);
-    if (old) await removeValue(vault, holding, old);
+    if (old) await removeValueNow(vault, holding, old);
   }
 }
 
@@ -621,13 +621,13 @@ export async function saveRecording(
  * then every value is written with the new date, then the old rates go. A failure in between
  * leaves duplicates that do no harm and can be moved again.
  */
-export async function moveRecording(
+async function moveRecordingNow(
   vault: Vault,
   from: string,
   to: string,
   rates: { unit: string; rate: string }[],
 ): Promise<void> {
-  await saveRates(
+  await saveRatesNow(
     vault,
     rates.map((r) => ({ ...r, date: to })),
   );
@@ -645,13 +645,10 @@ export async function moveRecording(
 }
 
 /** Deletes the values and the rates of a date. The holdings stay. */
-export async function deleteRecording(
-  vault: Vault,
-  date: string,
-): Promise<void> {
+async function deleteRecordingNow(vault: Vault, date: string): Promise<void> {
   for (const holding of vault.holdings) {
     const old = holding.values.find((v) => v.date === date);
-    if (old) await removeValue(vault, holding, old);
+    if (old) await removeValueNow(vault, holding, old);
   }
   for (const rate of vault.rates.filter((r) => r.date === date)) {
     await drop(vault, rate.id);
@@ -659,7 +656,7 @@ export async function deleteRecording(
   }
 }
 
-export async function correctValue(
+async function correctValueNow(
   vault: Vault,
   holding: Holding,
   old: Value,
@@ -670,7 +667,7 @@ export async function correctValue(
   setValue(holding, next);
 }
 
-export async function removeValue(
+async function removeValueNow(
   vault: Vault,
   holding: Holding,
   old: Value,
@@ -679,7 +676,7 @@ export async function removeValue(
   holding.values = holding.values.filter((v) => v.id !== old.id);
 }
 
-export async function renameHolding(
+async function renameHoldingNow(
   vault: Vault,
   holding: Holding,
   name: string,
@@ -689,7 +686,7 @@ export async function renameHolding(
   holding.version += 1;
 }
 
-export async function archiveHolding(
+async function archiveHoldingNow(
   vault: Vault,
   holding: Holding,
   date: string,
@@ -704,10 +701,7 @@ export async function archiveHolding(
 }
 
 /** Deletes the values first and the holding last, so a failure leaves a holding that can be deleted again. */
-export async function deleteHolding(
-  vault: Vault,
-  holding: Holding,
-): Promise<void> {
+async function deleteHoldingNow(vault: Vault, holding: Holding): Promise<void> {
   for (const v of holding.values) await drop(vault, v.id);
   await drop(vault, holding.id);
 }
@@ -797,7 +791,7 @@ export function deleteCategory(
 }
 
 /** Files a holding in a category of a dimension, or takes it out when `categoryId` is empty. */
-export async function fileHolding(
+async function fileHoldingNow(
   vault: Vault,
   holding: Holding,
   dimension: Dimension,
@@ -872,10 +866,7 @@ export async function changeAdminPassword(
 }
 
 /** Saves how dates and numbers are written. */
-export async function saveFormats(
-  vault: Vault,
-  formats: Formats,
-): Promise<void> {
+async function saveFormatsNow(vault: Vault, formats: Formats): Promise<void> {
   const version = vault.settingsVersion + 1;
   await save(
     vault,
@@ -1005,3 +996,139 @@ export function lockOnLeave(): void {
     keepalive: true,
   }).catch(() => undefined);
 }
+
+/** Reads the records again and replaces what the vault shows with them, so it includes what other devices saved. */
+async function readAgain(vault: Vault): Promise<void> {
+  const fresh = await loadVault(vault.accountId, vault.key);
+  vault.currency = fresh.currency;
+  vault.holdings = fresh.holdings;
+  vault.rates = fresh.rates;
+  vault.dimensions = fresh.dimensions;
+  vault.formats = fresh.formats;
+  vault.settingsVersion = fresh.settingsVersion;
+  vault.damaged = fresh.damaged;
+  vault.entries = fresh.entries;
+  vault.manifestSeq = fresh.manifestSeq;
+}
+
+/** How the vault learns what other devices saved. Tests of the order of requests replace it. */
+export const sync = { refresh: readAgain };
+
+const working = new WeakSet<Vault>();
+
+/**
+ * Runs a change on what the server holds now: the last save wins, so a change neither fails
+ * nor duplicates because another device saved first. Afterwards the vault shows what the server holds.
+ */
+async function synced<T>(vault: Vault, work: () => Promise<T>): Promise<T> {
+  if (working.has(vault)) return work();
+  working.add(vault);
+  try {
+    await sync.refresh(vault);
+    const result = await work();
+    await sync.refresh(vault).catch(() => undefined);
+    return result;
+  } finally {
+    working.delete(vault);
+  }
+}
+
+/** The holding as the vault holds it now, or the given one when it is gone. */
+const live = (vault: Vault, h: Holding): Holding =>
+  vault.holdings.find((x) => x.id === h.id) ?? h;
+
+const liveValue = (h: Holding, v: Value): Value =>
+  h.values.find((x) => x.id === v.id) ?? v;
+
+export const saveRates = (
+  vault: Vault,
+  entries: { unit: string; date: string; rate: string }[],
+) => synced(vault, () => saveRatesNow(vault, entries));
+
+export const addHolding = (
+  vault: Vault,
+  name: string,
+  value: string,
+  date: string,
+  unit?: string,
+  rate?: string,
+) => synced(vault, () => addHoldingNow(vault, name, value, date, unit, rate));
+
+export const recordValues = (
+  vault: Vault,
+  entries: { holding: Holding; value: string }[],
+  date: string,
+) =>
+  synced(vault, () =>
+    recordValuesNow(
+      vault,
+      entries.map((e) => ({ ...e, holding: live(vault, e.holding) })),
+      date,
+    ),
+  );
+
+export const saveRecording = (
+  vault: Vault,
+  date: string,
+  entries: { holding: Holding; value: string }[],
+  cleared: Holding[],
+  rates: { unit: string; date: string; rate: string }[],
+) =>
+  synced(vault, () =>
+    saveRecordingNow(
+      vault,
+      date,
+      entries.map((e) => ({ ...e, holding: live(vault, e.holding) })),
+      cleared.map((h) => live(vault, h)),
+      rates,
+    ),
+  );
+
+export const moveRecording = (
+  vault: Vault,
+  from: string,
+  to: string,
+  rates: { unit: string; rate: string }[],
+) => synced(vault, () => moveRecordingNow(vault, from, to, rates));
+
+export const deleteRecording = (vault: Vault, date: string) =>
+  synced(vault, () => deleteRecordingNow(vault, date));
+
+export const correctValue = (
+  vault: Vault,
+  holding: Holding,
+  old: Value,
+  value: string,
+) =>
+  synced(vault, () => {
+    const h = live(vault, holding);
+    return correctValueNow(vault, h, liveValue(h, old), value);
+  });
+
+export const removeValue = (vault: Vault, holding: Holding, old: Value) =>
+  synced(vault, () => {
+    const h = live(vault, holding);
+    return removeValueNow(vault, h, liveValue(h, old));
+  });
+
+export const renameHolding = (vault: Vault, holding: Holding, name: string) =>
+  synced(vault, () => renameHoldingNow(vault, live(vault, holding), name));
+
+export const archiveHolding = (vault: Vault, holding: Holding, date: string) =>
+  synced(vault, () => archiveHoldingNow(vault, live(vault, holding), date));
+
+export const deleteHolding = (vault: Vault, holding: Holding) =>
+  synced(vault, () => deleteHoldingNow(vault, live(vault, holding)));
+
+export const fileHolding = (
+  vault: Vault,
+  holding: Holding,
+  dimension: Dimension,
+  categoryId: string,
+) =>
+  synced(vault, () =>
+    fileHoldingNow(vault, live(vault, holding), dimension, categoryId),
+  );
+
+export const saveFormats = (vault: Vault, formats: Formats) =>
+  synced(vault, () => saveFormatsNow(vault, formats));

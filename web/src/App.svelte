@@ -785,7 +785,8 @@
     await guarded(async () => {
       try {
         const holding = await addHolding(current, name.trim(), clean, date, unit, rate ?? undefined);
-        current.holdings = [...current.holdings, holding];
+        if (!current.holdings.some((h) => h.id === holding.id))
+          current.holdings = [...current.holdings, holding];
         name = value = "";
         date = today();
         unitPick = current.currency;
