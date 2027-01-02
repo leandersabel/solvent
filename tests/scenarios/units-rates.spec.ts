@@ -106,7 +106,7 @@ test.describe("holdings", () => {
     await other.context().close();
   });
 
-  test("holdings / Gold in grams or troy ounces / Gold in grams", async ({
+  test("holdings / Metals in grams or troy ounces / Gold in grams", async ({
     page,
   }) => {
     await mockRates(page);
@@ -121,7 +121,7 @@ test.describe("holdings", () => {
     await expect(page.getByTestId("net-worth")).toContainText(/7\D?000/);
   });
 
-  test("holdings / Gold in grams or troy ounces / Gold in troy ounces", async ({
+  test("holdings / Metals in grams or troy ounces / Gold in troy ounces", async ({
     page,
   }) => {
     await mockRates(page);
@@ -134,6 +134,73 @@ test.describe("holdings", () => {
     expect(text).toContain(GOLD_OZ);
     await goTo(page, "Overview");
     await expect(page.getByTestId("net-worth")).toContainText(/4\D?000/);
+  });
+
+  test("holdings / Metals in grams or troy ounces / Silver in grams", async ({
+    page,
+  }) => {
+    await mockRates(page);
+    await createVault(page);
+    await addHoldingIn(page, "Bar", "100", "Silver (g)", "0.8");
+    const row = holdingRow(page, "Bar");
+    await expect(row).toHaveCount(1);
+    const text = await row.innerText();
+    expect(norm(text)).toContain("100");
+    expect(text).toContain("Silver (g)");
+    await goTo(page, "Overview");
+    await expect(page.getByTestId("net-worth")).toContainText(/\b80\b/);
+  });
+
+  test("holdings / Metals in grams or troy ounces / Platinum and palladium in grams", async ({
+    page,
+  }) => {
+    await mockRates(page);
+    await createVault(page);
+    await addHoldingIn(page, "Platinum bar", "10", "Platinum (g)", "30");
+    await addHoldingIn(page, "Palladium bar", "10", "Palladium (g)", "35");
+    const platinum = holdingRow(page, "Platinum bar");
+    const palladium = holdingRow(page, "Palladium bar");
+    await expect(platinum).toHaveCount(1);
+    await expect(palladium).toHaveCount(1);
+    expect(await platinum.innerText()).toContain("Platinum (g)");
+    expect(await palladium.innerText()).toContain("Palladium (g)");
+    await goTo(page, "Overview");
+    await expect(page.getByTestId("net-worth")).toContainText(/\b650\b/);
+  });
+
+  test("holdings / Metals in grams or troy ounces / Market rate per gram", async ({
+    page,
+  }) => {
+    await mockRates(page, { CHF: "0.9", XAG: "0.03" });
+    await createVault(page, { currency: "CHF" });
+    await openAdd(page);
+    const unit = page.getByLabel("Unit", { exact: true });
+    const rate = page.getByLabel("Rate", { exact: true });
+    await unit.selectOption({ label: "Silver (g)" });
+    await expect(rate).toHaveValue(/^0\.96/);
+    await unit.selectOption({ label: "Silver (troy oz)" });
+    await expect(rate).toHaveValue(/^30(\.0+)?$/);
+  });
+
+  test("holdings / Metals in grams or troy ounces / Existing holding keeps its unit", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    await mockRates(page);
+    const { username, password } = await createVault(page);
+    await addHoldingIn(page, "Bars", "5", SILVER, "25");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await lock(page);
+
+    const other = await freshPage(browser, baseURL);
+    await other.goto("/");
+    await signIn(other, username, password);
+    await goTo(other, "Holdings");
+    const row = holdingRow(other, "Bars");
+    await expect(row).toHaveCount(1);
+    expect(await row.innerText()).toContain(SILVER);
+    await other.context().close();
   });
 
   test("holdings / Proposed rates / Rates proposed", async ({ page }) => {

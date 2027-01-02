@@ -720,8 +720,9 @@ export async function closeAccount(page: Page): Promise<void> {
  *
  * - The add form has a select labelled exactly "Unit". It starts as the main
  *   currency. Its options are labelled exactly by currency code ("USD", "EUR",
- *   "JPY", ...), the metals "Gold (g)", "Gold (troy oz)", "Silver (troy oz)",
- *   "Platinum (troy oz)", "Palladium (troy oz)", and "Other unit…". Choosing
+ *   "JPY", ...), the metals "Gold (g)", "Gold (troy oz)", "Silver (g)",
+ *   "Silver (troy oz)", "Platinum (g)", "Platinum (troy oz)", "Palladium (g)",
+ *   "Palladium (troy oz)", and "Other unit…". Choosing
  *   "Other unit…" reveals a field labelled "Unit name".
  * - While the unit is not the main currency, the add form has a field labelled
  *   exactly "Rate" (price of one unit in the main currency). Once the unit and
@@ -733,7 +734,8 @@ export async function closeAccount(page: Page): Promise<void> {
  * - The update-all form has one row per unit other than the main currency
  *   (testid "rate-row") with an input labelled "Rate <unit>", where <unit> is
  *   the currency code, "XAU-g" for gold in grams, "XAU" for gold in troy
- *   ounces, "XAG", "XPT", "XPD" for the other metals, or the unit name. The
+ *   ounces, "XAG", "XPT", "XPD" for the other metals in troy ounces ("XAG-g",
+ *   "XPT-g", "XPD-g" in grams), or the unit name. The
  *   input holds the proposed market rate, or the rate already saved for the
  *   chosen date. A proposed market rate is accompanied by the text
  *   "Rate of <date>" in the row. No row is shown for the main currency, and
