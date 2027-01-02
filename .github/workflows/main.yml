@@ -42,3 +42,14 @@ jobs:
       channel: nightly
     secrets:
       PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+  # A run of its own, so a failed QA session does not count as a failure of main.
+  qa:
+    needs: package
+    if: needs.package.outputs.version != ''
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run qa.yml -R "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}

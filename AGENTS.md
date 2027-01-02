@@ -141,7 +141,7 @@ The file of a security issue ends with its private advisory or its code scanning
   - *Fix main.* Work on the branch `change/fix-main`.
   - *Build an issue.* Continue from its branch if it has one. If it is an enhancement `product.md` does not cover, do the Intent step for it instead, on the branch `product/issue-<number>`. If nothing in it is left to build, close it with a comment that says why.
 
-  If the file of the issue names a branch with GitHub's own fix, commit your own fix with its test first. Then compare the two, keep the better one or combine them, and say in the pull request which you chose. If the alert is a false alarm, change nothing and say so in your closing message.
+  If the file of the issue names a branch with GitHub's own fix, commit your own fix with its test first. Then compare the two, keep the better one or combine them, and say in the pull request which you chose. If the alert is a false alarm, change the code so that its cause is gone. Never dismiss an alert or silence its check.
 
   If you change nothing, the workflow posts your closing message on the issue and adds `help wanted`. So close with a message the product owner can understand.
 
