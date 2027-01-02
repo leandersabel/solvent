@@ -4,6 +4,7 @@ import {
   addHolding,
   addHoldingIn,
   chooseFormats,
+  grayValue,
   createVault,
   freshPage,
   holdingRow,
@@ -483,10 +484,10 @@ test.describe("holdings", () => {
   }) => {
     await mockRates(page);
     await createVault(page);
-    await addHoldingIn(page, "Bar", "0.4", GOLD_OZ, "2000");
+    await addHoldingIn(page, "Bar", "0.4", GOLD_OZ, "2000", isoDate(-10));
     await expect(page.getByTestId("holding")).toHaveCount(1);
     await openUpdate(page);
-    expect(await grayValue(valueField(page, "Bar"))).toBe("0.4");
+    await expect.poll(() => grayValue(valueField(page, "Bar"))).toBe("0.4");
   });
 
   test("holdings / Decimals of amounts / Amount in a currency", async ({
