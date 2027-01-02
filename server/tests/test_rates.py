@@ -23,20 +23,38 @@ def test_parse_currencies_keeps_decimals_and_the_day() -> None:
 
 def test_parse_metals_reads_the_four_metals() -> None:
     parsed = rates.parse_metals(
-        {"date": "2024-01-05", "eur": {"xau": "0.00048", "xag": 0.04, "chf": 0.9}}
+        [
+            {"date": "2024-01-05", "quote": "XAU", "rate": "0.00048"},
+            {"date": "2024-01-04", "quote": "XAG", "rate": 0.04},
+            {"date": "2024-01-05", "quote": "CHF", "rate": 0.9},
+        ]
     )
     assert set(parsed) == {"XAU", "XAG"}
     assert parsed["XAU"] == {"per_eur": "0.00048", "day": "2024-01-05"}
+    assert parsed["XAG"]["day"] == "2024-01-04"
 
 
 def test_one_failing_source_leaves_the_other(monkeypatch: pytest.MonkeyPatch) -> None:
     def fake(url: str) -> object:
-        if "frankfurter" in url:
+        if "/v1/" in url:
             raise OSError("down")
-        return {"date": "2024-01-05", "eur": {"xau": "0.0005"}}
+        return [{"date": "2024-01-05", "quote": "XAU", "rate": "0.0005"}]
 
     monkeypatch.setattr(rates, "_get", fake)
     assert list(rates.lookup("2024-01-05")) == ["XAU"]
+
+
+def test_no_answer_is_unavailable_but_an_empty_answer_is_no_rate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def down(url: str) -> object:
+        raise OSError("down")
+
+    monkeypatch.setattr(rates, "_get", down)
+    with pytest.raises(rates.Unavailable):
+        rates.lookup("1980-01-01")
+    monkeypatch.setattr(rates, "_get", lambda url: [] if "/v2/" in url else {})
+    assert rates.lookup("1980-01-01") == {}
 
 
 def _client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, role: str = "user"):  # type: ignore[no-untyped-def]
@@ -83,5 +101,11 @@ def test_route_takes_only_a_date_and_a_session(
 def test_route_answers_502_when_no_source_answers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    def down(date: str) -> rates.Rates:
+        raise rates.Unavailable
+
+    monkeypatch.setattr(rates, "lookup", down)
+    client = _client(tmp_path, monkeypatch)
+    assert client.get("/api/rates?date=2024-01-05").status_code == 502
     monkeypatch.setattr(rates, "lookup", lambda date: {})
-    assert _client(tmp_path, monkeypatch).get("/api/rates?date=2024-01-05").status_code == 502
+    assert client.get("/api/rates?date=1980-01-01").get_json() == {"rates": {}}

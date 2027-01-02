@@ -433,7 +433,14 @@ async function withSource(
       res.end(
         req.url?.startsWith("/cur/")
           ? JSON.stringify({ date, rates: { USD: 1.1, CHF: 0.95 } })
-          : JSON.stringify({ date, eur: { xau: 0.0004 } }),
+          : JSON.stringify([
+              {
+                date: date.slice(0, 10),
+                base: "EUR",
+                quote: "XAU",
+                rate: 0.0004,
+              },
+            ]),
       );
     }, delay);
   });

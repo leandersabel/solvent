@@ -199,6 +199,41 @@ test.describe("holdings", () => {
     await expect(page.getByText(/Rate of/)).toHaveCount(0);
   });
 
+  test("holdings / Proposed rates / Metal before March 2024", async ({
+    page,
+  }) => {
+    const old = "2024-01-05";
+    await mockRates(page, (date): Record<string, string> =>
+      date === old ? { CHF: "0.9", XAU: "0.0005" } : {},
+    );
+    await createVault(page);
+    await addHoldingIn(page, "Coins", "100", GOLD_G, "55", isoDate(-10));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await openUpdate(page);
+    await fillDate(recordingDate(page), old);
+    await expect(rateField(page, "XAU-g")).toHaveValue(/^\d/);
+    await expect(rateField(page, "XAU-g")).not.toHaveValue("");
+  });
+
+  test("holdings / Proposed rates / No market rate for the date", async ({
+    page,
+  }) => {
+    await mockRates(page);
+    await createVault(page);
+    await addHoldingIn(page, "Coins", "100", GOLD_G, "55", isoDate(-10));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await openUpdate(page);
+    await fillDate(recordingDate(page), "1980-06-02");
+    await expect(
+      page
+        .getByRole("alert")
+        .or(page.getByRole("status"))
+        .filter({ hasText: "No market rate exists for that date." }),
+    ).toBeVisible();
+    await expect(page.getByText(/could not be looked up/i)).toHaveCount(0);
+    await expect(rateField(page, "XAU-g")).toHaveValue("");
+  });
+
   test("holdings / Proposed rates / Lookup fails", async ({ page }) => {
     const mock = await mockRates(page);
     await createVault(page);

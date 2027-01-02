@@ -162,7 +162,7 @@ def create_app() -> Flask:
 
     # Fewer lookups at once than the server has threads, so some always serve other requests.
     lookups = threading.BoundedSemaphore(RATE_LOOKUPS)
-    rate_cache: dict[str, tuple[float, rates.Rates]] = {}
+    rate_cache: dict[str, tuple[float, rates.Rates | None]] = {}
 
     def too_many(wait: int) -> tuple[Response, int]:
         resp, status = error("too_many_attempts", 429)
@@ -876,7 +876,7 @@ def create_app() -> Flask:
         now = time.monotonic()
         cached = rate_cache.get(date)
         if cached and cached[0] > now:
-            found = cached[1]
+            found: rates.Rates | None = cached[1]
         else:
             if not lookups.acquire(blocking=False):
                 resp, status = error("busy", 503)
@@ -885,7 +885,10 @@ def create_app() -> Flask:
             # The lookup is slow and needs no database, so give the turn back meanwhile.
             turn.release()
             try:
-                found = rates.lookup(date)
+                try:
+                    found = rates.lookup(date)
+                except rates.Unavailable:
+                    found = None
             finally:
                 turn.acquire()
                 lookups.release()
@@ -894,8 +897,8 @@ def create_app() -> Flask:
                 del rate_cache[key]
             while len(rate_cache) >= RATE_CACHE_SIZE:
                 del rate_cache[next(iter(rate_cache))]
-            rate_cache[date] = (now + (RATE_TTL if found else RATE_FAILED_TTL), found)
-        if not found:
+            rate_cache[date] = (now + (RATE_TTL if found is not None else RATE_FAILED_TTL), found)
+        if found is None:
             return error("unavailable", 502)
         return jsonify({"rates": found})
 

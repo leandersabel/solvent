@@ -63,7 +63,7 @@ With a reverse proxy, put Solvent behind one that serves HTTPS with TLS 1.2 or n
 
 ## Outside contacts
 
-The rate lookup contacts two hosts, only when someone records or changes something: `api.frankfurter.dev` for currencies and `cdn.jsdelivr.net` for metals. It follows no redirect. When you choose Let's Encrypt, Solvent also contacts Let's Encrypt (`acme-v02.api.letsencrypt.org`) to get and renew its certificate. That is an outside contact, and Solvent makes it only when you have set `SOLVENT_ACME_DOMAIN`. Solvent contacts no other host.
+The rate lookup contacts one host, only when someone records or changes something: `api.frankfurter.dev`, for currencies and metals. It follows no redirect. When you choose Let's Encrypt, Solvent also contacts Let's Encrypt (`acme-v02.api.letsencrypt.org`) to get and renew its certificate. That is an outside contact, and Solvent makes it only when you have set `SOLVENT_ACME_DOMAIN`. Solvent contacts no other host.
 
 ## The log
 

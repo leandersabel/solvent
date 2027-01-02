@@ -247,6 +247,12 @@
     return markets[date] === "failed" && !!vault && unit !== vault.currency && hasMarket(unit);
   }
 
+  /** The lookup worked, but the source has no rate of this unit for the date. */
+  function noRate(unit: string, date: string): boolean {
+    const table = markets[date];
+    return !!vault && !!table && table !== "failed" && unit !== vault.currency && hasMarket(unit) && !market(unit, date);
+  }
+
   $effect(() => {
     if (vault && view === "vault" && screen === "add" && addUnit !== vault.currency && hasMarket(addUnit) && validDate(date))
       void ensureMarket(date);
@@ -1898,6 +1904,8 @@
                         {@render rateNote(recordedRate(vault, unitOf(vault, selected), v.date)?.rate, market(unitOf(vault, selected), v.date), corrRate, () => (corrRate = market(unitOf(vault!, selected), v.date)?.rate ?? corrRate))}
                         {#if failed(unitOf(vault, selected), v.date)}
                           <span role="alert">The rates could not be looked up. Enter the rate yourself.</span>
+                        {:else if noRate(unitOf(vault, selected), v.date)}
+                          <span role="status">No market rate exists for that date.</span>
                         {/if}
                       {/if}
                     </span>
@@ -1989,6 +1997,8 @@
             </div>
             {#if upUnits.some((u) => failed(u, rowsDate))}
               <p role="alert">The rates could not be looked up. Enter them yourself.</p>
+            {:else if upUnits.some((u) => noRate(u, rowsDate))}
+              <p role="status">No market rate exists for that date.</p>
             {/if}
             {#if deletingRec}
               <div class="confirm">
@@ -2095,6 +2105,8 @@
               {@render rateNote(recordedRate(vault, addUnit, date)?.rate, market(addUnit, date), addRate, () => { addRate = market(addUnit, date)?.rate ?? addRate; addTouched = true; })}
               {#if failed(addUnit, date)}
                 <p role="alert">The rates could not be looked up. Enter the rate yourself.</p>
+              {:else if noRate(addUnit, date)}
+                <p role="status">No market rate exists for that date.</p>
               {/if}
             {/if}
             {#if problems.length}

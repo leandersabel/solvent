@@ -196,7 +196,7 @@ Solvent SHALL accept gold in grams or in troy ounces, with the rate per gram or 
 - **THEN** the list of holdings shows "Bar" with 2 and gold in troy ounces, and the net worth shows 4000
 
 ### Requirement: Proposed rates
-When the user records something, Solvent SHALL look up the market rate of the recorded date for every currency and metal in the vault, propose it in a field the user can change, and save the rate the user leaves in it.
+When the user records something, Solvent SHALL look up the market rate of the recorded date for every currency and metal in the vault, propose it in a field the user can change, and save the rate the user leaves in it. Solvent SHALL propose rates for gold, silver, platinum and palladium for every date its source has them. For a date with no market rate, Solvent SHALL say that no market rate exists for that date, and MUST NOT say that the lookup failed.
 
 #### Scenario: Rates proposed
 - **GIVEN** a vault in CHF with holdings in USD and in gold in grams, and market rates for the dates
@@ -222,6 +222,16 @@ When the user records something, Solvent SHALL look up the market rate of the re
 - **GIVEN** a vault with a holding in USD while the rate lookup fails
 - **WHEN** the user records 100 USD with the rate 0.9
 - **THEN** Solvent says the rates could not be looked up, and the value is recorded with the rate 0.9
+
+#### Scenario: Metal before March 2024
+- **GIVEN** a vault in CHF with a holding in gold in grams, and market rates for a date before 2 March 2024 that include gold
+- **WHEN** the user starts a new recording for that date
+- **THEN** the rate field for gold in grams shows the market rate of that date
+
+#### Scenario: No market rate for the date
+- **GIVEN** a vault in CHF with a holding in gold in grams, and no market rate for a date in 1980
+- **WHEN** the user starts a new recording for that date
+- **THEN** Solvent says that no market rate exists for that date, does not say the lookup failed, and the rate field stays empty
 
 ### Requirement: Day of a rate
 Solvent SHALL show which day a proposed rate is for.
