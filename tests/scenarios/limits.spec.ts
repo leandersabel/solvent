@@ -293,19 +293,17 @@ c.execute("update sessions set expires_at=? where account_id=?",(int(time.time()
     expect(header("referrer-policy")).toBe("no-referrer");
   });
 
-  test("vault-access / Older record versions are refused / Same version sent again", async () => {
+  test("vault-access / The last save wins / Server keeps the newest save", async () => {
     const a = await newAccount();
     expect((await put(a, "same-version-1", 1, "first")).status).toBe(200);
-    const before = recordState(a);
     const res = await put(a, "same-version-1", 1, "other");
-    expect(res.status).toBe(409);
-    expect(recordState(a)).toBe(before);
+    expect(res.status).toBe(200);
     expect(
       sql(
         `print(c.execute("select data from records where account_id=? and id='same-version-1'",(args[0],)).fetchone()[0])`,
         a.id,
       ),
-    ).toBe("first");
+    ).toBe("other");
   });
 
   test("vault-access / Retry hint / Refused after too many wrong passwords", async () => {

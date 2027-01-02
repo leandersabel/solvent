@@ -1888,4 +1888,61 @@ test.describe("holdings", () => {
     expect(await figure(today.getByTestId("recording-net-worth"))).toBe("1200");
     expect(await figure(older.getByTestId("recording-net-worth"))).toBe("1000");
   });
+
+  test("holdings / One value per date and one rate per date / Same date recorded on two devices", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    const { username, password } = await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    const other = await freshPage(browser, baseURL);
+    await other.goto("/");
+    await signIn(other, username, password);
+    await goTo(other, "Holdings");
+    await expect(other.getByTestId("holding")).toHaveCount(1);
+    await recordValues(page, { Savings: "1200" });
+    await recordValues(other, { Savings: "1300" });
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(other.getByRole("alert")).toHaveCount(0);
+    await lock(page);
+    await signIn(page, username, password);
+    const rows = await historyTexts(page, "Savings");
+    const today = rows.filter((t) => showsDate(t, isoDate()));
+    expect(today).toHaveLength(1);
+    expect(norm(today[0])).toContain("1300");
+    await other.context().close();
+  });
+
+  test("holdings / One value per date and one rate per date / Rate recorded on two devices", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    await mockRates(page);
+    const { username, password } = await createVault(page, {
+      currency: "CHF",
+    });
+    await addHoldingIn(page, "Dollars", "50", "USD", "0.9", isoDate(-10));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    const other = await freshPage(browser, baseURL);
+    await mockRates(other);
+    await other.goto("/");
+    await signIn(other, username, password);
+    await goTo(other, "Holdings");
+    await expect(other.getByTestId("holding")).toHaveCount(1);
+    await recordValues(page, { Dollars: "100" }, isoDate(-3), { USD: "0.9" });
+    await recordValues(other, { Dollars: "200" }, isoDate(-3), { USD: "0.8" });
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(other.getByRole("alert")).toHaveCount(0);
+    await lock(page);
+    await signIn(page, username, password);
+    const rows = await historyTexts(page, "Dollars");
+    const day = rows.filter((t) => showsDate(t, isoDate(-3)));
+    expect(day).toHaveLength(1);
+    expect(day[0]).toContain("0.8");
+    expect(day[0]).not.toContain("0.9");
+    await other.context().close();
+  });
 });

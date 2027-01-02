@@ -1236,6 +1236,57 @@ test.describe("vault-access", () => {
     await other.context().close();
   });
 
+  test("vault-access / The last save wins / Value corrected on two devices", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    const { username, password } = await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    const other = await freshPage(browser, baseURL);
+    await other.goto("/");
+    await signIn(other, username, password);
+    await expect(other.getByTestId("net-worth")).toBeVisible();
+    await goTo(other, "Holdings");
+    await expect(other.getByTestId("holding")).toHaveCount(1);
+    await correctValue(page, "Savings", "1200");
+    await correctValue(other, "Savings", "1300");
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(other.getByRole("alert")).toHaveCount(0);
+    await addHolding(page, "Car", "200");
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    const history = await openHistory(page, "Savings");
+    await expect(history.getByTestId("value")).toHaveCount(1);
+    await expect(history.getByTestId("value")).toContainText(/1\D?300/);
+    await closeHistory(page);
+    await other.context().close();
+  });
+
+  test("vault-access / The last save wins / Other device's change shown after a save", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    const { username, password } = await createVault(page);
+    const other = await freshPage(browser, baseURL);
+    await other.goto("/");
+    await signIn(other, username, password);
+    await expect(other.getByTestId("net-worth")).toBeVisible();
+    await addHolding(page, "Car", "200");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await addHolding(other, "Savings", "100");
+    await expect(other.getByRole("alert")).toHaveCount(0);
+    await expect(other.getByTestId("holding")).toHaveCount(2);
+    await expect(
+      other.getByTestId("holding").filter({ hasText: "Car" }),
+    ).toHaveCount(1);
+    await expect(
+      other.getByTestId("holding").filter({ hasText: "Savings" }),
+    ).toHaveCount(1);
+    await other.context().close();
+  });
+
   test("vault-access / A change and the list are stored together / Save refused", async ({
     page,
   }) => {
