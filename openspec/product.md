@@ -49,7 +49,7 @@ Solvent records what things are worth, not what happened. It has no transactions
 
 19. Accounts exist only by invite.
 20. Administrators invite and remove people, and can end all sign-ins of an account without touching its vault. They hold no vault, cannot read one and cannot reset a password. Removing an account destroys its vault.
-21. Whoever installs Solvent creates administrators on the machine it runs on: the first one, and another if every administrator password is lost.
+21. Whoever installs Solvent can create an administrator on the machine it runs on at any time.
 22. Whoever runs Solvent can let it serve HTTPS itself, either with a certificate and key they provide, or with a certificate that Solvent gets from Let's Encrypt for their domain and renews by itself. Both are optional, and behind a reverse proxy Solvent works as before.
 
 **Screens**
