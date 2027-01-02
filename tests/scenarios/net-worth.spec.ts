@@ -495,6 +495,27 @@ test.describe("net-worth", () => {
     expect(Math.abs(debts.x - markX)).toBeLessThanOrEqual(3);
   });
 
+  test("net-worth / Chart of net worth / Assets that start after the debts", async ({
+    page,
+  }) => {
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "Mortgage", "-300000", isoMonthsAgo(7));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await addHolding(page, "Checking", "12500.50", isoDate());
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    await goTo(page, "Overview");
+    await choosePeriod(page, "12 months");
+    await expect(page.getByTestId("chart-net-line")).toBeVisible();
+    const zero = (await unionBox(page.getByTestId("chart-zero-line")))!;
+    const zeroY = zero.y + zero.height / 2;
+    const assets = (await unionBox(page.getByTestId("chart-assets-area")))!;
+    const debts = (await unionBox(page.getByTestId("chart-debts-area")))!;
+    expect(assets.width).toBeGreaterThan(10);
+    expect(assets.y + assets.height).toBeLessThanOrEqual(zeroY + 2);
+    expect(debts.y + debts.height).toBeGreaterThan(zeroY + 2);
+    expect(debts.y).toBeGreaterThanOrEqual(zeroY - 2);
+  });
+
   test("net-worth / Chart of net worth / Negative net worth", async ({
     page,
   }) => {
