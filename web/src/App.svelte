@@ -50,6 +50,7 @@
     deleteRecording,
     removeValue,
     recordedRate,
+    sharingRate,
     lastRate,
     renameHolding,
     saveRates,
@@ -1525,6 +1526,11 @@
     {#snippet holdingHead()}
       <thead><tr><th scope="col" class="w34">Holding</th><th scope="col" class="r w20">Amount</th><th scope="col" class="r w18">{vault?.currency}</th><th scope="col" class="w28">Recorded</th></tr></thead>
     {/snippet}
+    {#snippet sharedNote(names: string[], on: string)}
+      {#if names.length}
+        <span class="date" role="status">Also changes {names.join(", ")} on {formatDate(on, vault?.formats.dateOrder ?? "ymd")}.</span>
+      {/if}
+    {/snippet}
     {#snippet rateNote(rec: string | undefined, mkt: { rate: string; day: string } | null, current: string, use: () => void, unit: string, on: string)}
       {@const last = vault && unit !== vault.currency ? lastRate(vault, unit, on) : undefined}
       {#if mkt && rec !== undefined && mkt.rate !== rec}
@@ -1918,6 +1924,7 @@
                       <label>Value <input class="cell" inputmode="decimal" autocomplete="off" bind:value={correction} /></label>
                       {#if other}
                         <label>Rate <input class="cell" inputmode="decimal" autocomplete="off" bind:value={corrRate} /></label>
+                        {@render sharedNote(sharingRate(vault, unitOf(vault, selected), v.date, corrRate, selected), v.date)}
                         {@render rateNote(recordedRate(vault, unitOf(vault, selected), v.date)?.rate, market(unitOf(vault, selected), v.date), corrRate, () => (corrRate = market(unitOf(vault!, selected), v.date)?.rate ?? corrRate), unitOf(vault, selected), v.date)}
                         {#if failed(unitOf(vault, selected), v.date)}
                           <span role="alert">The rates could not be looked up. Enter the rate yourself.</span>
@@ -2120,6 +2127,7 @@
             </div>
             {#if addUnit !== vault.currency}
               <div data-testid="rate-row">
+              {@render sharedNote(sharingRate(vault, addUnit, date, addRate), date)}
               {@render rateNote(recordedRate(vault, addUnit, date)?.rate, market(addUnit, date), addRate, () => { addRate = market(addUnit, date)?.rate ?? addRate; addTouched = true; }, addUnit, date)}
               </div>
               {#if failed(addUnit, date)}

@@ -21,7 +21,12 @@ vi.mock("./crypto", async (orig) => ({
   })),
 }));
 
-import { deleteRecording, moveRecording, saveRecording } from "./vault";
+import {
+  deleteRecording,
+  moveRecording,
+  saveRecording,
+  sharingRate,
+} from "./vault";
 import type { Holding, Vault } from "./vault";
 
 function make(): { vault: Vault; s: Holding; c: Holding } {
@@ -110,5 +115,39 @@ describe("lastRate", () => {
       since: "2026-02-01",
     });
     expect(lastRate(v, "u", "2026-01-01")).toBeUndefined();
+  });
+});
+
+describe("sharingRate", () => {
+  const mk = (id: string, unit: string, date: string, archived?: string) =>
+    ({
+      id,
+      name: id,
+      unit,
+      archived,
+      version: 1,
+      values: [{ id: id + "v", date, value: "1", version: 1 }],
+    }) as unknown as Holding;
+  const vault = {
+    currency: "CHF",
+    rates: [
+      { id: "r", unit: "USD", date: "2026-12-31", rate: "0.9", version: 1 },
+    ],
+    holdings: [
+      mk("A", "USD", "2026-12-31"),
+      mk("B", "USD", "2026-12-31", "2027-01-01"),
+      mk("C", "USD", "2026-12-30"),
+      mk("D", "EUR", "2026-12-31"),
+    ],
+  } as unknown as Vault;
+  it("names other holdings with a value on the date, archived included", () => {
+    expect(
+      sharingRate(vault, "USD", "2026-12-31", "0.85", vault.holdings[0]),
+    ).toEqual(["B"]);
+  });
+  it("is empty when the rate is unchanged", () => {
+    expect(
+      sharingRate(vault, "USD", "2026-12-31", "0.90", vault.holdings[0]),
+    ).toEqual([]);
   });
 });
