@@ -1001,7 +1001,12 @@ export function lockOnLeave(): void {
 async function readAgain(vault: Vault): Promise<void> {
   const fresh = await loadVault(vault.accountId, vault.key);
   vault.currency = fresh.currency;
-  vault.holdings = fresh.holdings;
+  // Holdings keep the order they are shown in; ones other devices added come last.
+  const held = new Map(vault.holdings.map((h, i) => [h.id, i]));
+  vault.holdings = fresh.holdings
+    .map((h, i) => ({ h, at: held.get(h.id) ?? held.size + i }))
+    .sort((a, b) => a.at - b.at)
+    .map((x) => x.h);
   vault.rates = fresh.rates;
   // Dimensions keep the order they are shown in; ones other devices added come last.
   const position = new Map(vault.dimensions.map((d, i) => [d.id, i]));
