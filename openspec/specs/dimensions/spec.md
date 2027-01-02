@@ -7,7 +7,7 @@ Holds the dimensions a user defines to file holdings along, and where each holdi
 ## Requirements
 
 ### Requirement: Defining dimensions
-Solvent SHALL let the user add, rename and delete dimensions, each with categories the user names, and MUST keep them across locking and signing in.
+Solvent SHALL let the user add, rename and delete dimensions, each with categories the user names, and MUST keep them across locking and signing in. A row of a dimension or category SHALL offer "Edit", which shows the name with "Save" and "Cancel" and with "Delete" set apart from them. Deleting SHALL ask first and name how many holdings are filed in the dimension or category.
 
 #### Scenario: Dimension added
 - **GIVEN** an open vault
@@ -21,8 +21,23 @@ Solvent SHALL let the user add, rename and delete dimensions, each with categori
 
 #### Scenario: Category added, renamed and deleted
 - **GIVEN** a dimension "Liquidity" with the category "Cash"
-- **WHEN** the user adds the category "Locked", renames "Cash" to "Instant" and deletes "Locked"
+- **WHEN** the user adds the category "Locked", renames "Cash" to "Instant" and deletes "Locked" and confirms
 - **THEN** "Liquidity" shows the category "Instant" only
+
+#### Scenario: Category delete not confirmed
+- **GIVEN** a dimension "Liquidity" with the category "Cash"
+- **WHEN** the user asks to delete "Cash" and does not confirm
+- **THEN** "Liquidity" shows the category "Cash"
+
+#### Scenario: Delete apart while editing
+- **GIVEN** a dimension "Liquidity" with the category "Cash"
+- **WHEN** the user chooses "Edit" at "Liquidity"
+- **THEN** the row shows the name with "Save", "Cancel" and "Delete", and "Delete" is at least 24 pixels away from "Save" and from "Cancel"
+
+#### Scenario: Editing cancelled
+- **GIVEN** a dimension "Liquidity"
+- **WHEN** the user chooses "Edit", types "Access" and chooses "Cancel"
+- **THEN** the dimensions show "Liquidity" and no "Access", and the row offers "Edit" again
 
 #### Scenario: Dimension deleted
 - **GIVEN** the dimensions "Liquidity" and "Region"
@@ -124,7 +139,7 @@ Solvent SHALL treat a holding as not filed along a dimension once its category o
 
 #### Scenario: Category deleted
 - **GIVEN** the holding "Savings" worth 1000 filed in "Cash" under "Liquidity" and in "Home" under "Region"
-- **WHEN** the user deletes the category "Cash"
+- **WHEN** the user deletes the category "Cash" and confirms
 - **THEN** the screen of "Savings" shows no "Cash", still shows "Home", and its value is 1000
 
 #### Scenario: Dimension deleted
