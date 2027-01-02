@@ -15,15 +15,15 @@ Solvent records what things are worth, not what happened. It has no transactions
 **Vault**
 
 1. Each person has their own vault, readable only with their password and only in their own browser. Solvent tells the user when records of the vault are missing, damaged, were added or were replaced by earlier versions, and says how many. The vault opens with every record that is readable. A backup can still be restored. Bringing back a complete earlier state of the whole vault stays unnoticed.
-2. Nobody can recover or reset a lost password.
-3. The user can lock the vault at any moment. It also locks when left idle and when the page is closed or reloaded.
+2. Nobody can recover or reset a lost password, so Solvent asks for every new password twice.
+3. The user can lock the vault at any moment. It also locks when left idle and when the page is closed or reloaded. After unlocking, the user is back where they were, unless the page was closed or reloaded.
 4. The user can change their password and delete their account with everything in it. The user sees the sign-ins open on their account and ends any or all of them.
 
 **Holdings**
 
-5. A holding is anything the user owns or owes, measured in a currency, a metal or a unit they name. A debt is a holding with a negative value.
-6. The user can file holdings along dimensions they define, such as Liquidity. The holdings read like a balance sheet: assets and debts side by side, the assets grouped by any dimension, each holding with its worth in the main currency, and everything adding up to the net worth.
-7. A holding that ends is either archived, which keeps its history, or deleted with all of it.
+5. A holding is anything the user owns or owes, measured in a currency, a metal, kept in grams or in troy ounces, or a unit they name. A debt is a holding with a negative value.
+6. The user can file holdings along dimensions they define, such as Liquidity. The holdings read like a balance sheet: assets and debts side by side, the assets grouped by any dimension, each category showing its share of all assets in percent, each holding with its worth in the main currency, and everything adding up to the net worth.
+7. A holding that ends is either archived, which keeps its history and can be undone, or deleted with all of it.
 
 **Recording**
 
@@ -35,7 +35,7 @@ Solvent records what things are worth, not what happened. It has no transactions
 
 **Net worth**
 
-13. The main screen shows the net worth and how it changed over a period the user chooses.
+13. The main screen shows the net worth and how it changed over a period the user chooses, as an amount and as a percentage of the net worth at the start.
 14. The main screen charts assets above zero, debts below zero and the net worth between them. A second chart over the same period splits the assets by any dimension and shows each debt.
 15. Every value states its age, and none is flagged as too old.
 16. Money is shown in whole units. The user chooses how dates and numbers are written.
@@ -84,6 +84,7 @@ Solvent records what things are worth, not what happened. It has no transactions
 - The look MUST be calm, light and built from shades of one dark petrol blue, with the net worth as the largest element on the main screen.
 - There MUST NOT be a dark theme, animated figures, sliding elements, slogans or a welcome tour.
 - Every screen MUST work end to end on a phone, and color MUST NOT be the only sign of a meaning.
+- An action that destroys something MUST stand apart from everyday actions and MUST ask first.
 
 **Reliability**
 
