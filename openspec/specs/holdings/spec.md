@@ -234,9 +234,7 @@ When the user records something, Solvent SHALL look up the market rate of the re
 - **THEN** Solvent says that no market rate exists for that date, does not say the lookup failed, and the rate field stays empty
 
 ### Requirement: Last price of a named unit
-When the user records a holding in a unit they named, Solvent SHALL fill its rate field with the latest price the user set for that unit before the date of the recording, never a later one, and SHALL show the day that price was last changed, not the day of the last recording that reused it. This SHALL hold in a new recording, in an existing recording that lacks the price, and when adding a holding in that unit. The user SHALL be able to type another price, and the net worth shown while recording SHALL count the filled-in price like a typed one. Without an earlier price, the field SHALL stay empty and Solvent SHALL ask for a price. Solvent SHALL save only the prices of units the user records a value in. Nothing SHALL flag an old price as too old.
-
-For a currency or a metal, Solvent SHALL keep proposing the market rate. Where the lookup fails or has no rate for the date, Solvent SHALL show the last recorded rate and its day beside the empty field as a reference, and MUST NOT fill it in.
+For a unit the user named, Solvent SHALL fill the rate field with the latest price set before the date of the recording and show the day it was last changed. The user SHALL be able to type another price. Without an earlier price, the field SHALL stay empty and Solvent SHALL ask for one. Solvent SHALL save only prices of units the user records a value in. For a currency or metal without a market rate, it SHALL show the last rate beside the empty field, not fill it in.
 
 #### Scenario: Price carried into a new recording
 - **GIVEN** a holding of 12 bottles of wine recorded with the price 30 on an earlier date
