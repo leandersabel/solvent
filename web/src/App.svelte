@@ -2822,6 +2822,7 @@
   .acts {
     display: flex;
     gap: 0.5rem;
+    align-items: center;
     flex-wrap: wrap;
     margin: 0;
   }
