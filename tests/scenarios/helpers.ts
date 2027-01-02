@@ -582,6 +582,12 @@ export async function lock(page: Page): Promise<void> {
   await expect(page.getByRole("button", { name: "Open vault" })).toBeVisible();
 }
 
+/** Goes to Overview and locks, for tests about what happens after signing in, not about the screen. */
+export async function lockOnOverview(page: Page): Promise<void> {
+  await goTo(page, "Overview");
+  await lock(page);
+}
+
 /** A fresh browser: no storage, no cookies shared with other contexts. */
 export async function freshPage(
   browser: Browser,

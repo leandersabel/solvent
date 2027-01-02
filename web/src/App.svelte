@@ -729,11 +729,33 @@
     unitName = "";
     depth = 0;
     cameFrom = null;
-    screen = "overview";
-    history.replaceState({ screen: "overview", id: null, depth: 0, from: null }, "", ADDRESS.overview);
     const draft = vault ? await takeDraft(vault) : null;
     if (draft) ({ name, value, date } = draft);
     recDraft = draft?.recording ?? null;
+    // Back to the screen the user left, or to Overview when it is gone.
+    const where = draft?.where;
+    let target: Screen = "overview";
+    let id: string | null = null;
+    if (vault && where && where.screen in ADDRESS) {
+      target = where.screen as Screen;
+      if (target === "holding") {
+        id = where.id;
+        if (!vault.holdings.some((h) => h.id === id)) {
+          target = "holdings";
+          id = null;
+        }
+      }
+    }
+    screen = target;
+    openId = id;
+    history.replaceState({ screen: target, id, depth: 0, from: null }, "", ADDRESS[target]);
+    if (target === "record" && vault) {
+      const kept = recDraft;
+      recDraft = null;
+      if (kept) restoreRecording(kept);
+      else if (where?.recording && recordings(vault).some((r) => r.date === where.recording)) openRecording(where.recording, true);
+    }
+    if (target === "settings") void loadSignIns();
     view = "vault";
   }
 
@@ -775,7 +797,8 @@
     // A draft restored but not yet opened is carried forward, so a second lock keeps it.
     const recording = typedRecording() ?? recDraft ?? undefined;
     recDraft = null;
-    if (open) await stashDraft(open, { name, value, date, recording }).catch(() => undefined);
+    const where = { screen, id: openId, recording: recOpen };
+    if (open) await stashDraft(open, { name, value, date, recording, where }).catch(() => undefined);
     vault = null;
     forgetMarkets();
     password = "";

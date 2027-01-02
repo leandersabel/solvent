@@ -461,7 +461,7 @@ Solvent SHALL keep unsaved form input through a lock, MUST keep it unreadable wh
 #### Scenario: Input restored
 - **GIVEN** an open vault with the holding form filled in with the name "Car loan" and the value "-4200" but not saved
 - **WHEN** the vault locks and the user opens the same vault again
-- **THEN** the form holds "Car loan" and "-4200" again
+- **THEN** the holding form is shown and holds "Car loan" and "-4200" again
 
 #### Scenario: Input unreadable while locked
 - **GIVEN** an open vault with the holding form filled in with the name "Car loan" and the value "-4200" but not saved
@@ -470,8 +470,8 @@ Solvent SHALL keep unsaved form input through a lock, MUST keep it unreadable wh
 
 #### Scenario: Recording input restored
 - **GIVEN** an open vault with the holding "Zurich savings", and the user has chosen "Record values" and typed 5000 in the value field of "Zurich savings" without saving
-- **WHEN** the vault locks, the user opens the same vault again and chooses "Record values"
-- **THEN** the value field of "Zurich savings" holds 5000
+- **WHEN** the vault locks and the user opens the same vault again
+- **THEN** the recording is shown and the value field of "Zurich savings" holds 5000
 
 #### Scenario: Recording input unreadable while locked
 - **GIVEN** an open vault with the holding "Zurich savings", and the user has chosen "Record values" and typed 7318 in the value field of "Zurich savings" without saving
@@ -481,7 +481,55 @@ Solvent SHALL keep unsaved form input through a lock, MUST keep it unreadable wh
 #### Scenario: Another vault
 - **GIVEN** two accounts and an unsaved form of the first, locked
 - **WHEN** the user opens the second vault
-- **THEN** its form is empty
+- **THEN** Overview is shown and the form is empty
+
+### Requirement: The screen survives a lock
+After unlocking, Solvent SHALL show the screen the user left, with the holding or recording open on it. It SHALL open Overview after a reload and when another account signs in, and Holdings or a new recording if the open one no longer exists. While locked, the page MUST NOT reveal which holding or recording was open. Solvent MUST NOT keep a password typed in Settings.
+
+#### Scenario: Screen returned
+- **GIVEN** an open vault and the user on Settings
+- **WHEN** the user locks the vault and opens it again
+- **THEN** Settings is shown
+
+#### Scenario: Holding returned
+- **GIVEN** an open vault with the holdings "Zurich savings" and "Brokerage" and the user on the screen of "Brokerage"
+- **WHEN** the vault locks and the user opens it again
+- **THEN** the screen of "Brokerage" is shown
+
+#### Scenario: Recording returned without input
+- **GIVEN** an open vault with a recording of an earlier date, open on the recording screen, with nothing changed
+- **WHEN** the vault locks and the user opens it again
+- **THEN** that recording is shown
+
+#### Scenario: Locked by the user
+- **GIVEN** an open vault and the user on Over time
+- **WHEN** the user chooses "Lock" and opens the vault again
+- **THEN** Over time is shown
+
+#### Scenario: Page reloaded
+- **GIVEN** an open vault and the user on Settings
+- **WHEN** the user reloads the page and opens the vault again
+- **THEN** Overview is shown
+
+#### Scenario: Holding gone
+- **GIVEN** an open vault with the holding "Brokerage" open on its screen, locked, and "Brokerage" deleted in another browser
+- **WHEN** the user opens the vault again
+- **THEN** Holdings is shown
+
+#### Scenario: Recording gone
+- **GIVEN** an open vault with an existing recording open, locked, and that recording deleted in another browser
+- **WHEN** the user opens the vault again
+- **THEN** a new recording is shown
+
+#### Scenario: Holding unreadable while locked
+- **GIVEN** an open vault with the holding "Brokerage" open on its screen
+- **WHEN** the vault locks
+- **THEN** the page, its address and the browser's storage do not contain "Brokerage"
+
+#### Scenario: Password not kept
+- **GIVEN** an open vault and the text "correct horse battery" typed into "Current password" in Settings
+- **WHEN** the vault locks and the user opens it again
+- **THEN** Settings is shown and "Current password" is empty
 
 ### Requirement: Changing the password
 Solvent SHALL let a signed-in user change their password after entering the current one. The new password MUST meet the password strength rule. The vault MUST open with the new password and not with the old one. Every other sign-in MUST end, and the current one goes on with a new token while the old token is refused. Wrong current passwords count toward the sign-in limits. Neither password MUST leave the browser.

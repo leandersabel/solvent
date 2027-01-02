@@ -7,6 +7,7 @@ import {
   fillCreateForm,
   freshPage,
   lock,
+  lockOnOverview,
   signIn,
   uniqueName,
   goTo,
@@ -15,6 +16,10 @@ import {
   openAccount,
   closeAccount,
   pressRecordValues,
+  recordingForm,
+  openRecording,
+  recordValues,
+  deleteOpenHolding,
   valueField,
   rateField,
   mockRates,
@@ -232,7 +237,7 @@ test.describe("vault-access", () => {
     const { username, password } = await createVault(page);
     await addHolding(page, "Savings", "1000");
     await expect(page.getByTestId("holding")).toHaveCount(1);
-    await lock(page);
+    await lockOnOverview(page);
     await signIn(page, username, password);
     await expect(page.getByTestId("net-worth")).toBeVisible();
     await goTo(page, "Holdings");
@@ -677,8 +682,6 @@ test.describe("vault-access", () => {
     await page.getByLabel("Value", { exact: true }).fill("-4200");
     await lock(page);
     await signIn(page, username, password);
-    await expect(page.getByTestId("net-worth")).toBeVisible();
-    await openAdd(page);
     await expect(page.getByLabel("Name", { exact: true })).toHaveValue(
       "Car loan",
     );
@@ -724,12 +727,7 @@ test.describe("vault-access", () => {
     await rateField(page, "USD").fill("0.8731");
     await lock(page);
     await signIn(page, username, password);
-    await expect(page.getByTestId("net-worth")).toBeVisible();
-    // A second lock before the recording is opened keeps the input too.
-    await lock(page);
-    await signIn(page, username, password);
-    await expect(page.getByTestId("net-worth")).toBeVisible();
-    await pressRecordValues(page);
+    await expect(recordingForm(page)).toBeVisible();
     await expect(valueField(page, "Zurich savings")).toHaveValue("5000");
     await expect(valueField(page, "Brokerage")).toHaveValue("5678");
     await expect(rateField(page, "USD")).toHaveValue("0.8731");
@@ -767,9 +765,9 @@ test.describe("vault-access", () => {
     };
     await lock(page);
     await unreadable();
-    // Unlocked and locked again without opening the recording.
+    // Unlocked and locked again.
     await signIn(page, username, password);
-    await expect(page.getByTestId("net-worth")).toBeVisible();
+    await expect(recordingForm(page)).toBeVisible();
     await lock(page);
     await unreadable();
   });
@@ -789,10 +787,162 @@ test.describe("vault-access", () => {
     await lock(page);
     await signIn(page, second.username, second.password);
     await expect(page.getByTestId("net-worth")).toBeVisible();
+    await expect(page).toHaveURL(/#\/overview$/);
     await openAdd(page);
     await expect(page.getByLabel("Name", { exact: true })).toHaveValue("");
     await expect(page.getByLabel("Value", { exact: true })).toHaveValue("");
     expect(first.username).not.toBe(second.username);
+  });
+
+  test("vault-access / The screen survives a lock / Screen returned", async ({
+    page,
+  }) => {
+    const { username, password } = await createVault(page);
+    await goTo(page, "Settings");
+    await lock(page);
+    await signIn(page, username, password);
+    await expect(page.getByTestId("settings")).toBeVisible();
+    await expect(page).toHaveURL(/#\/settings$/);
+  });
+
+  test("vault-access / The screen survives a lock / Holding returned", async ({
+    page,
+  }) => {
+    const { username, password } = await createVault(page);
+    await addHolding(page, "Zurich savings", "1000");
+    await addHolding(page, "Brokerage", "2000");
+    await openHistory(page, "Brokerage");
+    await lock(page);
+    await signIn(page, username, password);
+    await expect(page.getByTestId("history")).toBeVisible();
+    await expect(page.getByTestId("history")).toContainText("Brokerage");
+    await expect(page.getByTestId("history")).not.toContainText(
+      "Zurich savings",
+    );
+  });
+
+  test("vault-access / The screen survives a lock / Recording returned without input", async ({
+    page,
+  }) => {
+    const { username, password } = await createVault(page);
+    await addHolding(page, "Zurich savings", "1000", isoDate(-30));
+    await recordValues(page, { "Zurich savings": "1100" }, isoDate(-10));
+    const form = await openRecording(page, isoDate(-10));
+    await expect(form).toHaveAccessibleName(/existing recording/i);
+    await lock(page);
+    await signIn(page, username, password);
+    await expect(recordingForm(page)).toBeVisible();
+    await expect(recordingForm(page)).toHaveAccessibleName(
+      /existing recording/i,
+    );
+    await expect(valueField(page, "Zurich savings")).toHaveValue("1100");
+  });
+
+  test("vault-access / The screen survives a lock / Locked by the user", async ({
+    page,
+  }) => {
+    const { username, password } = await createVault(page);
+    await addHolding(page, "Zurich savings", "1000");
+    await goTo(page, "Over time");
+    await lock(page);
+    await signIn(page, username, password);
+    await expect(page.getByTestId("start-net-worth")).toBeVisible();
+    await expect(page).toHaveURL(/#\/over-time$/);
+  });
+
+  test("vault-access / The screen survives a lock / Page reloaded", async ({
+    page,
+  }) => {
+    const { username, password } = await createVault(page);
+    await goTo(page, "Settings");
+    await page.reload();
+    await expect(
+      page.getByRole("button", { name: "Open vault" }),
+    ).toBeVisible();
+    await signIn(page, username, password);
+    await expect(page.getByTestId("net-worth")).toBeVisible();
+    await expect(page).toHaveURL(/#\/overview$/);
+  });
+
+  test("vault-access / The screen survives a lock / Holding gone", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    const { username, password } = await createVault(page);
+    await addHolding(page, "Brokerage", "2000");
+    await openHistory(page, "Brokerage");
+    await lock(page);
+    const other = await freshPage(browser, baseURL);
+    await other.goto("/");
+    await signIn(other, username, password);
+    await openHistory(other, "Brokerage");
+    await deleteOpenHolding(other);
+    await expect(other).toHaveURL(/#\/holdings$/);
+    await expect(other.getByTestId("holding")).toHaveCount(0);
+    await other.context().close();
+    await signIn(page, username, password);
+    await expect(page).toHaveURL(/#\/holdings$/);
+    await expect(
+      page.getByRole("button", { name: "Add holding", exact: true }),
+    ).toBeVisible();
+    await expect(page.getByTestId("history")).toHaveCount(0);
+  });
+
+  test("vault-access / The screen survives a lock / Recording gone", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    const { username, password } = await createVault(page);
+    await addHolding(page, "Zurich savings", "1000", isoDate(-30));
+    await recordValues(page, { "Zurich savings": "1100" }, isoDate(-10));
+    await openRecording(page, isoDate(-10));
+    await lock(page);
+    const other = await freshPage(browser, baseURL);
+    await other.goto("/");
+    await signIn(other, username, password);
+    await openRecording(other, isoDate(-10));
+    await other.getByRole("button", { name: "Delete recording" }).click();
+    await other.getByRole("button", { name: "Confirm delete" }).click();
+    await other.context().close();
+    await signIn(page, username, password);
+    await expect(recordingForm(page)).toBeVisible();
+    await expect(recordingForm(page)).toHaveAccessibleName(/new recording/i);
+  });
+
+  test("vault-access / The screen survives a lock / Holding unreadable while locked", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Brokerage", "2000");
+    await openHistory(page, "Brokerage");
+    await lock(page);
+    const dom = await page.evaluate(() => {
+      const values = Array.from(document.querySelectorAll("input,textarea"))
+        .map((e) => (e as HTMLInputElement).value)
+        .join("\n");
+      return `${document.documentElement.outerHTML}\n${values}`;
+    });
+    const stored = await browserStorageDump(page);
+    const address = decodeURIComponent(page.url());
+    for (const text of [dom, stored, address]) {
+      expect(text).not.toContain("Brokerage");
+    }
+  });
+
+  test("vault-access / The screen survives a lock / Password not kept", async ({
+    page,
+  }) => {
+    const { username, password } = await createVault(page);
+    const settings = await openAccount(page);
+    await settings.getByLabel("Current password").fill("correct horse battery");
+    await lock(page);
+    await signIn(page, username, password);
+    await expect(page.getByTestId("settings")).toBeVisible();
+    await expect(
+      page.getByTestId("settings").getByLabel("Current password"),
+    ).toHaveValue("");
   });
 
   test("vault-access / An idle vault locks / Computer asleep", async ({
@@ -1030,7 +1180,7 @@ test.describe("vault-access", () => {
       await expect(page.getByTestId("holding")).toHaveCount(before + 1);
     }
     await damageRecords(page, damaged);
-    await lock(page);
+    await lockOnOverview(page);
     await signIn(page, username, password);
     await expect(page.getByTestId("net-worth")).toBeVisible();
   }
@@ -1078,7 +1228,7 @@ test.describe("vault-access", () => {
   });
 
   async function reopen(page: Page, username: string, password: string) {
-    await lock(page);
+    await lockOnOverview(page);
     await signIn(page, username, password);
     await expect(page.getByTestId("net-worth")).toBeVisible();
   }
@@ -1109,7 +1259,7 @@ test.describe("vault-access", () => {
     page,
   }) => {
     const { username, password } = await addTwo(page);
-    await lock(page);
+    await lockOnOverview(page);
     removeStoredRecord(username, "holding");
     await signIn(page, username, password);
     await expect(page.getByTestId("net-worth")).toBeVisible();
@@ -1137,12 +1287,12 @@ test.describe("vault-access", () => {
     const { username, password } = await createVault(page);
     await addHolding(page, "Savings", "1000");
     await expect(page.getByTestId("holding")).toHaveCount(1);
-    await lock(page);
+    await lockOnOverview(page);
     const before = copyStorage(username);
     await signIn(page, username, password);
     await expect(page.getByTestId("net-worth")).toBeVisible();
     await correctValue(page, "Savings", "1100");
-    await lock(page);
+    await lockOnOverview(page);
     const after = copyStorage(username);
     const earlier = after.records
       .map((r) => ({
@@ -1191,13 +1341,13 @@ test.describe("vault-access", () => {
     const { username, password } = await createVault(page);
     await addHolding(page, "Savings", "1000");
     await expect(page.getByTestId("holding")).toHaveCount(1);
-    await lock(page);
+    await lockOnOverview(page);
     const copy = copyStorage(username);
     await signIn(page, username, password);
     await expect(page.getByTestId("net-worth")).toBeVisible();
     await addHolding(page, "Car", "500");
     await expect(page.getByTestId("holding")).toHaveCount(2);
-    await lock(page);
+    await lockOnOverview(page);
     putBackStorage(username, copy);
     await signIn(page, username, password);
     await expect(page.getByTestId("net-worth")).toBeVisible();
@@ -1291,7 +1441,7 @@ test.describe("vault-access", () => {
     const { username, password } = await createVault(page);
     await addHolding(page, "Savings", "100");
     await expect(page.getByTestId("holding")).toHaveCount(1);
-    await lock(page);
+    await lockOnOverview(page);
     removeStoredList(username);
     await signIn(page, username, password);
     await expect(page.getByTestId("net-worth")).toBeVisible();
@@ -1300,7 +1450,7 @@ test.describe("vault-access", () => {
       page.getByTestId("holding").filter({ hasText: "Savings" }),
     ).toHaveCount(1);
     await expect(page.getByText(INTEGRITY_NOTICE)).toHaveCount(0);
-    await lock(page);
+    await lockOnOverview(page);
     removeStoredRecord(username, "holding");
     await signIn(page, username, password);
     await expect(page.getByTestId("net-worth")).toBeVisible();

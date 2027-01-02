@@ -19,6 +19,7 @@ import {
   isoDate,
   isoMonthsAgo,
   lock,
+  lockOnOverview,
   mockRates,
   openAccount,
   openHistory,
@@ -461,7 +462,7 @@ test.describe("net-worth", () => {
     await chooseFormats(page, { date: "31.12.2026", mark: "Point" });
     await goTo(page, "Holdings");
     await expect(holdingRow(page, "Savings")).toContainText("07.03.2026");
-    await lock(page);
+    await lockOnOverview(page);
     await signIn(page, username, password);
     await expect(page.getByTestId("net-worth")).toContainText("1.234.567");
     await goTo(page, "Holdings");
