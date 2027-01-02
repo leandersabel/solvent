@@ -78,6 +78,18 @@ export function changeOver(vault: Vault, p: Period): bigint {
   return whole * 10n ** BigInt(DECIMALS);
 }
 
+/** The change in percent of the net worth at the start, as shown, with one decimal. Null when that is zero or negative. */
+export function changePercent(vault: Vault, p: Period): string | null {
+  const start = shownUnits(netWorthOn(vault, p.start));
+  if (start <= 0n) return null;
+  const diff = shownUnits(netWorthOn(vault, p.end)) - start;
+  const abs = diff < 0n ? -diff : diff;
+  // tenths of a percent, half away from zero
+  const tenths = (abs * 2000n + start) / (2n * start);
+  const sign = diff < 0n ? "-" : "+";
+  return `${sign}${tenths / 10n}.${tenths % 10n}%`;
+}
+
 /** Assets and debts on a date in scaled units, by the sign of each holding's value. Debts are positive. */
 export function assetsDebtsOn(
   vault: Vault,
