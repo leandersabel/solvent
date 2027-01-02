@@ -84,6 +84,7 @@ Solvent records what things are worth, not what happened. It has no transactions
 - The look MUST be calm, light and built from shades of one dark petrol blue, with the net worth as the largest element on the main screen.
 - There MUST NOT be a dark theme, animated figures, sliding elements, slogans or a welcome tour.
 - Every screen MUST work end to end on a phone, and color MUST NOT be the only sign of a meaning.
+- An action that destroys something MUST stand apart from everyday actions and MUST ask first.
 
 **Reliability**
 
