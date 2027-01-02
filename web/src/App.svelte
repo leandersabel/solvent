@@ -85,7 +85,7 @@
 
   let username = $state("");
   let password = $state("");
-  let currency = $state("CHF");
+  let currency = $state("");
   let understood = $state(false);
 
   let openInvites = $state<OpenInvite[]>([]);
@@ -621,6 +621,7 @@
       const weak = passwordProblem(password, username);
       if (weak) found.push(weak);
     }
+    if (!currency) found.push("Choose a main currency.");
     if (!understood) found.push("Confirm that a lost password cannot be recovered.");
     problems = found;
     if (found.length) return;
@@ -1578,9 +1579,11 @@
           <label
             >Main currency
             <select bind:value={currency}>
+              <option value="">Choose a currency</option>
               {#each CURRENCIES as c (c)}<option value={c}>{c}</option>{/each}
             </select>
           </label>
+          <p class="note">Everything is converted into this currency. It cannot be changed later.</p>
           <label class="check">
             <input type="checkbox" bind:checked={understood} />
             I understand that a lost password cannot be recovered

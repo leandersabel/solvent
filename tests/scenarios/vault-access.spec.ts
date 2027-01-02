@@ -127,6 +127,43 @@ test.describe("vault-access", () => {
     await other.context().close();
   });
 
+  test("vault-access / Creating a vault / No currency preselected", async ({
+    page,
+  }) => {
+    await page.goto(invite());
+    const field = page.getByLabel("Main currency");
+    await expect(field).toBeVisible();
+    await expect(field.locator("option:checked")).toHaveText(
+      "Choose a currency",
+    );
+    await expect(
+      page.getByText(
+        "Everything is converted into this currency. It cannot be changed later.",
+      ),
+    ).toBeVisible();
+  });
+
+  test("vault-access / Creating a vault / No currency chosen", async ({
+    page,
+  }) => {
+    const link = invite();
+    const username = uniqueName("anna");
+    await page.goto(link);
+    await page.getByLabel("Username").fill(username);
+    await page.getByLabel("Password", { exact: true }).fill(STRONG);
+    await page.getByLabel("Repeat password", { exact: true }).fill(STRONG);
+    await page.getByLabel(CONFIRM).check();
+    await page.getByRole("button", { name: "Create vault" }).click();
+    await expect(page.getByTestId("net-worth")).toHaveCount(0);
+    await expect(page.getByRole("alert")).toContainText(/currency/i);
+    await expect(page.getByLabel("Username")).toHaveValue(username);
+    // The invite link stays usable.
+    await page.goto(link);
+    await expect(
+      page.getByRole("button", { name: "Create vault" }),
+    ).toBeVisible();
+  });
+
   test("vault-access / Lost password warning / Not confirmed", async ({
     page,
   }) => {
