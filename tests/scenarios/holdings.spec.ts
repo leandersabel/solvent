@@ -2296,4 +2296,266 @@ test.describe("holdings", () => {
     await expect(page.getByTestId("archived-holding")).toHaveCount(0);
     expect(dialogs).toEqual([]);
   });
+
+  /** The names among `names` in the order the rows of a list show them. */
+  const orderOf = async (rows: Locator, names: string[]) => {
+    const texts = await rows.allInnerTexts();
+    return texts.map((t) => names.find((n) => t.includes(n)) ?? t);
+  };
+  const assetOrder = (page: Page, names: string[]) =>
+    orderOf(page.getByTestId("assets").getByTestId("holding"), names);
+  const debtOrder = (page: Page, names: string[]) =>
+    orderOf(page.getByTestId("debts").getByTestId("holding"), names);
+  const tableOrder = (page: Page, names: string[]) =>
+    orderOf(recordingForm(page).getByTestId("update-row"), names);
+  const sortBy = (page: Page) => page.getByLabel("Sort by", { exact: true });
+  const sortedTo = async (page: Page, label: string) => {
+    await sortBy(page).selectOption({ label });
+  };
+  const changeOrder = (page: Page) =>
+    page.getByRole("button", { name: "Change order" });
+  const moveHolding = async (
+    page: Page,
+    name: string,
+    direction: "up" | "down",
+  ) => {
+    await holdingRow(page, name)
+      .getByRole("button", { name: new RegExp(`Move ${direction}`) })
+      .click();
+  };
+  const SB = ["Savings", "Brokerage"];
+
+  test("holdings / Sorting holdings / Own order at the start", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await addHolding(page, "Brokerage", "5000");
+    await addHolding(page, "Cash", "200");
+    await goTo(page, "Holdings");
+    await expect(sortBy(page).locator("option:checked")).toHaveText(
+      "Own order",
+    );
+    await expect
+      .poll(() => assetOrder(page, ["Savings", "Brokerage", "Cash"]))
+      .toEqual(["Savings", "Brokerage", "Cash"]);
+  });
+
+  test("holdings / Sorting holdings / Sorted by name", async ({ page }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await addHolding(page, "Brokerage", "5000");
+    await addHolding(page, "Cash", "200");
+    await goTo(page, "Holdings");
+    await sortedTo(page, "Name");
+    await expect
+      .poll(() => assetOrder(page, ["Savings", "Brokerage", "Cash"]))
+      .toEqual(["Brokerage", "Cash", "Savings"]);
+  });
+
+  test("holdings / Sorting holdings / Sorted by worth", async ({ page }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await addHolding(page, "Brokerage", "5000");
+    await addHolding(page, "Cash", "200");
+    await addHolding(page, "Loan", "-100");
+    await addHolding(page, "Mortgage", "-500000");
+    await goTo(page, "Holdings");
+    await sortedTo(page, "Worth");
+    await expect
+      .poll(() => assetOrder(page, ["Savings", "Brokerage", "Cash"]))
+      .toEqual(["Brokerage", "Savings", "Cash"]);
+    await expect
+      .poll(() => debtOrder(page, ["Loan", "Mortgage"]))
+      .toEqual(["Mortgage", "Loan"]);
+  });
+
+  test("holdings / Sorting holdings / Sort within groups", async ({ page }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await addHolding(page, "Brokerage", "5000");
+    await addHolding(page, "Gold", "100");
+    await defineDimensions(page, { Liquidity: ["Cash"] });
+    await fileHolding(page, "Savings", "Liquidity", "Cash");
+    await fileHolding(page, "Brokerage", "Liquidity", "Cash");
+    await goTo(page, "Holdings");
+    await sortedTo(page, "Worth");
+    await expect
+      .poll(() => assetOrder(page, ["Savings", "Brokerage", "Gold"]))
+      .toEqual(["Brokerage", "Savings", "Gold"]);
+    await expect(page.getByTestId("group")).toHaveCount(2);
+    expect(await groupOfRow(page, "Brokerage")).toContain("Cash");
+    expect(await groupOfRow(page, "Savings")).toContain("Cash");
+    expect(await groupOfRow(page, "Gold")).toContain("Not filed");
+  });
+
+  test("holdings / Sorting holdings / Sort in the recording", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await addHolding(page, "Brokerage", "5000");
+    await goTo(page, "Holdings");
+    await sortedTo(page, "Worth");
+    await openUpdate(page);
+    await expect
+      .poll(() => tableOrder(page, SB))
+      .toEqual(["Brokerage", "Savings"]);
+    await valueField(page, "Savings").fill("9000");
+    await expect(valueField(page, "Savings")).toHaveValue("9000");
+    expect(await tableOrder(page, SB)).toEqual(["Brokerage", "Savings"]);
+  });
+
+  test("holdings / Sorting holdings / Sort kept", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    const { username, password } = await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await addHolding(page, "Brokerage", "5000");
+    await goTo(page, "Holdings");
+    await sortedTo(page, "Worth");
+    await expect
+      .poll(() => assetOrder(page, SB))
+      .toEqual(["Brokerage", "Savings"]);
+    await lock(page);
+
+    const other = await freshPage(browser, baseURL);
+    await other.goto("/");
+    await signIn(other, username, password);
+    await goTo(other, "Holdings");
+    await expect(sortBy(other).locator("option:checked")).toHaveText("Worth");
+    await expect
+      .poll(() => assetOrder(other, SB))
+      .toEqual(["Brokerage", "Savings"]);
+    await other.context().close();
+  });
+
+  test("holdings / Sorting holdings / New holding at the end", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await addHolding(page, "Brokerage", "5000");
+    await goTo(page, "Holdings");
+    await expect(sortBy(page).locator("option:checked")).toHaveText(
+      "Own order",
+    );
+    await addHolding(page, "Aardvark", "10");
+    await goTo(page, "Holdings");
+    await expect
+      .poll(() => assetOrder(page, ["Savings", "Brokerage", "Aardvark"]))
+      .toEqual(["Savings", "Brokerage", "Aardvark"]);
+  });
+
+  test("holdings / Changing the own order / Holding moved", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await addHolding(page, "Brokerage", "5000");
+    await goTo(page, "Holdings");
+    await changeOrder(page).click();
+    await moveHolding(page, "Brokerage", "up");
+    await expect
+      .poll(() => assetOrder(page, SB))
+      .toEqual(["Brokerage", "Savings"]);
+  });
+
+  test("holdings / Changing the own order / Order kept", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    const { username, password } = await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await addHolding(page, "Brokerage", "5000");
+    await goTo(page, "Holdings");
+    await changeOrder(page).click();
+    await moveHolding(page, "Brokerage", "up");
+    await expect
+      .poll(() => assetOrder(page, SB))
+      .toEqual(["Brokerage", "Savings"]);
+    await lock(page);
+
+    const other = await freshPage(browser, baseURL);
+    await other.goto("/");
+    await signIn(other, username, password);
+    await goTo(other, "Holdings");
+    await expect
+      .poll(() => assetOrder(other, SB))
+      .toEqual(["Brokerage", "Savings"]);
+    await other.context().close();
+  });
+
+  test("holdings / Changing the own order / Moved in the recording", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await addHolding(page, "Brokerage", "5000");
+    await goTo(page, "Holdings");
+    await changeOrder(page).click();
+    await moveHolding(page, "Brokerage", "up");
+    await expect
+      .poll(() => assetOrder(page, SB))
+      .toEqual(["Brokerage", "Savings"]);
+    await openUpdate(page);
+    await expect
+      .poll(() => tableOrder(page, SB))
+      .toEqual(["Brokerage", "Savings"]);
+  });
+
+  test("holdings / Changing the own order / Only with the own order", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await addHolding(page, "Brokerage", "5000");
+    await goTo(page, "Holdings");
+    await expect(changeOrder(page)).toHaveCount(1);
+    await sortedTo(page, "Name");
+    await expect(sortBy(page).locator("option:checked")).toHaveText("Name");
+    await expect(changeOrder(page)).toHaveCount(0);
+  });
+
+  test("holdings / Changing the own order / Ends cannot move further", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await addHolding(page, "Brokerage", "5000");
+    await goTo(page, "Holdings");
+    await changeOrder(page).click();
+    await expect(
+      holdingRow(page, "Savings").getByRole("button", { name: /Move up/ }),
+    ).toHaveCount(0);
+    await expect(
+      holdingRow(page, "Savings").getByRole("button", { name: /Move down/ }),
+    ).toHaveCount(1);
+    await expect(
+      holdingRow(page, "Brokerage").getByRole("button", { name: /Move down/ }),
+    ).toHaveCount(0);
+    await expect(
+      holdingRow(page, "Brokerage").getByRole("button", { name: /Move up/ }),
+    ).toHaveCount(1);
+  });
+
+  test("holdings / Changing the own order / Saving fails", async ({ page }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await addHolding(page, "Brokerage", "5000");
+    await goTo(page, "Holdings");
+    await expect
+      .poll(() => assetOrder(page, SB))
+      .toEqual(["Savings", "Brokerage"]);
+    await page.route(/\/api\/records/, (route) => route.abort());
+    await changeOrder(page).click();
+    await moveHolding(page, "Brokerage", "up");
+    await expect(page.getByRole("alert").first()).toContainText(/not saved/i);
+    await expect
+      .poll(() => assetOrder(page, SB))
+      .toEqual(["Savings", "Brokerage"]);
+  });
 });
