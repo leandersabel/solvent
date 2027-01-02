@@ -160,6 +160,7 @@
   let addingCat = $state<string | null>(null);
   let currentPw = $state("");
   let newPw = $state("");
+  let repeatPw = $state("");
   let changed = $state(false);
   let restored = $state(false);
   let backupFile = $state<File | null>(null);
@@ -333,7 +334,7 @@
     renamingDim = renamingCat = deletingDim = null;
     dimName = editName = "";
     catNames = {};
-    currentPw = newPw = deletePw = "";
+    currentPw = newPw = repeatPw = deletePw = "";
     changed = false;
     restored = false;
     backupFile = null;
@@ -364,7 +365,7 @@
     renamingDim = renamingCat = deletingDim = null;
     dimName = editName = "";
     catNames = {};
-    currentPw = newPw = deletePw = "";
+    currentPw = newPw = repeatPw = deletePw = "";
     changed = restored = false;
     backupFile = null;
     backupPw = "";
@@ -615,8 +616,11 @@
     event.preventDefault();
     const found: string[] = [];
     if (!username.trim()) found.push("Enter a username.");
-    const weak = passwordProblem(password, username);
-    if (weak) found.push(weak);
+    if (password !== repeatPw) found.push("The two passwords are not the same.");
+    else {
+      const weak = passwordProblem(password, username);
+      if (weak) found.push(weak);
+    }
     if (!understood) found.push("Confirm that a lost password cannot be recovered.");
     problems = found;
     if (found.length) return;
@@ -630,8 +634,11 @@
     event.preventDefault();
     const found: string[] = [];
     if (!username.trim()) found.push("Enter a username.");
-    const weak = passwordProblem(password, username);
-    if (weak) found.push(weak);
+    if (password !== repeatPw) found.push("The two passwords are not the same.");
+    else {
+      const weak = passwordProblem(password, username);
+      if (weak) found.push(weak);
+    }
     problems = found;
     if (found.length) return;
     await guarded(async () => {
@@ -653,7 +660,7 @@
   }
 
   async function showAdmin() {
-    password = "";
+    password = repeatPw = "";
     newLink = "";
     openInvites = await api.invites();
     accounts = await api.accounts();
@@ -667,9 +674,9 @@
     removing = null;
     endingAll = null;
     newLink = "";
-    currentPw = newPw = "";
+    currentPw = newPw = repeatPw = "";
     changed = false;
-    username = password = "";
+    username = password = repeatPw = "";
     view = "signin";
     await lock(announce);
   }
@@ -723,7 +730,7 @@
   }
 
   async function show() {
-    password = "";
+    password = repeatPw = "";
     forgetMarkets();
     unitPick = vault?.currency ?? null;
     unitName = "";
@@ -801,7 +808,7 @@
     if (open) await stashDraft(open, { name, value, date, recording, where }).catch(() => undefined);
     vault = null;
     forgetMarkets();
-    password = "";
+    password = repeatPw = "";
     name = value = "";
     addFiled = {};
     date = today();
@@ -1287,7 +1294,7 @@
     const current = vault;
     if (!current) return;
     changed = false;
-    const weak = passwordProblem(newPw, username);
+    const weak = newPw !== repeatPw ? "The two passwords are not the same." : passwordProblem(newPw, username);
     if (weak) {
       problems = [weak];
       return;
@@ -1296,7 +1303,7 @@
     problems = [];
     try {
       await changePassword(current, currentPw, newPw);
-      currentPw = newPw = "";
+      currentPw = newPw = repeatPw = "";
       changed = true;
     } catch (e) {
       problems = [
@@ -1314,7 +1321,7 @@
   async function saveAdminPassword(event: SubmitEvent) {
     event.preventDefault();
     changed = false;
-    const weak = passwordProblem(newPw);
+    const weak = newPw !== repeatPw ? "The two passwords are not the same." : passwordProblem(newPw);
     if (weak) {
       problems = [weak];
       return;
@@ -1323,7 +1330,7 @@
     problems = [];
     try {
       await changeAdminPassword(currentPw, newPw);
-      currentPw = newPw = "";
+      currentPw = newPw = repeatPw = "";
       changed = true;
     } catch (e) {
       problems = [
@@ -1369,7 +1376,7 @@
         forgetMarkets();
         vault = null;
         name = value = "";
-        password = username = "";
+        password = username = repeatPw = "";
         resetScreens();
         view = "signin";
       } else {
@@ -1398,7 +1405,7 @@
       forgetMarkets();
       vault = null;
       name = value = "";
-      password = username = "";
+      password = username = repeatPw = "";
       resetScreens();
       view = "signin";
     } catch (e) {
@@ -1483,6 +1490,7 @@
       <form onsubmit={createAdministrator} novalidate>
         <label>Username <input name="username" autocomplete="username" bind:value={username} /></label>
         <label>Password <input type="password" name="password" autocomplete="new-password" bind:value={password} /></label>
+        <label>Repeat password <input type="password" name="repeat" autocomplete="new-password" bind:value={repeatPw} /></label>
         {#if problems.length}
           <p role="alert">{problems.join(" ")}</p>
         {/if}
@@ -1541,6 +1549,7 @@
       <form onsubmit={saveAdminPassword} novalidate>
         <label>Current password <input type="password" autocomplete="current-password" bind:value={currentPw} /></label>
         <label>New password <input type="password" autocomplete="new-password" bind:value={newPw} /></label>
+        <label>Repeat new password <input type="password" autocomplete="new-password" bind:value={repeatPw} /></label>
         <button class="main" disabled={busy}>Change password</button>
       </form>
       {#if changed}
@@ -1562,6 +1571,10 @@
           />
         </label>
         {#if view === "create"}
+          <label
+            >Repeat password
+            <input type="password" name="repeat" autocomplete="new-password" bind:value={repeatPw} />
+          </label>
           <label
             >Main currency
             <select bind:value={currency}>
@@ -1857,6 +1870,7 @@
           <form class="fields" onsubmit={savePassword} novalidate>
             <label>Current password <input type="password" autocomplete="current-password" bind:value={currentPw} /></label>
             <label>New password <input type="password" autocomplete="new-password" bind:value={newPw} /></label>
+            <label>Repeat new password <input type="password" autocomplete="new-password" bind:value={repeatPw} /></label>
             <button class="quiet" disabled={busy}>Change password</button>
           </form>
           {#if changed}
