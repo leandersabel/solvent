@@ -6,6 +6,8 @@ import {
   isShown,
   addHoldingIn,
   archiveOn,
+  chooseRange,
+  openOverTime,
   closeHistory,
   defineDimensions,
   fileHolding,
@@ -1977,5 +1979,121 @@ test.describe("holdings", () => {
     await expect(rate).toHaveValue("0.85");
     await page.waitForTimeout(500);
     await expect(alsoChanges(page)).toHaveCount(0);
+  });
+
+  const undoArchive = async (page: Page, name: string) => {
+    const history = await openHistory(page, name);
+    await history.getByRole("button", { name: "Undo archive" }).click();
+    if (await page.getByTestId("history").isVisible()) await closeHistory(page);
+  };
+
+  const netWorthOn = async (page: Page, iso: string) => {
+    await openOverTime(page);
+    await chooseRange(page, iso, isoDate());
+    await expect(page.getByTestId("start-net-worth")).toBeVisible();
+    return figure(page.getByTestId("start-net-worth"));
+  };
+
+  test("holdings / Undoing the archiving of a holding / Archive undone", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await addHolding(page, "Cash", "200");
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    const history = await openHistory(page, "Savings");
+    await history.getByRole("button", { name: "Archive", exact: true }).click();
+    if (await page.getByTestId("history").isVisible()) await closeHistory(page);
+    await goTo(page, "Overview");
+    expect(await figure(page.getByTestId("net-worth"))).toBe("200");
+    const before = await historyTexts(page, "Savings");
+    await undoArchive(page, "Savings");
+    await goTo(page, "Overview");
+    await expect.poll(() => figure(page.getByTestId("net-worth"))).toBe("1200");
+    await goTo(page, "Holdings");
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    await expect(
+      page.getByTestId("holding").filter({ hasText: "Savings" }),
+    ).toHaveCount(1);
+    await expect(page.getByTestId("archived-holding")).toHaveCount(0);
+    await openUpdate(page);
+    await expect(valueField(page, "Savings")).toHaveCount(1);
+    await expect(valueField(page, "Cash")).toHaveCount(1);
+    await goTo(page, "Overview");
+    expect(await historyTexts(page, "Savings")).toEqual(before);
+  });
+
+  test("holdings / Undoing the archiving of a holding / Undo stands where Archive stood", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Old", "100");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await archiveOn(page, "Old", isoDate());
+    const history = await openHistory(page, "Old");
+    await expect(
+      history.getByRole("button", { name: "Undo archive", exact: true }),
+    ).toBeVisible();
+    await expect(
+      history.getByRole("button", { name: "Archive", exact: true }),
+    ).toHaveCount(0);
+  });
+
+  test("holdings / Undoing the archiving of a holding / Counted as never archived", async ({
+    page,
+  }) => {
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "Savings", "1000", isoMonthsAgo(13));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await archiveOn(page, "Savings", isoMonthsAgo(6));
+    await undoArchive(page, "Savings");
+    expect(await netWorthOn(page, isoMonthsAgo(3))).toBe("1000");
+    expect(await figure(page.getByTestId("end-net-worth"))).toBe("1000");
+  });
+
+  test("holdings / Undoing the archiving of a holding / Recording 0 for the time in between", async ({
+    page,
+  }) => {
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "Savings", "1000", isoMonthsAgo(13));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await archiveOn(page, "Savings", isoMonthsAgo(6));
+    await undoArchive(page, "Savings");
+    await recordValues(page, { Savings: "0" }, isoMonthsAgo(5));
+    await recordValues(page, { Savings: "1000" }, isoMonthsAgo(2));
+    expect(await netWorthOn(page, isoMonthsAgo(3))).toBe("0");
+    expect(await figure(page.getByTestId("end-net-worth"))).toBe("1000");
+  });
+
+  test("holdings / Undoing the archiving of a holding / No confirmation", async ({
+    page,
+  }) => {
+    const dialogs: string[] = [];
+    page.on("dialog", (d) => {
+      dialogs.push(d.message());
+      void d.dismiss();
+    });
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    const asking = page.getByRole("button", {
+      name: /confirm|sure|^yes$|^ok$/i,
+    });
+    const history = await openHistory(page, "Savings");
+    await history.getByRole("button", { name: "Archive", exact: true }).click();
+    await expect(asking).toHaveCount(0);
+    if (await page.getByTestId("history").isVisible()) await closeHistory(page);
+    await goTo(page, "Holdings");
+    await expect(page.getByTestId("holding")).toHaveCount(0);
+    await expect(page.getByTestId("archived-holding")).toHaveCount(1);
+    const archived = await openHistory(page, "Savings");
+    await archived.getByRole("button", { name: "Undo archive" }).click();
+    await expect(asking).toHaveCount(0);
+    if (await page.getByTestId("history").isVisible()) await closeHistory(page);
+    await goTo(page, "Holdings");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await expect(page.getByTestId("archived-holding")).toHaveCount(0);
+    expect(dialogs).toEqual([]);
   });
 });

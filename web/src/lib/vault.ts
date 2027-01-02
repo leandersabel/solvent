@@ -750,6 +750,19 @@ export async function archiveHolding(
   holding.version += 1;
 }
 
+export async function unarchiveHolding(
+  vault: Vault,
+  holding: Holding,
+): Promise<void> {
+  await putHolding(vault, {
+    ...holding,
+    archived: undefined,
+    version: holding.version + 1,
+  });
+  delete holding.archived;
+  holding.version += 1;
+}
+
 /** Deletes the values first and the holding last, so a failure leaves a holding that can be deleted again. */
 export async function deleteHolding(
   vault: Vault,

@@ -35,6 +35,7 @@
     deleteAccount,
     endSignIns,
     archiveHolding,
+    unarchiveHolding,
     correctValue,
     createAdmin,
     createVault,
@@ -1083,6 +1084,14 @@
     });
   }
 
+  async function unarchive(h: Holding) {
+    const current = vault;
+    if (!current) return;
+    await mutate(async () => {
+      await unarchiveHolding(current, h);
+    });
+  }
+
   async function remove(h: Holding) {
     const current = vault;
     if (!current) return;
@@ -1854,6 +1863,8 @@
           <button class="plain" onclick={() => { renaming = true; newName = selected.name; problems = []; }}>Rename</button>
           {#if !selected.archived}
             <button class="plain" onclick={() => archive(selected)} disabled={busy}>Archive</button>
+          {:else}
+            <button class="plain" onclick={() => unarchive(selected)} disabled={busy}>Undo archive</button>
           {/if}
           <button class="plain" onclick={() => { confirmDelete = true; }}>Delete</button>
           {#if !selected.archived && active.length}
