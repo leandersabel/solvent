@@ -337,7 +337,11 @@ test.describe("administration security log", () => {
     const http: HttpServer = createHttp((req, res) => {
       const date = (req.url ?? "").split("/").pop() ?? "";
       res.setHeader("Content-Type", "application/json");
-      res.end(JSON.stringify({ date, eur: { xau: 0.0004 } }));
+      res.end(
+        JSON.stringify([
+          { date: date.slice(0, 10), base: "EUR", quote: "XAU", rate: 0.0004 },
+        ]),
+      );
     });
     await new Promise<void>((r) => https.listen(0, "127.0.0.1", r));
     await new Promise<void>((r) => http.listen(0, "127.0.0.1", r));
