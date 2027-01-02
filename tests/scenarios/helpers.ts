@@ -185,8 +185,9 @@ export async function openCalendar(field: Locator): Promise<Locator> {
  * - Beside the form: the resulting net worth (testid "result-net-worth") and
  *   its change (testid "result-change", written like "+200", "+0" or "-50", or
  *   without a digit for no change), and the buttons "Save", "Cancel"
- *   and, in an existing recording, "Delete recording" (asks for confirmation
- *   with a button "Confirm delete"; Escape cancels).
+ *   and, in an existing recording, "Delete recording" (a button at the end of
+ *   the form, below the last holding row, asking with "Confirm delete" and
+ *   "Keep recording"; Escape cancels).
  * - Saving a new recording leads to Overview, an existing one stays open.
  *   "Cancel" leads to the screen the user came from. When there are unsaved
  *   changes, leaving the form (another recording, "New recording", the menu,
@@ -199,12 +200,16 @@ export async function openCalendar(field: Locator): Promise<Locator> {
  * Holdings:
  * - Opening a holding's history: a link or button named exactly after the holding. The
  *   history (testid "history") holds one row per recorded value (testid "value")
- *   with its value and date, plus buttons "Rename", "Archive", "Delete" and a way back ("Back" or "Holdings", link or button).
- *   Each value row has buttons "Correct" and "Remove".
- * - "Correct" shows a field labelled "Value" (holding the value as entered) and a
- *   button "Save correction". "Rename" shows a field labelled "Name" and a button
- *   "Save name". Both fields are inside the history.
- * - "Delete" asks for confirmation with a button "Confirm delete"; Escape cancels.
+ *   with its value and date, plus buttons "Rename", "Archive" and a way back ("Back" or "Holdings", link or button).
+ *   Each value row has a button "Correct". After "Correct" the row shows a field
+ *   labelled "Value" (holding the value as entered) and the buttons "Save correction",
+ *   "Cancel" and "Remove" (set apart, at least 24 pixels from the others).
+ *   "Remove" asks "Remove the value <value> of <date>?" with "Confirm remove" and
+ *   "Cancel" elsewhere than "Remove". "Rename" shows a field labelled "Name" and a
+ *   button "Save name". Both fields are inside the history.
+ * - The button "Delete" stands at the end of the screen, below the history (not
+ *   necessarily inside it). It asks "Delete <name> with its <n> values?" with
+ *   "Confirm delete" and "Cancel", not where "Delete" stood; Escape cancels.
  * - Active holdings are rows with testid "holding"; archived ones are rows with
  *   testid "archived-holding", and a button named after the holding opens its history.
  */
@@ -853,13 +858,15 @@ export function pastSaturday(): { saturday: string; friday: string } {
  *   failures appear in an element with role alert. A field for a name is shown
  *   only after asking for it: the button "Add dimension" shows a field labelled
  *   "Name"; "Add category" (in the row of a dimension) shows a field labelled
- *   "Category name"; "Rename" shows a field labelled "Name". Enter in such a
+ *   "Category name"; "Edit" shows a field labelled "Name". Enter in such a
  *   field submits it.
  * - Each dimension is a group of rows with testid "dimension", its first row
- *   showing its name and holding the buttons "Rename", "Delete" (asks with
- *   "Confirm delete" and "Cancel") and "Add category". Each category is a row
- *   with testid "category" showing its name, with the buttons "Rename" and
- *   "Delete" (immediate, no confirmation).
+ *   showing its name and holding the buttons "Edit" and "Add category". Each
+ *   category is a row with testid "category" showing its name, with the button
+ *   "Edit". After "Edit" the row shows the field "Name" and the buttons "Save",
+ *   "Cancel" and "Delete" (at least 24 pixels from "Save" and "Cancel"). "Delete"
+ *   asks "Delete <name>? <n> holdings are filed in it." with "Confirm delete" and
+ *   "Cancel".
  * - The history of a holding (testid "history") holds an element with testid
  *   "filing" with one select per dimension, labelled with the dimension's name,
  *   with the option "Not filed" and one option per category. Choosing an option
@@ -896,6 +903,116 @@ export function dimensionEl(page: Page, name: string): Locator {
 /** The row of a dimension itself (not of its categories) in the dimensions table. */
 export function dimensionRow(page: Page, name: string): Locator {
   return dimensionEl(page, name).getByRole("row").first();
+}
+
+/** The row of a category of a dimension. */
+export function categoryRow(
+  page: Page,
+  dimension: string,
+  category: string,
+): Locator {
+  return dimensionEl(page, dimension)
+    .getByTestId("category")
+    .filter({ hasText: category });
+}
+
+/**
+ * Chooses "Edit" in the row of a dimension or category and returns that row,
+ * found by position because the name may move from the text into a field.
+ */
+async function editRow(
+  page: Page,
+  kind: "dimension" | "category",
+  name: string,
+  inDimension?: string,
+): Promise<Locator> {
+  const scope = inDimension
+    ? dimensionEl(page, inDimension)
+    : page.getByTestId("dimensions");
+  const all = scope.getByTestId(kind);
+  const texts = await all.allInnerTexts();
+  const index = texts.findIndex(
+    (t) =>
+      t
+        .trim()
+        .split(/[\t\n]/)[0]
+        .trim() === name,
+  );
+  expect(index, `row of ${name}`).toBeGreaterThanOrEqual(0);
+  const at = all.nth(index);
+  const target = kind === "dimension" ? at.getByRole("row").first() : at;
+  await target.getByRole("button", { name: "Edit", exact: true }).click();
+  await expect(target.getByLabel("Name", { exact: true })).toBeVisible();
+  return target;
+}
+
+/** Renames a dimension through "Edit", "Name" and "Save". */
+export async function renameDimension(
+  page: Page,
+  from: string,
+  to: string,
+): Promise<void> {
+  const row = await editRow(page, "dimension", from);
+  await row.getByLabel("Name", { exact: true }).fill(to);
+  await row.getByRole("button", { name: "Save", exact: true }).click();
+}
+
+/** Renames a category through "Edit", "Name" and "Save". */
+export async function renameCategory(
+  page: Page,
+  dimension: string,
+  from: string,
+  to: string,
+): Promise<void> {
+  const row = await editRow(page, "category", from, dimension);
+  await row.getByLabel("Name", { exact: true }).fill(to);
+  await row.getByRole("button", { name: "Save", exact: true }).click();
+}
+
+/** Asks to delete a dimension ("Edit", "Delete") and confirms or cancels. */
+export async function deleteDimension(
+  page: Page,
+  name: string,
+  confirm: boolean,
+): Promise<void> {
+  const row = await editRow(page, "dimension", name);
+  await row.getByRole("button", { name: "Delete", exact: true }).click();
+  await page
+    .getByRole("button", { name: confirm ? "Confirm delete" : "Cancel" })
+    .last()
+    .click();
+}
+
+/** Asks to delete a category ("Edit", "Delete") and confirms or cancels. */
+export async function deleteCategory(
+  page: Page,
+  dimension: string,
+  category: string,
+  confirm: boolean,
+): Promise<void> {
+  const row = await editRow(page, "category", category, dimension);
+  await row.getByRole("button", { name: "Delete", exact: true }).click();
+  await page
+    .getByRole("button", { name: confirm ? "Confirm delete" : "Cancel" })
+    .last()
+    .click();
+}
+
+/** Opens "Edit" of a dimension or, with `category`, of a category; returns its row. */
+export async function openEdit(
+  page: Page,
+  dimension: string,
+  category?: string,
+): Promise<Locator> {
+  return category
+    ? editRow(page, "category", category, dimension)
+    : editRow(page, "dimension", dimension);
+}
+
+/** Deletes the holding on the open screen of its history and confirms. */
+export async function deleteOpenHolding(page: Page): Promise<void> {
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await page.getByRole("button", { name: "Confirm delete" }).click();
 }
 
 /** Asks for the field for a new dimension name, types `name` and submits with Enter. */
@@ -1589,3 +1706,22 @@ export function removeStoredList(username: string): void {
 /** The text that says records are missing, added or replaced. */
 export const INTEGRITY_NOTICE =
   /records? (is|are) missing|records? (was|were) added|replaced by an earlier/i;
+
+/** The bounding box of a visible element. */
+export async function boxOf(
+  locator: Locator,
+): Promise<{ x: number; y: number; width: number; height: number }> {
+  await expect(locator).toBeVisible();
+  const b = await locator.boundingBox();
+  expect(b).not.toBeNull();
+  return b!;
+}
+
+/** The shortest distance in pixels between the boxes of two visible elements, 0 when they touch or overlap. */
+export async function distanceBetween(a: Locator, b: Locator): Promise<number> {
+  const p = await boxOf(a);
+  const q = await boxOf(b);
+  const dx = Math.max(p.x - (q.x + q.width), q.x - (p.x + p.width), 0);
+  const dy = Math.max(p.y - (q.y + q.height), q.y - (p.y + p.height), 0);
+  return Math.hypot(dx, dy);
+}

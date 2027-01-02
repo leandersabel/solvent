@@ -143,7 +143,7 @@ Solvent SHALL let an administrator create an invite link for another administrat
 - **THEN** the server refuses with the status 403 and no invite exists
 
 ### Requirement: Removing an account
-Solvent SHALL let an administrator remove any account after confirming that this destroys its vault. Removing an account MUST delete everything in it at once and end its sessions. This is the administrator's only destructive action.
+Solvent SHALL let an administrator remove any account after confirming that this destroys its vault. Removing an account MUST delete everything in it at once and end its sessions. "Remove" SHALL be set apart from "End all sign-ins". This is the administrator's only destructive action.
 
 #### Scenario: Account removed
 - **GIVEN** an administrator and a user with a holding
@@ -154,6 +154,11 @@ Solvent SHALL let an administrator remove any account after confirming that this
 - **GIVEN** an administrator and a user
 - **WHEN** the administrator chooses to remove the user and cancels the confirmation
 - **THEN** the account remains and the user can still sign in
+
+#### Scenario: Remove apart from End all sign-ins
+- **GIVEN** an administrator and a user
+- **WHEN** the administrator opens the accounts
+- **THEN** in the row of the user "Remove" is at least 24 pixels away from "End all sign-ins"
 
 #### Scenario: Not an administrator
 - **GIVEN** a signed-in user and another user

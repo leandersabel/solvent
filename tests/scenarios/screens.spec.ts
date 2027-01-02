@@ -35,6 +35,10 @@ import {
   signIn,
   unionBox,
   defineDimensions,
+  boxOf,
+  fileHolding,
+  openDimensions,
+  openEdit,
 } from "./helpers";
 
 const SCREENS = ["Overview", "Holdings", "Over time", "Settings"] as const;
@@ -308,7 +312,9 @@ test.describe("screens", () => {
     await expect(page).toHaveURL(/#\/holdings$/);
   });
 
-  test("screens / Recording on a computer / Side by side", async ({ page }) => {
+  test("screens / Recording screen on a computer / Side by side", async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await savingsVault(page);
     const form = await openRecording(page, isoDate());
@@ -324,7 +330,7 @@ test.describe("screens", () => {
     expect(await hasNoHorizontalOverflow(page)).toBe(true);
   });
 
-  test("screens / Recording on a computer / Stacked on a phone", async ({
+  test("screens / Recording screen on a computer / Stacked on a phone", async ({
     page,
   }) => {
     await mockRates(page, { CHF: "0.9", USD: "1", EUR: "0.95" });
@@ -1204,11 +1210,14 @@ test.describe("screens", () => {
       const row = rows.nth(i);
       await expect(row).toContainText(name);
       await expect(
-        row.getByRole("button", { name: "Rename", exact: true }),
+        row.getByRole("button", { name: "Edit", exact: true }),
       ).toBeVisible();
       await expect(
+        row.getByRole("button", { name: "Rename", exact: true }),
+      ).toHaveCount(0);
+      await expect(
         row.getByRole("button", { name: "Delete", exact: true }),
-      ).toBeVisible();
+      ).toHaveCount(0);
     }
     await expect(
       rows.nth(0).getByRole("button", { name: "Add category", exact: true }),
@@ -1308,7 +1317,7 @@ test.describe("screens", () => {
     }
   });
 
-  test("screens / Recording on a computer / Title, date and rates on one line", async ({
+  test("screens / Recording screen on a computer / Title, date and rates on one line", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -1326,7 +1335,7 @@ test.describe("screens", () => {
       expect(b.y + b.height).toBeLessThanOrEqual(firstRow.y + 1);
   });
 
-  test("screens / Recording on a computer / Many rates wrap", async ({
+  test("screens / Recording screen on a computer / Many rates wrap", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -1364,7 +1373,7 @@ test.describe("screens", () => {
     expect(await hasNoHorizontalOverflow(page)).toBe(true);
   });
 
-  test("screens / Recording on a computer / One line per holding", async ({
+  test("screens / Recording screen on a computer / One line per holding", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -1392,7 +1401,7 @@ test.describe("screens", () => {
     expect(rowBox.height).toBeLessThanOrEqual(48);
   });
 
-  test("screens / Recording on a computer / Change per holding", async ({
+  test("screens / Recording screen on a computer / Change per holding", async ({
     page,
   }) => {
     await createVault(page, { currency: "CHF" });
@@ -1411,7 +1420,7 @@ test.describe("screens", () => {
       .toContain("+200");
   });
 
-  test("screens / Recording on a computer / Change date and Delete recording beside the title", async ({
+  test("screens / Recording screen on a computer / Change date beside the title and Delete recording at the end", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -1421,10 +1430,102 @@ test.describe("screens", () => {
     const change = await box(
       page.getByRole("button", { name: "Change date", exact: true }),
     );
+    onOneLine(title, change);
     const del = await box(
       page.getByRole("button", { name: "Delete recording", exact: true }),
     );
-    onOneLine(title, change, del);
+    const lastRow = await box(
+      recordingForm(page).getByTestId("update-row").last(),
+    );
+    expect(del.y).toBeGreaterThanOrEqual(lastRow.y + lastRow.height - 1);
+    expect(del.y).toBeGreaterThan(title.y + title.height);
+  });
+
+  test("screens / Destructive actions stand apart and ask first / Question names the value and its date", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    const history = await openHistory(page, "Savings");
+    const row = history.getByTestId("value");
+    await row.getByRole("button", { name: "Correct" }).click();
+    await row.getByRole("button", { name: "Remove" }).click();
+    const question = page.getByText(/Remove the value 1\D?000 of /);
+    await expect(question).toBeVisible();
+    expect(showsDate(await question.innerText(), isoDate())).toBe(true);
+    await expect(history.getByTestId("value")).toHaveCount(1);
+    await page.getByRole("button", { name: "Cancel" }).last().click();
+    await expect(history.getByTestId("value")).toHaveCount(1);
+  });
+
+  test("screens / Destructive actions stand apart and ask first / Question names the holdings in a category", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await addHolding(page, "Car", "500");
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    await defineDimensions(page, { Liquidity: ["Cash"] });
+    await fileHolding(page, "Savings", "Liquidity", "Cash");
+    await fileHolding(page, "Car", "Liquidity", "Cash");
+    await openDimensions(page);
+    const row = await openEdit(page, "Liquidity", "Cash");
+    await row.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(
+      page.getByText(/Delete Cash\? 2 holdings are filed in it\./),
+    ).toBeVisible();
+    await expect(
+      page.getByTestId("dimensions").getByTestId("category"),
+    ).toHaveCount(1);
+  });
+
+  test("screens / Destructive actions stand apart and ask first / Double click does not confirm", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await openHistory(page, "Savings");
+    const del = page.getByRole("button", { name: "Delete", exact: true });
+    const before = await boxOf(del);
+    await del.dblclick();
+    const confirm = page.getByRole("button", { name: "Confirm delete" });
+    await expect(confirm).toBeVisible();
+    await expect(
+      page.getByText(/Delete Savings with its 1 value\?/),
+    ).toBeVisible();
+    const c = await boxOf(confirm);
+    const overlaps =
+      c.x < before.x + before.width &&
+      before.x < c.x + c.width &&
+      c.y < before.y + before.height &&
+      before.y < c.y + c.height;
+    expect(overlaps).toBe(false);
+    await page.getByRole("button", { name: "Cancel" }).last().click();
+    await goTo(page, "Holdings");
+    await expect(holdingRow(page, "Savings")).toHaveCount(1);
+  });
+
+  test("screens / Destructive actions stand apart and ask first / Cancelled", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await openHistory(page, "Savings");
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(
+      page.getByText(/Delete Savings with its 1 value\?/),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Cancel" }).last().click();
+    await expect(
+      page.getByRole("button", { name: "Confirm delete" }),
+    ).toHaveCount(0);
+    await expect(page.getByText(/Delete Savings with its/)).toHaveCount(0);
+    await goTo(page, "Holdings");
+    await expect(holdingRow(page, "Savings")).toHaveCount(1);
   });
 
   test("screens / Adding a holding on a computer / One panel", async ({

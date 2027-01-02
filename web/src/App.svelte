@@ -142,6 +142,7 @@
   let openId = $state<string | null>(null);
   let correcting = $state<string | null>(null);
   let correction = $state("");
+  let removingValue = $state<string | null>(null);
   let renaming = $state(false);
   let newName = $state("");
   let addFiled = $state<Record<string, string>>({});
@@ -152,6 +153,7 @@
   let renamingCat = $state<string | null>(null);
   let editName = $state("");
   let deletingDim = $state<string | null>(null);
+  let deletingCat = $state<string | null>(null);
   let addingDim = $state(false);
   let addingCat = $state<string | null>(null);
   let currentPw = $state("");
@@ -323,6 +325,7 @@
     openId = null;
     screen = "overview";
     correcting = null;
+    removingValue = null;
     renaming = false;
     confirmDelete = false;
     renamingDim = renamingCat = deletingDim = null;
@@ -353,6 +356,7 @@
     pending = null;
     deletingRec = false;
     correcting = null;
+    removingValue = null;
     renaming = false;
     confirmDelete = false;
     renamingDim = renamingCat = deletingDim = null;
@@ -1063,7 +1067,11 @@
   }
 
   async function removeOne(h: Holding, v: Value) {
-    await mutate(() => removeValue(vault!, h, v));
+    await mutate(async () => {
+      await removeValue(vault!, h, v);
+      removingValue = null;
+      correcting = null;
+    });
   }
 
   async function saveName(h: Holding) {
@@ -1126,6 +1134,7 @@
     renamingDim = null;
     renamingCat = null;
     deletingDim = null;
+    deletingCat = null;
     editName = current;
     if (what === "dimension") addingDim = true;
     else if (what === "category") addingCat = id;
@@ -1208,11 +1217,23 @@
     });
   }
 
+  /** Says how many holdings are filed in a dimension, or in one of its categories. */
+  function filedIn(d: Dimension, c?: Category): string {
+    const n = (vault?.holdings ?? []).filter((h) => {
+      const id = h.filed?.[d.id];
+      return c ? id === c.id : d.categories.some((x) => x.id === id);
+    }).length;
+    return n === 1 ? "1 holding is filed in it" : `${n} holdings are filed in it`;
+  }
+
   async function removeCat(d: Dimension, c: Category) {
     problemsIn = "dimensions";
     const current = vault;
     if (!current) return;
-    await mutate(() => deleteCategory(current, d, c));
+    await mutate(async () => {
+      await deleteCategory(current, d, c);
+      deletingCat = null;
+    });
   }
 
   async function file(h: Holding, d: Dimension, categoryId: string) {
@@ -1356,6 +1377,7 @@
 
   function escape(event: KeyboardEvent) {
     if (event.key === "Escape") confirmDelete = deletingRec = false;
+    if (event.key === "Escape") removingValue = null;
   }
 
   let periodKind = $state<PeriodKind>("12m");
@@ -1468,7 +1490,7 @@
               {:else}
                 <td class="r">
                   <button class="quiet dark" onclick={() => (endingAll = acc.id)} disabled={busy}>End all sign-ins</button>
-                  <button class="quiet dark" data-testid="account-remove" onclick={() => (removing = acc.id)} disabled={busy}>Remove</button>
+                  <button class="quiet dark apart" data-testid="account-remove" onclick={() => (removing = acc.id)} disabled={busy}>Remove</button>
                 </td>
               {/if}
             </tr>
@@ -1679,14 +1701,17 @@
                         <form class="name-form" onsubmit={(e) => { e.preventDefault(); void saveDimName(d); }} novalidate>
                           <input aria-label="Name" autocomplete="off" bind:value={editName} />
                           <button class="quiet" disabled={busy}>Save</button>
+                          <button type="button" class="quiet" onclick={() => (renamingDim = null)}>Cancel</button>
+                          <button type="button" class="quiet apart" onclick={() => { renamingDim = null; deletingDim = d.id; }}>Delete</button>
                         </form>
                       {/if}
                     </th>
                     <td class="r">
                       <span class="racts2">
                         <button class="plain" onclick={() => askName("category", d.id)}>Add category</button>
-                        <button class="plain" onclick={() => askName("rename-dimension", d.id, d.name)}>Rename</button>
-                        <button class="plain" onclick={() => askName("delete", d.id)}>Delete</button>
+                        {#if renamingDim !== d.id}
+                          <button class="plain" onclick={() => askName("rename-dimension", d.id, d.name)}>Edit</button>
+                        {/if}
                       </span>
                     </td>
                   </tr>
@@ -1703,7 +1728,7 @@
                   {#if deletingDim === d.id}
                     <tr>
                       <td colspan="2" class="wrap">
-                        <span>Delete {d.name}? Holdings stay and are no longer filed in it.</span>
+                        <span>Delete {d.name}? {filedIn(d)}. Holdings stay.</span>
                         <span class="acts">
                           <button class="quiet" onclick={() => removeDim(d)} disabled={busy}>Confirm delete</button>
                           <button class="quiet" onclick={() => (deletingDim = null)}>Cancel</button>
@@ -1719,16 +1744,30 @@
                           <form class="name-form" onsubmit={(e) => { e.preventDefault(); void saveCatName(d, c); }} novalidate>
                             <input aria-label="Name" autocomplete="off" bind:value={editName} />
                             <button class="quiet" disabled={busy}>Save</button>
+                            <button type="button" class="quiet" onclick={() => (renamingCat = null)}>Cancel</button>
+                            <button type="button" class="quiet apart" onclick={() => { renamingCat = null; deletingCat = c.id; }}>Delete</button>
                           </form>
                         {/if}
                       </th>
                       <td class="r">
                         <span class="racts2">
-                          <button class="plain" onclick={() => askName("rename-category", c.id, c.name)}>Rename</button>
-                          <button class="plain" onclick={() => removeCat(d, c)} disabled={busy}>Delete</button>
+                          {#if renamingCat !== c.id}
+                            <button class="plain" onclick={() => askName("rename-category", c.id, c.name)}>Edit</button>
+                          {/if}
                         </span>
                       </td>
                     </tr>
+                    {#if deletingCat === c.id}
+                      <tr>
+                        <td colspan="2" class="wrap">
+                          <span>Delete {c.name}? {filedIn(d, c)}. Holdings stay.</span>
+                          <span class="acts">
+                            <button class="quiet" onclick={() => removeCat(d, c)} disabled={busy}>Confirm delete</button>
+                            <button class="quiet" onclick={() => (deletingCat = null)}>Cancel</button>
+                          </span>
+                        </td>
+                      </tr>
+                    {/if}
                   {/each}
                 </tbody>
               {/each}
@@ -1869,7 +1908,6 @@
           {:else}
             <button class="plain" onclick={() => unarchive(selected)} disabled={busy}>Undo archive</button>
           {/if}
-          <button class="plain" onclick={() => { confirmDelete = true; }}>Delete</button>
           {#if !selected.archived && active.length}
             <button class="main" onclick={startRecording}>Record values</button>
           {/if}
@@ -1880,13 +1918,6 @@
         <div class="acts">
           <label>Name <input autocomplete="off" bind:value={newName} /></label>
           <button class="quiet" onclick={() => saveName(selected)} disabled={busy}>Save name</button>
-        </div>
-      {/if}
-      {#if confirmDelete}
-        <div class="acts">
-          <p>Delete {selected.name} with all its history?</p>
-          <button class="quiet" onclick={() => remove(selected)} disabled={busy}>Confirm delete</button>
-          <button class="quiet" onclick={() => (confirmDelete = false)}>Cancel</button>
         </div>
       {/if}
       {#if problems.length}
@@ -1948,7 +1979,13 @@
                       {/if}
                     </span>
                   </td>
-                  <td class="r"><button class="quiet" onclick={() => saveCorrection(selected, v)} disabled={busy}>Save correction</button></td>
+                  <td class="r">
+                    <span class="racts3">
+                      <button class="quiet" onclick={() => saveCorrection(selected, v)} disabled={busy}>Save correction</button>
+                      <button class="quiet" onclick={() => { correcting = null; removingValue = null; problems = []; }}>Cancel</button>
+                      <button class="link apart" onclick={() => (removingValue = v.id)} disabled={busy}>Remove</button>
+                    </span>
+                  </td>
                 {:else}
                   <td class="r">{amount(selected, v.value)}</td>
                   {#if other}
@@ -1959,15 +1996,39 @@
                   <td class="r">
                     <span class="racts">
                       <button class="link" onclick={() => { forgetMarket(v.date); correcting = v.id; correction = v.value; corrRate = recordedRate(vault!, unitOf(vault!, selected), v.date)?.rate ?? ""; problems = []; }}>Correct</button>
-                      <button class="link" onclick={() => removeOne(selected, v)} disabled={busy}>Remove</button>
                     </span>
                   </td>
                 {/if}
               </tr>
+              {#if correcting === v.id && removingValue === v.id}
+                <tr>
+                  <td colspan={other ? 7 : 5} class="wrap">
+                    <div class="confirm">
+                      <span>Remove the value {amount(selected, v.value)} of {formatDate(v.date, vault.formats.dateOrder)}?</span>
+                      <span class="acts">
+                        <button class="quiet" onclick={() => removeOne(selected, v)} disabled={busy}>Confirm remove</button>
+                        <button class="quiet" onclick={() => (removingValue = null)}>Cancel</button>
+                      </span>
+                    </div>
+                  </td>
+                </tr>
+              {/if}
             {/each}
           </tbody>
         </table></div>
       </section>
+      <div class="danger">
+        <button class="plain" onclick={() => { confirmDelete = true; }}>Delete</button>
+        {#if confirmDelete}
+          <div class="confirm">
+            <span>Delete {selected.name} with its {selected.values.length === 1 ? "1 value" : `${selected.values.length} values`}?</span>
+            <span class="acts">
+              <button class="quiet" onclick={() => remove(selected)} disabled={busy}>Confirm delete</button>
+              <button class="quiet" onclick={() => (confirmDelete = false)}>Cancel</button>
+            </span>
+          </div>
+        {/if}
+      </div>
       </div>
     {:else if screen === "record"}
       {@const title = recOpen === null ? `New recording ${formatDate(upDate || today(), vault.formats.dateOrder)}` : `Existing recording ${formatDate(recOpen, vault.formats.dateOrder)}`}
@@ -2012,9 +2073,6 @@
                   <button type="button" class="quiet" onclick={changeDate} disabled={busy}>Change date</button>
                 {/if}
               </div>
-              {#if recOpen !== null}
-                <button type="button" class="quiet" onclick={() => (deletingRec = true)}>Delete recording</button>
-              {/if}
               {#if upUnits.length}
                 <div class="rates" data-testid="rates">
                   {#each upUnits as u (u)}
@@ -2037,15 +2095,6 @@
               <p role="alert">The rates could not be looked up. Enter them yourself.</p>
             {:else if upUnits.some((u) => noRate(u, rowsDate))}
               <p role="status">No market rate exists for that date.</p>
-            {/if}
-            {#if deletingRec}
-              <div class="confirm">
-                <span>Delete the recording of {formatDate(recOpen ?? today(), vault.formats.dateOrder)} with all its values?</span>
-                <span class="acts">
-                  <button type="button" class="quiet" onclick={removeRecording} disabled={busy}>Confirm delete</button>
-                  <button type="button" class="quiet" onclick={() => (deletingRec = false)}>Keep recording</button>
-                </span>
-              </div>
             {/if}
             {#if recOpen === null && recDates.has(upDate)}
               <p class="note" data-testid="recording-note">This date already has a recording. Values you leave empty keep their recorded value, and saving replaces the ones you typed.</p>
@@ -2097,6 +2146,21 @@
                 {/if}
               {/each}
             </section>
+            {#if recOpen !== null}
+              <div class="danger">
+                <button type="button" class="quiet" onclick={() => (deletingRec = true)}>Delete recording</button>
+                {#if deletingRec}
+                  {@const n = holdingsOf(vault, recOpen).filter((h) => h.values.some((x) => x.date === recOpen)).length}
+                  <div class="confirm">
+                    <span>Delete the recording of {formatDate(recOpen, vault.formats.dateOrder)} with its {n === 1 ? "1 value" : `${n} values`}?</span>
+                    <span class="acts">
+                      <button type="button" class="quiet" onclick={removeRecording} disabled={busy}>Confirm delete</button>
+                      <button type="button" class="quiet" onclick={() => (deletingRec = false)}>Keep recording</button>
+                    </span>
+                  </div>
+                {/if}
+              </div>
+            {/if}
           </form>
         </div>
       </div>
@@ -3123,6 +3187,22 @@
   }
   .dims td.wrap {
     white-space: normal;
+  }
+  .apart {
+    margin-left: 32px;
+  }
+  .danger {
+    margin-top: 24px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .racts3 {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
   }
   .racts2 {
     display: inline-flex;
