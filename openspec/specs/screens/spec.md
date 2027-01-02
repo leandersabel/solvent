@@ -284,9 +284,9 @@ On a computer, the recording screen SHALL show the list of recordings left of th
 - **THEN** "Change date" and "Delete recording" stand on the line with the title
 
 #### Scenario: Stacked on a phone
-- **GIVEN** a screen 390 pixels wide and a vault with two recordings
+- **GIVEN** a screen 390 pixels wide and a vault with recordings of holdings in CHF, EUR and gold and a debt
 - **WHEN** the user opens a recording
-- **THEN** the form, the resulting net worth and the rates can be used and the page is not wider than the display
+- **THEN** the form, the resulting net worth and the rates can be used, the result bar's Cancel and Save and the name of each holding are fully visible, and the page is not wider than the display
 
 ### Requirement: Compact on a computer, large on touch
 With a fine pointer, buttons and fields SHALL be 32 pixels high, fields inside a table 28 and table rows 36. When the main pointer is coarse, buttons, fields and links in lists SHALL be at least 44 pixels high. The size SHALL follow the pointer and not the width of the window.
