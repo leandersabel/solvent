@@ -4,4 +4,4 @@
 
 ## 2. Code
 
-- [ ] 2.1 Vault creation form: empty start value, "Choose a currency" option, note, and check in `web/src/App.svelte`
+- [x] 2.1 Vault creation form: empty start value, "Choose a currency" option, note, and check in `web/src/App.svelte`
