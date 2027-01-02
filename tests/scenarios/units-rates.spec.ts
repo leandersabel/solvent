@@ -3,6 +3,7 @@ import { expect, test } from "./fixtures";
 import {
   addHolding,
   addHoldingIn,
+  chooseFormats,
   createVault,
   freshPage,
   holdingRow,
@@ -451,5 +452,63 @@ test.describe("holdings", () => {
     await expect(page.getByTestId("holding")).toHaveCount(1);
     const history = await openHistory(page, "Yen");
     await expect(history.getByTestId("value")).toContainText("0.00612");
+  });
+
+  test("holdings / Decimals of amounts / Amount of a metal", async ({
+    page,
+  }) => {
+    await mockRates(page);
+    await createVault(page);
+    await addHoldingIn(page, "Bar", "0.4", GOLD_OZ, "2000");
+    await goTo(page, "Holdings");
+    await expect(holdingRow(page, "Bar")).toContainText(/(^|\D)0\.4(?!\d)/);
+    const history = await openHistory(page, "Bar");
+    await expect(history.getByTestId("value").first()).toContainText(
+      /(^|\D)0\.4(?!\d)/,
+    );
+  });
+
+  test("holdings / Decimals of amounts / Amount of a named unit", async ({
+    page,
+  }) => {
+    await mockRates(page);
+    await createVault(page);
+    await addHoldingIn(page, "Wine", "12.5", { named: "bottles" }, "30");
+    await goTo(page, "Holdings");
+    await expect(holdingRow(page, "Wine")).toContainText(/(^|\D)12\.5(?!\d)/);
+  });
+
+  test("holdings / Decimals of amounts / Last value in gray", async ({
+    page,
+  }) => {
+    await mockRates(page);
+    await createVault(page);
+    await addHoldingIn(page, "Bar", "0.4", GOLD_OZ, "2000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await openUpdate(page);
+    expect(await grayValue(valueField(page, "Bar"))).toBe("0.4");
+  });
+
+  test("holdings / Decimals of amounts / Amount in a currency", async ({
+    page,
+  }) => {
+    await mockRates(page);
+    await createVault(page, { currency: "CHF" });
+    await addHoldingIn(page, "Dollars", "100.50", "USD", "0.9");
+    await goTo(page, "Holdings");
+    const text = norm(await holdingRow(page, "Dollars").innerText());
+    expect(text).toMatch(/(^|\D)101(?![\d.])/);
+    expect(text).not.toContain("100.5");
+  });
+
+  test("holdings / Decimals of amounts / Point as thousands mark", async ({
+    page,
+  }) => {
+    await mockRates(page);
+    await createVault(page);
+    await chooseFormats(page, { mark: "Point" });
+    await addHoldingIn(page, "Wine", "1234.5", { named: "bottles" }, "30");
+    await goTo(page, "Holdings");
+    await expect(holdingRow(page, "Wine")).toContainText("1.234,5");
   });
 });
