@@ -1003,7 +1003,12 @@ async function readAgain(vault: Vault): Promise<void> {
   vault.currency = fresh.currency;
   vault.holdings = fresh.holdings;
   vault.rates = fresh.rates;
-  vault.dimensions = fresh.dimensions;
+  // Dimensions keep the order they are shown in; ones other devices added come last.
+  const position = new Map(vault.dimensions.map((d, i) => [d.id, i]));
+  vault.dimensions = fresh.dimensions
+    .map((d, i) => ({ d, at: position.get(d.id) ?? position.size + i }))
+    .sort((a, b) => a.at - b.at)
+    .map((x) => x.d);
   vault.formats = fresh.formats;
   vault.settingsVersion = fresh.settingsVersion;
   vault.damaged = fresh.damaged;
