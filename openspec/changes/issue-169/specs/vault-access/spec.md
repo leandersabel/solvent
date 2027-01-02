@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: A new password is typed twice
-Solvent SHALL ask for a new password twice when creating a vault and when a user changes their password, in the fields "Password" and "Repeat password" when creating, and "New password" and "Repeat new password" when changing. Solvent MUST accept the password only if both entries are the same. Otherwise Solvent MUST say that the two passwords are not the same, change nothing and keep the other fields as typed. Fields that fill in a password manager MAY be filled by it. Signing in and restoring a backup MUST ask for a password once.
+Solvent SHALL ask for a new password twice when creating a vault and when a user changes their password. Solvent MUST accept the password only if both entries are the same. Otherwise Solvent MUST say that the two passwords are not the same, change nothing and keep the other fields as typed. A password manager MAY fill both fields. Signing in and restoring a backup MUST ask for a password once.
 
 #### Scenario: Vault created with a repeated password
 - **GIVEN** an unused invite link
@@ -24,5 +24,6 @@ Solvent SHALL ask for a new password twice when creating a vault and when a user
 - **THEN** Solvent says the password was changed and after locking, the new password opens the vault
 
 #### Scenario: Signing in asks once
-- **GIVEN** the sign-in screen
+- **GIVEN** a locked vault
+- **WHEN** the person opens the sign-in screen
 - **THEN** it has one field for the password and no "Repeat password"

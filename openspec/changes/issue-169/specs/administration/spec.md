@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: An administrator's new password is typed twice
-Solvent SHALL ask for a new password twice when creating an administrator and when an administrator changes their password, in the fields "Password" and "Repeat password" when creating, and "New password" and "Repeat new password" when changing. Solvent MUST accept the password only if both entries are the same. Otherwise Solvent MUST say that the two passwords are not the same, change nothing and keep the other fields as typed. Signing in MUST ask for a password once.
+Solvent SHALL ask for a new password twice when creating an administrator and when an administrator changes their password. Solvent MUST accept the password only if both entries are the same. Otherwise Solvent MUST say that the two passwords are not the same, change nothing and keep the other fields as typed. Signing in MUST ask for a password once.
 
 #### Scenario: Administrator created with a repeated password
 - **GIVEN** an unused administrator invite link
