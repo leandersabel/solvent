@@ -1725,3 +1725,61 @@ export async function distanceBetween(a: Locator, b: Locator): Promise<number> {
   const dy = Math.max(p.y - (q.y + q.height), q.y - (p.y + p.height), 0);
   return Math.hypot(dx, dy);
 }
+
+/*
+ * UI conventions the scenario tests rely on for the order of dimensions and
+ * categories: the row of each dimension and of each category holds the buttons
+ * "Move up" and "Move down" (their accessible names may name the item). A button
+ * that cannot move the item further is not offered at all.
+ */
+
+/** The first line of the text of a row, which is the name of its dimension or category. */
+function firstLine(text: string): string {
+  return text
+    .trim()
+    .split(/[\t\n]/)[0]
+    .trim();
+}
+
+/** The names of the dimensions in the open dimensions section, from top to bottom. */
+export async function dimensionOrder(page: Page): Promise<string[]> {
+  const texts = await page
+    .getByTestId("dimensions")
+    .getByTestId("dimension")
+    .allInnerTexts();
+  return texts.map(firstLine);
+}
+
+/** The names of the categories of a dimension, from top to bottom. */
+export async function categoryOrder(
+  page: Page,
+  dimension: string,
+): Promise<string[]> {
+  const texts = await dimensionEl(page, dimension)
+    .getByTestId("category")
+    .allInnerTexts();
+  return texts.map(firstLine);
+}
+
+/** Presses "Move up" or "Move down" in the row of a dimension. */
+export async function moveDimension(
+  page: Page,
+  name: string,
+  direction: "up" | "down",
+): Promise<void> {
+  await dimensionRow(page, name)
+    .getByRole("button", { name: new RegExp(`Move ${direction}`) })
+    .click();
+}
+
+/** Presses "Move up" or "Move down" in the row of a category. */
+export async function moveCategory(
+  page: Page,
+  dimension: string,
+  category: string,
+  direction: "up" | "down",
+): Promise<void> {
+  await categoryRow(page, dimension, category)
+    .getByRole("button", { name: new RegExp(`Move ${direction}`) })
+    .click();
+}
