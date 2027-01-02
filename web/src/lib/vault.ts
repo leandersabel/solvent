@@ -182,6 +182,25 @@ export function recordedRate(
   return vault.rates.find((r) => r.unit === unit && r.date === date);
 }
 
+/** The latest rate of a unit before a date, with the day it was last changed (not the last day that reused it). */
+export function lastRate(
+  vault: Vault,
+  unit: string,
+  date: string,
+): { rate: string; since: string } | undefined {
+  const all = vault.rates
+    .filter((r) => r.unit === unit && r.date < date)
+    .sort((a, b) => (a.date < b.date ? 1 : -1));
+  const latest = all[0];
+  if (!latest) return undefined;
+  let since = latest.date;
+  for (const r of all.slice(1)) {
+    if (r.rate !== latest.rate) break;
+    since = r.date;
+  }
+  return { rate: latest.rate, since };
+}
+
 /** A value of a holding in the main currency, or null when its rate is missing. */
 export function inMain(vault: Vault, h: Holding, v: Value): bigint | null {
   const unit = unitOf(vault, h);
