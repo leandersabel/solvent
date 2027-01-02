@@ -3,6 +3,12 @@ import {
   addCategory,
   addDimension,
   dimensionRow,
+  deleteCategory,
+  deleteDimension,
+  distanceBetween,
+  openEdit,
+  renameCategory,
+  renameDimension,
   typeNewDimension,
   addHolding,
   addFiledHolding,
@@ -47,13 +53,7 @@ test.describe("dimensions", () => {
     await createVault(page);
     await openDimensions(page);
     await addDimension(page, "Liquidity", ["Cash"]);
-    const dim = dimensionEl(page, "Liquidity");
-    await dimensionRow(page, "Liquidity")
-      .getByRole("button", { name: "Rename", exact: true })
-      .click();
-    const nameField = dim.getByLabel("Name", { exact: true });
-    await nameField.fill("Access");
-    await nameField.press("Enter");
+    await renameDimension(page, "Liquidity", "Access");
     const section = page.getByTestId("dimensions");
     await expect(section.getByTestId("dimension")).toHaveCount(1);
     const renamed = dimensionEl(page, "Access");
@@ -72,19 +72,11 @@ test.describe("dimensions", () => {
     const dim = dimensionEl(page, "Liquidity");
     await addCategory(page, "Liquidity", "Locked");
     await expect(dim.getByTestId("category")).toHaveCount(2);
-    const cash = dim.getByTestId("category").filter({ hasText: "Cash" });
-    await cash.getByRole("button", { name: "Rename", exact: true }).click();
-    const catField = cash.getByLabel("Name", { exact: true });
-    await catField.fill("Instant");
-    await catField.press("Enter");
+    await renameCategory(page, "Liquidity", "Cash", "Instant");
     await expect(
       dim.getByTestId("category").filter({ hasText: "Instant" }),
     ).toHaveCount(1);
-    await dim
-      .getByTestId("category")
-      .filter({ hasText: "Locked" })
-      .getByRole("button", { name: "Delete", exact: true })
-      .click();
+    await deleteCategory(page, "Liquidity", "Locked", true);
     await expect(dim.getByTestId("category")).toHaveCount(1);
     await expect(dim.getByTestId("category")).toContainText("Instant");
     await expect(dim).not.toContainText("Cash");
@@ -99,12 +91,7 @@ test.describe("dimensions", () => {
     await addDimension(page, "Liquidity", ["Cash"]);
     await addDimension(page, "Region", ["Home"]);
     const section = page.getByTestId("dimensions");
-    await dimensionRow(page, "Liquidity")
-      .getByRole("button", { name: "Delete", exact: true })
-      .click();
-    await dimensionEl(page, "Liquidity")
-      .getByRole("button", { name: "Confirm delete" })
-      .click();
+    await deleteDimension(page, "Liquidity", true);
     await expect(section.getByTestId("dimension")).toHaveCount(1);
     await expect(section.getByTestId("dimension")).toContainText("Region");
     await expect(section).not.toContainText("Liquidity");
@@ -124,21 +111,75 @@ test.describe("dimensions", () => {
     await openDimensions(page);
     await addDimension(page, "Liquidity", ["Cash"]);
     const dim = dimensionEl(page, "Liquidity");
-    await dimensionRow(page, "Liquidity")
-      .getByRole("button", { name: "Delete", exact: true })
-      .click();
+    const row = await openEdit(page, "Liquidity");
+    await row.getByRole("button", { name: "Delete", exact: true }).click();
     await expect(
-      dim.getByRole("button", { name: "Confirm delete" }),
+      page.getByRole("button", { name: "Confirm delete" }),
     ).toBeVisible();
-    await dim.getByRole("button", { name: "Cancel" }).click();
+    await page.getByRole("button", { name: "Cancel" }).last().click();
     await expect(
-      dim.getByRole("button", { name: "Confirm delete" }),
+      page.getByRole("button", { name: "Confirm delete" }),
     ).toHaveCount(0);
     await expect(
       page.getByTestId("dimensions").getByTestId("dimension"),
     ).toHaveCount(1);
     await expect(dim).toContainText("Liquidity");
     await expect(dim).toContainText("Cash");
+  });
+
+  test("dimensions / Defining dimensions / Category delete not confirmed", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await openDimensions(page);
+    await addDimension(page, "Liquidity", ["Cash"]);
+    const dim = dimensionEl(page, "Liquidity");
+    await deleteCategory(page, "Liquidity", "Cash", false);
+    await expect(
+      page.getByRole("button", { name: "Confirm delete" }),
+    ).toHaveCount(0);
+    await expect(dim.getByTestId("category")).toHaveCount(1);
+    await expect(dim.getByTestId("category")).toContainText("Cash");
+  });
+
+  test("dimensions / Defining dimensions / Delete apart while editing", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await openDimensions(page);
+    await addDimension(page, "Liquidity", ["Cash"]);
+    const row = await openEdit(page, "Liquidity");
+    await expect(row.getByLabel("Name", { exact: true })).toHaveValue(
+      "Liquidity",
+    );
+    const save = row.getByRole("button", { name: "Save", exact: true });
+    const cancel = row.getByRole("button", { name: "Cancel", exact: true });
+    const del = row.getByRole("button", { name: "Delete", exact: true });
+    await expect(save).toBeVisible();
+    await expect(cancel).toBeVisible();
+    await expect(del).toBeVisible();
+    expect(await distanceBetween(del, save)).toBeGreaterThanOrEqual(24);
+    expect(await distanceBetween(del, cancel)).toBeGreaterThanOrEqual(24);
+  });
+
+  test("dimensions / Defining dimensions / Editing cancelled", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await openDimensions(page);
+    await addDimension(page, "Liquidity");
+    const row = await openEdit(page, "Liquidity");
+    await row.getByLabel("Name", { exact: true }).fill("Access");
+    await row.getByRole("button", { name: "Cancel", exact: true }).click();
+    const section = page.getByTestId("dimensions");
+    await expect(section).toContainText("Liquidity");
+    await expect(section).not.toContainText("Access");
+    await expect(
+      dimensionRow(page, "Liquidity").getByRole("button", {
+        name: "Edit",
+        exact: true,
+      }),
+    ).toBeVisible();
   });
 
   test("dimensions / Defining dimensions / Dimensions kept", async ({
@@ -346,11 +387,7 @@ test.describe("dimensions", () => {
   }) => {
     await filedTwice(page);
     await openDimensions(page);
-    await dimensionEl(page, "Liquidity")
-      .getByTestId("category")
-      .filter({ hasText: "Cash" })
-      .getByRole("button", { name: "Delete", exact: true })
-      .click();
+    await deleteCategory(page, "Liquidity", "Cash", true);
     await expect(
       dimensionEl(page, "Liquidity")
         .getByTestId("category")
@@ -369,11 +406,7 @@ test.describe("dimensions", () => {
   }) => {
     await filedTwice(page);
     await openDimensions(page);
-    const dim = dimensionEl(page, "Liquidity");
-    await dimensionRow(page, "Liquidity")
-      .getByRole("button", { name: "Delete", exact: true })
-      .click();
-    await dim.getByRole("button", { name: "Confirm delete" }).click();
+    await deleteDimension(page, "Liquidity", true);
     await expect(
       page.getByTestId("dimensions").getByTestId("dimension"),
     ).toHaveCount(1);
@@ -394,13 +427,7 @@ test.describe("dimensions", () => {
     await defineDimensions(page, { Liquidity: ["Cash"] });
     await fileHolding(page, "Savings", "Liquidity", "Cash");
     await openDimensions(page);
-    const cash = dimensionEl(page, "Liquidity")
-      .getByTestId("category")
-      .filter({ hasText: "Cash" });
-    await cash.getByRole("button", { name: "Rename", exact: true }).click();
-    const catField = cash.getByLabel("Name", { exact: true });
-    await catField.fill("Instant");
-    await catField.press("Enter");
+    await renameCategory(page, "Liquidity", "Cash", "Instant");
     await expect(
       dimensionEl(page, "Liquidity")
         .getByTestId("category")

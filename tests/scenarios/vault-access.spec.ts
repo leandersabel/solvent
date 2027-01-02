@@ -1173,8 +1173,8 @@ test.describe("vault-access", () => {
     await correctValue(page, "Savings", "1100");
     await addHolding(page, "Car", "500");
     await expect(page.getByTestId("holding")).toHaveCount(2);
-    const history = await openHistory(page, "Car");
-    await history.getByRole("button", { name: "Delete" }).click();
+    await openHistory(page, "Car");
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
     await page.getByRole("button", { name: "Confirm delete" }).click();
     await goTo(page, "Holdings");
     await expect(page.getByTestId("holding")).toHaveCount(1);
@@ -1269,8 +1269,8 @@ test.describe("vault-access", () => {
       deletes++;
       return deletes === 1 ? route.continue() : route.abort();
     });
-    const history = await openHistory(page, "Savings");
-    await history.getByRole("button", { name: "Delete" }).click();
+    await openHistory(page, "Savings");
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
     await page.getByRole("button", { name: "Confirm delete" }).click();
     await expect.poll(() => deletes).toBeGreaterThanOrEqual(2);
     await page.waitForTimeout(500);

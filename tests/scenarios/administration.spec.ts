@@ -641,6 +641,30 @@ test.describe("administration", () => {
     });
   });
 
+  test("administration / Removing an account / Remove apart from End all sign-ins", async ({
+    page,
+    browser,
+  }) => {
+    await withServer(async (s) => {
+      const admin = await createAdmin(s, page);
+      const userPage = await freshPage(browser, s.base);
+      await createVault(userPage, { username: "anna", link: userLink(s) });
+      await lock(userPage);
+      await userPage.context().close();
+      await reopen(page, admin.username, admin.password);
+      const row = accountRow(page, "anna");
+      const remove = row.getByTestId("account-remove");
+      const end = row.getByRole("button", { name: "End all sign-ins" });
+      await expect(remove).toBeVisible();
+      await expect(end).toBeVisible();
+      const a = (await remove.boundingBox())!;
+      const b = (await end.boundingBox())!;
+      const dx = Math.max(a.x - (b.x + b.width), b.x - (a.x + a.width), 0);
+      const dy = Math.max(a.y - (b.y + b.height), b.y - (a.y + a.height), 0);
+      expect(Math.hypot(dx, dy)).toBeGreaterThanOrEqual(24);
+    });
+  });
+
   test("administration / Removing an account / Not an administrator", async ({
     page,
     browser,

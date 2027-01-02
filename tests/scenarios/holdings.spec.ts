@@ -3,6 +3,9 @@ import { expect, test } from "./fixtures";
 import {
   addHolding,
   backToHoldings,
+  boxOf,
+  deleteOpenHolding,
+  distanceBetween,
   isShown,
   addHoldingIn,
   archiveOn,
@@ -605,10 +608,14 @@ test.describe("holdings", () => {
     const history = await openHistory(page, "Savings");
     const rows = history.getByTestId("value");
     await expect(rows).toHaveCount(2);
-    await rows
-      .filter({ hasText: "1000" })
-      .getByRole("button", { name: "Remove" })
-      .click();
+    const at = (await rows.allInnerTexts()).findIndex((t) =>
+      norm(t).includes("1000"),
+    );
+    expect(at).toBeGreaterThanOrEqual(0);
+    const today = rows.nth(at);
+    await today.getByRole("button", { name: "Correct" }).click();
+    await today.getByRole("button", { name: "Remove" }).click();
+    await page.getByRole("button", { name: "Confirm remove" }).click();
     await expect(rows).toHaveCount(1);
     await closeHistory(page);
     await expect(holdingRow(page, "Savings")).toContainText("800");
@@ -616,6 +623,39 @@ test.describe("holdings", () => {
     expect(norm(text)).toContain("800");
     expect(norm(text)).not.toContain("1000");
     expect(showsDate(text, past)).toBe(true);
+  });
+
+  test("holdings / Correcting values / Removal not confirmed", async ({
+    page,
+  }) => {
+    await createVault(page);
+    const past = isoDate(0, -3);
+    await addHolding(page, "Savings", "800", past);
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await updateAll(page, { Savings: "1000" });
+    await expect(holdingRow(page, "Savings")).toContainText(/1\D?000/);
+    const history = await openHistory(page, "Savings");
+    const rows = history.getByTestId("value");
+    await expect(rows).toHaveCount(2);
+    const at = (await rows.allInnerTexts()).findIndex((t) =>
+      norm(t).includes("1000"),
+    );
+    expect(at).toBeGreaterThanOrEqual(0);
+    const today = rows.nth(at);
+    await today.getByRole("button", { name: "Correct" }).click();
+    await today.getByRole("button", { name: "Remove" }).click();
+    await expect(
+      page.getByRole("button", { name: "Confirm remove" }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Cancel" }).last().click();
+    await expect(
+      page.getByRole("button", { name: "Confirm remove" }),
+    ).toHaveCount(0);
+    await expect(rows).toHaveCount(2);
+    await closeHistory(page);
+    const text = await holdingRow(page, "Savings").innerText();
+    expect(norm(text)).toContain("1000");
+    expect(showsDate(text, isoDate())).toBe(true);
   });
 
   test("holdings / Correcting values / Correction kept", async ({
@@ -705,9 +745,8 @@ test.describe("holdings", () => {
     await expect(page.getByTestId("holding")).toHaveCount(1);
     await addHolding(page, "Cash", "200");
     await expect(page.getByTestId("holding")).toHaveCount(2);
-    const history = await openHistory(page, "Savings");
-    await history.getByRole("button", { name: "Delete" }).click();
-    await page.getByRole("button", { name: "Confirm delete" }).click();
+    await openHistory(page, "Savings");
+    await deleteOpenHolding(page);
     const gone = async () => {
       await goTo(page, "Holdings");
       await expect(page.getByTestId("holding")).toHaveCount(1);
@@ -729,8 +768,8 @@ test.describe("holdings", () => {
     await createVault(page);
     await addHolding(page, "Savings", "1000");
     await expect(page.getByTestId("holding")).toHaveCount(1);
-    const history = await openHistory(page, "Savings");
-    await history.getByRole("button", { name: "Delete" }).click();
+    await openHistory(page, "Savings");
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
     await expect(
       page.getByRole("button", { name: "Confirm delete" }),
     ).toBeVisible();
@@ -742,6 +781,26 @@ test.describe("holdings", () => {
     );
     const again = await openHistory(page, "Savings");
     await expect(again.getByTestId("value")).toHaveCount(1);
+  });
+
+  test("holdings / Deleting a holding / Question names what is lost", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "800", isoMonthsAgo(1));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await recordValues(page, { Savings: "1000" });
+    await openHistory(page, "Savings");
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(
+      page.getByText(/Delete Savings with its 2 values\?/),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Confirm delete" }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Cancel" }).last().click();
+    await closeHistory(page);
+    await expect(holdingRow(page, "Savings")).toHaveCount(1);
   });
 
   test("holdings / Holdings read like a balance sheet / Assets and debts side by side", async ({
@@ -1052,7 +1111,6 @@ test.describe("holdings", () => {
       backToHoldings(page),
       page.getByRole("button", { name: "Rename", exact: true }),
       page.getByRole("button", { name: "Archive", exact: true }),
-      page.getByRole("button", { name: "Delete", exact: true }),
       page
         .getByRole("button", { name: "Record values", exact: true })
         .or(page.getByRole("link", { name: "Record values", exact: true }))
@@ -1065,6 +1123,27 @@ test.describe("holdings", () => {
       mids.push(b!.y + b!.height / 2);
     }
     expect(Math.max(...mids) - Math.min(...mids)).toBeLessThanOrEqual(12);
+    const del = await boxOf(
+      page.getByRole("button", { name: "Delete", exact: true }),
+    );
+    expect(del.y + del.height / 2 - Math.min(...mids)).toBeGreaterThan(12);
+  });
+
+  test("holdings / A single holding reads like a table / Delete at the end", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await createVault(page, { currency: "CHF" });
+    await addHolding(page, "Savings", "800", isoMonthsAgo(1));
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await recordValues(page, { Savings: "1000" });
+    const history = await openHistory(page, "Savings");
+    await expect(history.getByTestId("value")).toHaveCount(2);
+    const last = await boxOf(history.getByTestId("value").last());
+    const del = await boxOf(
+      page.getByRole("button", { name: "Delete", exact: true }),
+    );
+    expect(del.y).toBeGreaterThanOrEqual(last.y + last.height - 1);
   });
 
   test("holdings / A single holding reads like a table / History as a table", async ({
@@ -1134,12 +1213,9 @@ test.describe("holdings", () => {
 
   const actionsOf = (row: Locator) => [
     row.getByRole("button", { name: "Correct" }),
-    row.getByRole("button", { name: "Remove" }),
   ];
 
-  test("holdings / Correct and Remove in the row / Pointer on a row", async ({
-    page,
-  }) => {
+  test("holdings / Correct in the row / Pointer on a row", async ({ page }) => {
     const history = await twoValues(page);
     const rows = history.getByTestId("value");
     await page.mouse.move(0, 0);
@@ -1150,9 +1226,12 @@ test.describe("holdings", () => {
     for (const action of actionsOf(rows.nth(1))) {
       await expect.poll(() => isShown(action)).toBe(false);
     }
+    await expect(history.getByRole("button", { name: "Remove" })).toHaveCount(
+      0,
+    );
   });
 
-  test("holdings / Correct and Remove in the row / Keyboard on a row", async ({
+  test("holdings / Correct in the row / Keyboard on a row", async ({
     page,
   }) => {
     const history = await twoValues(page);
@@ -1186,9 +1265,7 @@ test.describe("holdings", () => {
       viewport: { width: 390, height: 844 },
     });
 
-    test("holdings / Correct and Remove in the row / Touch screen", async ({
-      page,
-    }) => {
+    test("holdings / Correct in the row / Touch screen", async ({ page }) => {
       const history = await twoValues(page);
       const rows = history.getByTestId("value");
       await expect(rows).toHaveCount(2);
@@ -1198,7 +1275,47 @@ test.describe("holdings", () => {
           await expect.poll(() => isShown(action)).toBe(true);
         }
       }
+      await expect(history.getByRole("button", { name: "Remove" })).toHaveCount(
+        0,
+      );
     });
+  });
+
+  test("holdings / Correct in the row / Remove apart while correcting", async ({
+    page,
+  }) => {
+    const history = await twoValues(page);
+    const row = history.getByTestId("value").first();
+    await row.getByRole("button", { name: "Correct" }).click();
+    const save = row.getByRole("button", { name: "Save correction" });
+    const cancel = row.getByRole("button", { name: "Cancel" });
+    const remove = row.getByRole("button", { name: "Remove" });
+    await expect(save).toBeVisible();
+    await expect(cancel).toBeVisible();
+    await expect(remove).toBeVisible();
+    expect(await distanceBetween(remove, save)).toBeGreaterThanOrEqual(24);
+    expect(await distanceBetween(remove, cancel)).toBeGreaterThanOrEqual(24);
+  });
+
+  test("holdings / Correct in the row / Correction cancelled", async ({
+    page,
+  }) => {
+    const history = await twoValues(page);
+    const rows = history.getByTestId("value");
+    const at = (await rows.allInnerTexts()).findIndex((t) =>
+      norm(t).includes("1000"),
+    );
+    expect(at).toBeGreaterThanOrEqual(0);
+    const row = rows.nth(at);
+    await row.getByRole("button", { name: "Correct" }).click();
+    await history.getByLabel("Value", { exact: true }).fill("1100");
+    await row.getByRole("button", { name: "Cancel" }).click();
+    await expect(rows).toHaveCount(2);
+    const text = norm(await history.innerText());
+    expect(text).toContain("1000");
+    expect(text).not.toContain("1100");
+    await expect(row.getByRole("button", { name: "Correct" })).toBeVisible();
+    expect(norm(await row.innerText())).toContain("1000");
   });
   test("holdings / Recordings / Existing values are recordings", async ({
     page,
@@ -1852,6 +1969,25 @@ test.describe("holdings", () => {
     expect(norm(await holdingRow(page, "Savings").innerText())).toContain(
       "1000",
     );
+  });
+
+  test("holdings / Deleting a recording / Question names what is lost", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await addHolding(page, "Savings", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await addHolding(page, "Cash", "1000");
+    await expect(page.getByTestId("holding")).toHaveCount(2);
+    await openRecording(page, isoDate());
+    await page.getByRole("button", { name: "Delete recording" }).click();
+    const question = page.getByText(
+      /Delete the recording of .* with its 2 values\?/,
+    );
+    await expect(question).toBeVisible();
+    expect(showsDate(await question.innerText(), isoDate())).toBe(true);
+    await page.getByRole("button", { name: "Keep recording" }).click();
+    await expect(recordingEntry(page, isoDate())).toHaveCount(1);
   });
 
   test("holdings / Deleting a recording / Holdings stay", async ({ page }) => {
