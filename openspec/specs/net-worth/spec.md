@@ -320,6 +320,11 @@ The main screen SHALL chart the assets as one area above a zero line, the debts 
 - **WHEN** the main screen is shown
 - **THEN** the area of the assets lies above the zero line, the area of the debts lies below it, and the net worth line ends between them in a dot
 
+#### Scenario: Assets that start after the debts
+- **GIVEN** a vault in CHF with a holding "Mortgage" worth -300000 since 7 months ago and a holding "Checking" worth 12500.50 since today
+- **WHEN** the main screen is shown with the period 12 months
+- **THEN** the area of the assets above the zero line has a visible width and the area of the debts lies below it
+
 #### Scenario: Holding changes its sign
 - **GIVEN** a vault with a holding "Account" worth 200 since 13 months ago and -100 since 2 months ago
 - **WHEN** the main screen is shown
