@@ -50,6 +50,7 @@
     deleteRecording,
     removeValue,
     recordedRate,
+    lastRate,
     renameHolding,
     saveRates,
     stashDraft,
@@ -247,6 +248,15 @@
     return marketRate(table, vault.currency, unit, 12);
   }
 
+  /** The rate a unit starts with: the one recorded on the date, else the last price of a named unit, else the market rate. */
+  function proposed(unit: string, date: string): string {
+    if (!vault) return "";
+    const rec = recordedRate(vault, unit, date)?.rate;
+    if (rec !== undefined) return rec;
+    if (!hasMarket(unit)) return lastRate(vault, unit, date)?.rate ?? "";
+    return market(unit, date)?.rate ?? "";
+  }
+
   function failed(unit: string, date: string): boolean {
     return markets[date] === "failed" && !!vault && unit !== vault.currency && hasMarket(unit);
   }
@@ -276,7 +286,7 @@
       addKey = key;
       addTouched = false;
     }
-    const proposal = recordedRate(vault, addUnit, date)?.rate ?? market(addUnit, date)?.rate ?? "";
+    const proposal = proposed(addUnit, date);
     if (!addTouched) addRate = proposal;
   });
   $effect(() => {
@@ -288,7 +298,7 @@
     }
     for (const u of upUnits) {
       if (upTouched[u]) continue;
-      upRates[u] = recordedRate(vault, u, rowsDate)?.rate ?? market(u, rowsDate)?.rate ?? "";
+      upRates[u] = proposed(u, rowsDate);
     }
   });
 
@@ -1515,12 +1525,15 @@
     {#snippet holdingHead()}
       <thead><tr><th scope="col" class="w34">Holding</th><th scope="col" class="r w20">Amount</th><th scope="col" class="r w18">{vault?.currency}</th><th scope="col" class="w28">Recorded</th></tr></thead>
     {/snippet}
-    {#snippet rateNote(rec: string | undefined, mkt: { rate: string; day: string } | null, current: string, use: () => void)}
+    {#snippet rateNote(rec: string | undefined, mkt: { rate: string; day: string } | null, current: string, use: () => void, unit: string, on: string)}
+      {@const last = vault && unit !== vault.currency ? lastRate(vault, unit, on) : undefined}
       {#if mkt && rec !== undefined && mkt.rate !== rec}
         <span class="date">market rate {mkt.rate}</span>
         <button type="button" class="quiet" onclick={use}>Use market rate</button>
       {:else if mkt && rec === undefined && current === mkt.rate}
         <span class="date">Rate of {formatDate(mkt.day, vault?.formats.dateOrder ?? "ymd")}</span>
+      {:else if !mkt && rec === undefined && last}
+        <span class="date">{hasMarket(unit) ? "Last rate" : "Price"} {last.rate} since {formatDate(last.since, vault?.formats.dateOrder ?? "ymd")}</span>
       {/if}
     {/snippet}
     {#snippet periodButtons()}
@@ -1905,7 +1918,7 @@
                       <label>Value <input class="cell" inputmode="decimal" autocomplete="off" bind:value={correction} /></label>
                       {#if other}
                         <label>Rate <input class="cell" inputmode="decimal" autocomplete="off" bind:value={corrRate} /></label>
-                        {@render rateNote(recordedRate(vault, unitOf(vault, selected), v.date)?.rate, market(unitOf(vault, selected), v.date), corrRate, () => (corrRate = market(unitOf(vault!, selected), v.date)?.rate ?? corrRate))}
+                        {@render rateNote(recordedRate(vault, unitOf(vault, selected), v.date)?.rate, market(unitOf(vault, selected), v.date), corrRate, () => (corrRate = market(unitOf(vault!, selected), v.date)?.rate ?? corrRate), unitOf(vault, selected), v.date)}
                         {#if failed(unitOf(vault, selected), v.date)}
                           <span role="alert">The rates could not be looked up. Enter the rate yourself.</span>
                         {:else if noRate(unitOf(vault, selected), v.date)}
@@ -1993,7 +2006,7 @@
                           oninput={() => { upTouched[u] = true; ratesEdited = true; }}
                         />
                       </label>
-                      {@render rateNote(recordedRate(vault, u, rowsDate)?.rate, market(u, rowsDate), upRates[u] ?? "", () => { upRates[u] = market(u, rowsDate)?.rate ?? ""; upTouched[u] = true; ratesEdited = true; })}
+                      {@render rateNote(recordedRate(vault, u, rowsDate)?.rate, market(u, rowsDate), upRates[u] ?? "", () => { upRates[u] = market(u, rowsDate)?.rate ?? ""; upTouched[u] = true; ratesEdited = true; }, u, rowsDate)}
                     </div>
                   {/each}
                 </div>
@@ -2106,7 +2119,9 @@
               {/if}
             </div>
             {#if addUnit !== vault.currency}
-              {@render rateNote(recordedRate(vault, addUnit, date)?.rate, market(addUnit, date), addRate, () => { addRate = market(addUnit, date)?.rate ?? addRate; addTouched = true; })}
+              <div data-testid="rate-row">
+              {@render rateNote(recordedRate(vault, addUnit, date)?.rate, market(addUnit, date), addRate, () => { addRate = market(addUnit, date)?.rate ?? addRate; addTouched = true; }, addUnit, date)}
+              </div>
               {#if failed(addUnit, date)}
                 <p role="alert">The rates could not be looked up. Enter the rate yourself.</p>
               {:else if noRate(addUnit, date)}

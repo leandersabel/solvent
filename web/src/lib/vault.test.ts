@@ -86,3 +86,13 @@ describe("recordings in the vault", () => {
     expect(vault.holdings).toHaveLength(2);
   });
 });
+
+describe("lastRate", () => {
+  const rate = (date: string, r: string) => ({ id: date, unit: "u", date, rate: r, version: 1 });
+  it("gives the latest rate before the date and the day it last changed", async () => {
+    const { lastRate } = await import("./vault");
+    const v = { rates: [rate("2026-01-01", "20"), rate("2026-02-01", "30"), rate("2026-03-01", "30"), rate("2026-06-01", "40")] } as unknown as Vault;
+    expect(lastRate(v, "u", "2026-04-01")).toEqual({ rate: "30", since: "2026-02-01" });
+    expect(lastRate(v, "u", "2026-01-01")).toBeUndefined();
+  });
+});
