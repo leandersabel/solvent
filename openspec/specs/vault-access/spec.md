@@ -456,7 +456,7 @@ Solvent MUST NOT leave a password typed for a backup in its field after the user
 - **THEN** no address in the tab's history holds the invite link's token
 
 ### Requirement: Unsaved input survives a lock
-Solvent SHALL keep unsaved form input through a lock, MUST keep it unreadable while the vault is locked, and SHALL restore it when the same vault is opened again in the same page. After unlocking, Solvent SHALL show the screen the user left, with the holding or recording that was open on it, after every lock. It SHALL open Overview after the page was closed or reloaded and when another account signs in. If the holding or recording that was open no longer exists, Solvent SHALL open Holdings or a new recording. While locked, the page MUST NOT reveal which holding or recording was open. Solvent MUST NOT keep a password typed in Settings.
+Solvent SHALL keep unsaved form input through a lock, MUST keep it unreadable while the vault is locked, and SHALL restore it when the same vault is opened again in the same page.
 
 #### Scenario: Input restored
 - **GIVEN** an open vault with the holding form filled in with the name "Car loan" and the value "-4200" but not saved
@@ -482,6 +482,9 @@ Solvent SHALL keep unsaved form input through a lock, MUST keep it unreadable wh
 - **GIVEN** two accounts and an unsaved form of the first, locked
 - **WHEN** the user opens the second vault
 - **THEN** Overview is shown and the form is empty
+
+### Requirement: The screen survives a lock
+After unlocking, Solvent SHALL show the screen the user left, with the holding or recording open on it. It SHALL open Overview after a reload and when another account signs in, and Holdings or a new recording if the open one no longer exists. While locked, the page MUST NOT reveal which holding or recording was open. Solvent MUST NOT keep a password typed in Settings.
 
 #### Scenario: Screen returned
 - **GIVEN** an open vault and the user on Settings
