@@ -5,6 +5,7 @@ import {
   dimensionRow,
   typeNewDimension,
   addHolding,
+  addFiledHolding,
   closeDimensions,
   closeHistory,
   createVault,
@@ -459,5 +460,78 @@ test.describe("dimensions", () => {
     expect(text).not.toContain("Cash");
     expect(text).not.toMatch(/missing|unfiled|not filed|no category|required/i);
     await expect(page.getByRole("alert")).toHaveCount(0);
+  });
+
+  test("dimensions / Filing a holding while adding it / Filed while adding", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await defineDimensions(page, {
+      Liquidity: ["Cash", "Locked"],
+      Region: ["Home"],
+    });
+    await addFiledHolding(page, "Savings", "1000", {
+      Liquidity: "Cash",
+      Region: "Home",
+    });
+    expect(await filingOf(page, "Savings", "Liquidity")).toBe("Cash");
+    expect(await filingOf(page, "Savings", "Region")).toBe("Home");
+  });
+
+  test("dimensions / Filing a holding while adding it / Choices at the start", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await defineDimensions(page, { Liquidity: ["Cash", "Locked"] });
+    await openAdd(page);
+    const select = page.getByLabel("Liquidity", { exact: true });
+    await expect(select).toHaveCount(1);
+    expect(await select.locator("option").allInnerTexts()).toEqual([
+      "Not filed",
+      "Cash",
+      "Locked",
+    ]);
+    await expect(select.locator("option:checked")).toHaveText("Not filed");
+  });
+
+  test("dimensions / Filing a holding while adding it / Added without filing", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await defineDimensions(page, { Liquidity: ["Cash"] });
+    await addFiledHolding(page, "Savings", "1000", { Liquidity: "Not filed" });
+    await expect(page.getByTestId("holding")).toHaveCount(1);
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    expect(await filingOf(page, "Savings", "Liquidity")).toBe("Not filed");
+    await expect(page.getByTestId("holding")).not.toContainText(
+      /missing|unfiled|not filed/i,
+    );
+  });
+
+  test("dimensions / Filing a holding while adding it / Without dimensions", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await openAdd(page);
+    await expect(page.getByLabel("Name", { exact: true })).toBeVisible();
+    await expect(page.getByText("Not filed")).toHaveCount(0);
+    await expect(page.getByTestId("filing")).toHaveCount(0);
+  });
+
+  test("dimensions / Filing a holding while adding it / Not saved", async ({
+    page,
+  }) => {
+    await createVault(page);
+    await defineDimensions(page, { Liquidity: ["Cash"] });
+    await page.route(/\/api\/records/, (route) => route.abort());
+    await addFiledHolding(page, "Unsaved holding", "777", {
+      Liquidity: "Cash",
+    });
+    await expect(page.getByRole("alert")).toContainText(/not saved/i);
+    await expect(
+      page.getByLabel("Liquidity", { exact: true }).locator("option:checked"),
+    ).toHaveText("Cash");
+    await goTo(page, "Holdings");
+    await expect(page.getByTestId("holding")).toHaveCount(0);
   });
 });
